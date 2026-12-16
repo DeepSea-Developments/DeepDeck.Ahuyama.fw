@@ -134,27 +134,30 @@ void app_main()
 	// Initialize NVS (non volatile storage).
 	esp_err_t ret;
 	ret = nvs_flash_init();
-	if (ret == ESP_ERR_NVS_NO_FREE_PAGES) // If no space available, erase NVS and init it again
+	if (ret != ESP_OK || nvs_server_prepare() != ESP_OK)
 	{
-		ESP_ERROR_CHECK(nvs_flash_erase());
-		ret = nvs_flash_init();
-	}
-	else
-	{
-		nvs_server_auto_erase_nvs();
+		ESP_LOGE("MAIN", "Storage unavailable or unrecognized. Back up before recovery.");
+		return;
 	}
 
 	// Read config from NVS
+#ifdef DEEPDECK_USB_SETUP
+	#include "usb_setup.inc"
+#endif
 	nvs_handle my_handle;
 	ESP_LOGI("MAIN", "loading configuration from NVS");
 	ret = nvs_open("config_c", NVS_READWRITE, &my_handle);
 
 	if (ret != ESP_OK)
+	{
 		ESP_LOGE("MAIN", "error opening NVS");
+		return;
+	}
 
 	size_t available_size = MAX_BT_DEVICENAME_LENGTH;
 	strcpy(config.bt_device_name, GATTS_TAG);
-	nvs_get_str(my_handle, "btname", config.bt_device_name, &available_size);
+	ret = nvs_get_str(my_handle, "btname", config.bt_device_name, &available_size);
+	nvs_close(my_handle);
 	if (ret != ESP_OK)
 	{
 		ESP_LOGE("MAIN", "error reading NVS - bt name, setting to default");
@@ -165,10 +168,6 @@ void app_main()
 
 	// Set log level of the progam
 	esp_log_level_set("*", ESP_LOG_ERROR);
-
-	ESP_LOGI("MAIN", "LOGI");
-	ESP_LOGW("MAIN", "LOGW");
-	ESP_LOGE("MAIN", "LOGE");
 
 	// Loading layouts from nvs (if found)
 	nvs_server_init();
@@ -267,6 +266,7 @@ void app_main()
 	ESP_LOGW("Main", "Free memory: %d bytes", esp_get_free_heap_size());
 
 	init_keys_task();
+	printf("DD ready %s\n", FIRMWARE_VERSION);
 
 	xTaskCreate(main_task, "MainTask", MEM_KEYBOARD_TASK, NULL, PRIOR_KEYBOARD_TASK, NULL); // ToDo, organize and reform
 	ESP_LOGI("Keyboard task", "initialized");

@@ -9,6 +9,12 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 add_compile_options(-Wno-error=missing-braces)
 add_compile_options(-Wno-unused-variable)
 add_compile_options(-Wno-error=format= -Wno-format)
+if(DEEPDECK_CORE)
+    add_compile_definitions(DEEPDECK_CORE)
+endif()
+if(DEEPDECK_USB_SETUP)
+    add_compile_definitions(DEEPDECK_USB_SETUP)
+endif()
 
 project(DeepDeck)
 

@@ -25,6 +25,7 @@
 #include "hal_ble.h"
 #include "keypress_handles.h"
 #include "server_nvs.h"
+#include "macro_lookup.h"
 #include "esp_timer.h"
 
 static const char *TAG = "rotary_encoder";
@@ -395,10 +396,8 @@ void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
     uint16_t action;
     uint8_t media_state[2] = {0, 0};
     uint8_t mouse_state[5] = {0, 0, 0, 0, 0};
-    uint8_t key_state[REPORT_LEN] = {0};
-    uint8_t modifier = 0;
 
-    if (command != ENC_IDLE)
+    if (command != ENC_IDLE && command <= ENCODER_SIZE)
     {
         action = encoder_commands[command - 1]; // Have to substract 1 as IDLE is the state 0.
 
@@ -497,54 +496,10 @@ void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
             xQueueSend(mouse_q, (void *)&mouse_state, (TickType_t)0);
         }
 
-        // Review Macro actions
-        else if (action >= MACRO_BASE_VAL && action < MACRO_HOLD_MAX_VAL)
-        {
-            ESP_LOGI(TAG, "Macro detected %d", action);
-            dd_macros_lst_t dd_macros_lst = nvs_get_macros_lst();
-            for (uint8_t i = 0; i < dd_macros_lst.size; i++)
-            {
-                uint16_t key = dd_macros_lst.item[action - MACRO_BASE_VAL].key[i];
-                if (key == KC_NO)
-                {
-                    break;
-                }
-                key_state[2 + i] = key;
-                modifier |= check_key_modifier(key);
-
-                // ESP_LOGI("KEY sent", "macroid: %d", key);
-            }
-            key_state[0] = modifier;
-            xQueueSend(keyboard_q, (void *)&key_state, (TickType_t)0);
-
-            for (uint8_t i = 0; i < dd_macros_lst.size; i++)
-            {
-                uint16_t key = dd_macros_lst.item[action - MACRO_BASE_VAL].key[i];
-                if (key == KC_NO)
-                {
-                    break;
-                }
-                key_state[2 + i] = 0;
-                modifier &= ~check_key_modifier(key);
-            }
-            key_state[0] = modifier;
-            xQueueSend(keyboard_q, (void *)&key_state, (TickType_t)0);
-        }
-        // Review Layer actions
         else if (action >= LAYER_ADJUST_MIN && action <= LAYER_ADJUST_MAX)
-        {
-            ESP_LOGI(TAG, "Layer action detected");
             layer_adjust(action);
-        }
-        // Review Key actions
         else
-        {
-            ESP_LOGI(TAG, "Regular key detected: %d", action);
-            key_state[2] = action;
-            xQueueSend(keyboard_q, (void *)&key_state, (TickType_t)0);
-            key_state[2] = 0;
-            xQueueSend(keyboard_q, (void *)&key_state, (TickType_t)0);
-        }
+            dd_keyboard_tap(action);
     }
 
     vTaskDelay(pdMS_TO_TICKS(5));

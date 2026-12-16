@@ -35,11 +35,49 @@
 
 #include "keys.h"
 #include "server_nvs.h"
+#include "macro_lookup.h"
 
 static const char *TAG = "KEY_PRESS";
 
 #define TRUNC_SIZE 20
-#define DEBUG_REPORT
+// The keyboard queue has three producers. Serialize all keyboard reports,
+// including both halves of a transient action. Media and mouse use other queues.
+#include <sys/lock.h>
+#include "report.h"
+static _lock_t held_lock;
+static dd_held active_keys;
+
+static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t *report)
+{
+    if (pos >= MATRIX_ROWS * MATRIX_COLS) return;
+    _lock_acquire(&held_lock);
+    dd_chord saved = active_keys.slot[pos];
+    active_keys.slot[pos] = down ? dd_resolve(action, nvs_get_macros_lst()) : (dd_chord){0};
+    if (!dd_compose(&active_keys, NULL, report))
+    {
+        // Never send a partial chord if there is no room.
+        active_keys.slot[pos] = saved;
+        dd_compose(&active_keys, NULL, report);
+    }
+    if (keyboard_q)
+        xQueueSend(keyboard_q, report, portMAX_DELAY);
+    _lock_release(&held_lock);
+}
+void dd_keyboard_tap(uint16_t action)
+{
+    _lock_acquire(&held_lock);
+    dd_chord extra = dd_resolve(action, nvs_get_macros_lst());
+    uint8_t press[REPORT_LEN], release[REPORT_LEN];
+    if (keyboard_q && extra.length && dd_compose(&active_keys, &extra, press)
+        && dd_compose(&active_keys, NULL, release) && memcmp(press, release, REPORT_LEN)
+        && uxQueueSpacesAvailable(keyboard_q) >= 2)
+    {
+        xQueueSend(keyboard_q, press, 0);
+        xQueueSend(keyboard_q, release, 0);
+    }
+    _lock_release(&held_lock);
+}
+
 
 /*
  * Current state of the keymap,each cell will hold the location of the key in the key report,
@@ -349,7 +387,7 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 	rgb_key_led_press(row, col); // report the pressed key. --> This should be somewhere else. ToDo.
 #endif
 
-	uint16_t report_index = (2 + key_event.key_pos);
+	if (key_event.key_pos >= MATRIX_ROWS * MATRIX_COLS) return;
 	keycode = keymap->key_map[row][col];
 
 #ifdef DEBUG_REPORT // print the report
@@ -562,131 +600,17 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 				mouse_control_send(keycode);
 			}
 
-			// Check if is a macro
-			else if ((keycode >= MACRO_BASE_VAL) && (keycode <= MACRO_HOLD_MAX_VAL))
-			{
-
-				dd_macros_lst_t dd_macros_lst = nvs_get_macros_lst();
-				if (!macro_keycode_exist(keycode))
-				{
-					ESP_LOGE(TAG, "keycode %u not found in macro", keycode);
-				}
-				else
-				{
-					ESP_LOGW(TAG, "keycode %u ", keycode);
-					ESP_LOGW(TAG, "key_len %u ", dd_macros_lst.item[keycode - MACRO_BASE_VAL].key_len);
-					for (uint8_t i = 0; i < dd_macros_lst.item[keycode - MACRO_BASE_VAL].key_len; i++)
-					{
-
-						uint16_t key = dd_macros_lst.item[keycode - MACRO_BASE_VAL].key[i];
-
-						if (key == KC_NO)
-						{
-							break;
-						}
-
-						report_state[i + 2] = key; // 2 is an offset, as 0 and 1 are used for other reasons
-						modifier |= check_modifier(key);
-					}
-				}
-			}
-
-			// Check if media key
-			else if ((keycode >= KC_MEDIA_NEXT_TRACK) && (keycode <= KC_AUDIO_VOL_DOWN))
-			{
+			else if (keycode >= KC_MEDIA_NEXT_TRACK && keycode <= KC_AUDIO_VOL_DOWN)
 				media_control_send(keycode);
-			}
-
-			else if (report_state[report_index] == 0)
-			{
-				modifier |= check_modifier(keycode);
-				report_state[report_index] = keycode;
-			}
+			else
+				dd_press_or_release(key_event.key_pos, keycode, true, report_state);
 		}
-
-		// If unpressed
 		if (key_event.event == KEY_RELEASED)
 		{
-
-			// Check Macro
-			if ((keycode >= MACRO_BASE_VAL) && (keycode <= MACRO_HOLD_MAX_VAL))
-			{
-				dd_macros_lst_t dd_macros_lst = nvs_get_macros_lst();
-				if (!macro_keycode_exist(keycode))
-				{
-					ESP_LOGE(TAG, "keycode %u not found in macro", keycode);
-				}
-				else
-				{
-					for (uint8_t i = 0; i < dd_macros_lst.item[keycode - MACRO_BASE_VAL].key_len; i++)
-					{
-						uint16_t key = dd_macros_lst.item[keycode - MACRO_BASE_VAL].key[i];
-						report_state[i + 2] = 0; // 2 is an offset, as 0 and 1 are used for other reasons
-						modifier &= ~check_modifier(key);
-					}
-				}
-			}
-
-			// checking for media control keycodes
-			else if ((keycode >= KC_MEDIA_NEXT_TRACK) && (keycode <= KC_AUDIO_VOL_DOWN))
-			{
+			if (keycode >= KC_MEDIA_NEXT_TRACK && keycode <= KC_AUDIO_VOL_DOWN)
 				media_control_release();
-			}
-
-			else if ((keycode > LAYER_ADJUST_MIN) && (keycode < LAYER_ADJUST_MAX))
-			{
-				return;
-			}
-
-			// Check other keys
-			else if (report_state[report_index] != 0)
-			{
-				led_status = 0;
-
-				modifier &= ~check_modifier(keycode);
-				report_state[KEY_STATE[row][col]] = 0;
-				report_state[report_index] = 0;
-			}
+			dd_press_or_release(key_event.key_pos, keycode, false, report_state);
 		}
-
-		report_state[0] = modifier;
-		report_state[1] = led_status;
-
-		// void *pReport;
-		// pReport = (void *)&report_state;
-
-#ifndef NKRO
-		uint8_t trunc_report[REPORT_LEN] = {0};
-		trunc_report[0] = report_state[0];
-		trunc_report[1] = report_state[1];
-
-		uint16_t cur_index = 2;
-		// Phone's mtu size is usually limited to 20 bytes
-		for (uint16_t i = 2; i < REPORT_LEN && cur_index < TRUNC_SIZE;
-			 ++i)
-		{
-			if (report_state[i] != 0)
-			{
-				trunc_report[cur_index] = report_state[i];
-				++cur_index;
-			}
-		}
-
-#endif
-#ifdef NKRO
-		pReport = (void *)&report_state; // Todo fix this. it should not work.
-#endif
-
-#ifdef DEBUG_REPORT // print the report
-		printf("Keyboard Report: ");
-		for (int i = 0; i < TRUNC_SIZE; i++)
-		{
-			printf("%02x ", trunc_report[i]);
-		}
-		printf("\n");
-#endif
-
-		xQueueSend(keyboard_q, trunc_report, (TickType_t)0);
 
 		// While there are still iterations pending, add a delay
 		if (iteration_times > 0)

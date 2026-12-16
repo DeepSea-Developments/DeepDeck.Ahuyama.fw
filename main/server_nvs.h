@@ -92,7 +92,7 @@ esp_err_t nvs_save_led_mode(rgb_mode_t led_mode);
 esp_err_t nvs_load_led_mode(rgb_mode_t *led_mode);
 esp_err_t nvs_load_rgb_color(rgb_mode_t *led_mode);
 
-void nvs_server_auto_erase_nvs(void);
+esp_err_t nvs_server_prepare(void);
 void nvs_server_init(void);
 
 bool macro_keycode_exist(uint16_t keycode);

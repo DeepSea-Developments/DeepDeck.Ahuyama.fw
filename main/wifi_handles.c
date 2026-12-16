@@ -136,9 +136,7 @@ void wifi_init_softap(void)
 	ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
 	ESP_ERROR_CHECK(esp_wifi_start());
 
-	ESP_LOGI(TAG, "wifi_init_softap finished. SSID:%s password:%s channel:%d",
-			 EXAMPLE_ESP_WIFI_SSID, EXAMPLE_ESP_WIFI_PASS,
-			 EXAMPLE_ESP_WIFI_CHANNEL);
+	ESP_LOGI(TAG, "Access point ready");
 	wifi_ap_mode = true;
 	wifi_connected_oled("AP_MODE");
 }
@@ -177,6 +175,7 @@ void event_handler(void *arg, esp_event_base_t event_base,
 		sprintf(ip_char, "%d.%d.%d.%d", esp_ip4_addr1_16(&event->ip_info.ip), esp_ip4_addr2_16(&event->ip_info.ip), esp_ip4_addr3_16(&event->ip_info.ip), esp_ip4_addr4_16(&event->ip_info.ip));
 
 		wifi_connected_oled(ip_char);
+		printf("DD station %s\n", ip_char);
 		s_retry_num = 0;
 		xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
 	}
@@ -257,16 +256,14 @@ void wifi_init_sta(bool mode, char *ssid, char *pass)
 	 * happened. */
 	if (bits & WIFI_CONNECTED_BIT)
 	{
-		ESP_LOGI(TAG, "connected to ap SSID:%s password:%s",
-				 ssid, pass);
+		ESP_LOGI(TAG, "Connected to access point");
 		myflag = false;
 		wifi_ap_mode = false;
 		wifi_connected = true;
 	}
 	else if (bits & WIFI_FAIL_BIT)
 	{
-		ESP_LOGI(TAG, "Failed to connect to SSID:%s, password:%s",
-				 ssid, pass);
+		ESP_LOGI(TAG, "Connection failed");
 		myflag = true;
 		wifi_connected = false;
 		wifi_ap_mode = true;
@@ -399,7 +396,6 @@ void wifiInit(void *params)
 				{
 					ssid = malloc(ssidLen);
 					nvs_get_str(nvs, "ssid", ssid, &ssidLen);
-					ESP_LOGI(":", "save ssid: %s", ssid);
 				}
 			}
 			else
@@ -413,7 +409,6 @@ void wifiInit(void *params)
 				{
 					pass = malloc(passLen);
 					nvs_get_str(nvs, "pass", pass, &passLen);
-					ESP_LOGI(":", "save pass: %s", pass);
 					// myflag = false;
 				}
 			}
@@ -422,7 +417,8 @@ void wifiInit(void *params)
 				ESP_LOGI(":", "PASSWORD NOT FOUND");
 			}
 
-			if (ssid != NULL && pass != NULL)
+			nvs_close(nvs);
+			if (ssid && pass && strlen(ssid) < 32 && strlen(pass) < 64)
 			{
 				// connectSTA(ssid, pass);
 				wifi_init_sta(wifi_ap_mode, ssid, pass);
@@ -431,6 +427,8 @@ void wifiInit(void *params)
 			{
 				myflag = true;
 			}
+			free(ssid);
+			free(pass);
 			if (myflag)
 			{
 				wifi_init_softap();

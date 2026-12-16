@@ -98,72 +98,50 @@ void json_response(char *j_response)
  */
 esp_err_t connect_url_handler(httpd_req_t *req)
 {
-	ESP_LOGI(TAG, "connect handler");
-	char *buffer;
-	char *string = NULL;
-	json_response(string);
-	size_t buf_len;
-	buf_len = (req->content_len) + 1;
-	buffer = pvPortMalloc(buf_len);
-	httpd_req_recv(req, buffer, req->content_len);
-
-	ESP_ERROR_CHECK(httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*"));
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
-	cJSON *payload = cJSON_Parse(buffer);
-
-	if (NULL == payload)
-	{
-		const char *err = cJSON_GetErrorPtr();
-		if (err != NULL)
-		{
-			ESP_LOGE(TAG, "Error parsing json before %s", err);
-			cJSON_Delete(payload);
-
-			httpd_resp_set_status(req, "500");
-			return -1;
-		}
-	}
-
-	cJSON *ssid = cJSON_GetObjectItem(payload, "ssid");
-	cJSON *pass = cJSON_GetObjectItem(payload, "pass");
-
-	httpd_resp_set_type(req, "application/json");
-	httpd_resp_sendstr(req, string);
-
-	if (cJSON_IsString(ssid) && (ssid->valuestring != NULL))
-	{
-		printf("WIFI SSID \"%s\"\n", ssid->valuestring);
-
-		if (cJSON_IsString(pass) && (pass->valuestring != NULL))
-		{
-			printf("WIFI PASS \"%s\"\n", pass->valuestring);
-
-			nvs_flash_init();
-			nvs_handle_t nvs;
-			nvs_open("wifiCreds", NVS_READWRITE, &nvs);
-			nvs_set_str(nvs, "ssid", ssid->valuestring);
-			nvs_set_str(nvs, "pass", pass->valuestring);
-			nvs_close(nvs);
-			ESP_LOGI("nvs", "Wifi Credentials Saved");
-			httpd_resp_set_status(req, HTTPD_200);
-			httpd_resp_send(req, NULL, 0);
-		}
-	}
-
-	else
-	{
-		httpd_resp_set_status(req, HTTPD_400);
-		httpd_resp_send(req, NULL, 0);
-		vPortFree(buffer);
-		return ESP_OK;
-	}
-
-	vPortFree(buffer);
-	vPortFree(string);
-
-	wifi_reset = true;
-	xSemaphoreGive(Wifi_initSemaphore);
-	return ESP_OK;
+    // Do not accept network changes from other clients on the home LAN.
+    if (!wifi_ap_mode)
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Use setup mode");
+    char buffer[384];
+    if (!req->content_len || req->content_len >= sizeof(buffer))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid length");
+    size_t used = 0;
+    while (used < req->content_len)
+    {
+        int n = httpd_req_recv(req, buffer + used, req->content_len - used);
+        if (n <= 0)
+            return ESP_FAIL;
+        used += (size_t)n;
+    }
+    buffer[used] = 0;
+    cJSON *payload = cJSON_Parse(buffer);
+    cJSON *ssid = cJSON_GetObjectItemCaseSensitive(payload, "ssid");
+    cJSON *pass = cJSON_GetObjectItemCaseSensitive(payload, "pass");
+    if (!cJSON_IsString(ssid) || !cJSON_IsString(pass) ||
+        !strlen(ssid->valuestring) || strlen(ssid->valuestring) >= 32 ||
+        strlen(pass->valuestring) < 8 || strlen(pass->valuestring) >= 64)
+    {
+        cJSON_Delete(payload);
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Check network settings");
+    }
+    nvs_handle_t nvs;
+    esp_err_t ret = nvs_open("wifiCreds", NVS_READWRITE, &nvs);
+    if (ret == ESP_OK)
+    {
+        ret = nvs_set_str(nvs, "ssid", ssid->valuestring);
+        if (ret == ESP_OK)
+            ret = nvs_set_str(nvs, "pass", pass->valuestring);
+        if (ret == ESP_OK)
+            ret = nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    cJSON_Delete(payload);
+    if (ret != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings failed");
+    httpd_resp_set_type(req, "application/json");
+    ret = httpd_resp_sendstr(req, "{\"saved\":true}");
+    wifi_reset = true;
+    xSemaphoreGive(Wifi_initSemaphore);
+    return ret;
 }
 
 esp_err_t config_url_handler(httpd_req_t *req)

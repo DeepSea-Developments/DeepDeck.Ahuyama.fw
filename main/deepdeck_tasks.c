@@ -87,7 +87,9 @@ void oled_task(void *pvParameters)
 			}
 			break;
 		case S_SETTINGS: // Settings mode, showing the internal menu
+#ifdef GESTURE_ENABLE
 			disable_interrup_pin();
+#endif
 			menu_init();
 
 			vTaskDelay(pdMS_TO_TICKS(200));
@@ -98,7 +100,9 @@ void oled_task(void *pvParameters)
 			deepdeck_status = S_NORMAL;
 			// release gesture sensor again
 			// apds9960_free();
+#ifdef GESTURE_ENABLE
 			config_interrup_pin();
+#endif
 			break;
 		}
 		vTaskDelay(pdMS_TO_TICKS(100));

@@ -273,7 +273,7 @@ uint8_t get_static_key_num(uint16_t *key)
             return (i);
     }
 
-    return 0;
+    return MACRO_LEN;
 }
 esp_err_t nvs_macros_list_default(void)
 {
@@ -1209,19 +1209,24 @@ esp_err_t nvs_restore_default_modtap(void)
     else
         return ESP_OK;
 }
-void nvs_server_auto_erase_nvs(void)
+// Seed a blank partition. A missing marker on used storage requires
+// explicit migration or recovery, never an automatic erase.
+esp_err_t nvs_server_prepare(void)
 {
-
-    esp_err_t ret = nvs_list_initialized(NVS_SERVER_NAMESPACE);
-
+    nvs_stats_t stats;
+    esp_err_t ret = nvs_get_stats(NULL, &stats);
     if (ret != ESP_OK)
-    {
-
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        nvs_flash_init();
-
-        nvs_list_init(NVS_SERVER_NAMESPACE);
-    }
+        return ret;
+    if (stats.namespace_count == 0)
+        return nvs_list_init(NVS_SERVER_NAMESPACE);
+    nvs_handle_t handle;
+    ret = nvs_open(NVS_SERVER_NAMESPACE, NVS_READONLY, &handle);
+    if (ret != ESP_OK)
+        return ret;
+    size_t len = 0;
+    ret = nvs_get_blob(handle, NVS_SERVER_NAMESPACE "_ls", NULL, &len);
+    nvs_close(handle);
+    return ret;
 }
 void nvs_server_init(void)
 {

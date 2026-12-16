@@ -15,7 +15,11 @@
 #include "freertos/event_groups.h"
 #include "oled_tasks.h"
 
-#define FIRMWARE_VERSION "0.6.1"
+#ifdef DEEPDECK_CORE
+#define FIRMWARE_VERSION "0.6.1C"
+#else
+#define FIRMWARE_VERSION "0.6.1H"
+#endif
 #define MODULE_ID "ESP32"
 #define GATTS_TAG "Ahuyama" // The device's name
 #define MAX_BT_DEVICENAME_LENGTH 40
@@ -51,11 +55,13 @@
 
 #define RGB_LEDS
 
+#ifndef DEEPDECK_CORE
 // Gesture sensor. Comment to disable
 #define GESTURE_ENABLE
 
 // Wifi. Comment to disable
 #define WIFI_ENABLE
+#endif
 
 // MDNS. Comment to disable
 // #define USE_MDNS
