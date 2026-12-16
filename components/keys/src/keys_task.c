@@ -74,9 +74,9 @@ void keys_task(void *pvParameters)
 void init_keys_task(void)
 {
     // Init the keys queue
-    keys_q = xQueueCreate(KEYS_Q_SIZE, sizeof(keys_config_struct_t));
+    keys_q = xQueueCreate(KEYS_Q_SIZE, sizeof(keys_event_struct_t));
 
-    keys_config_q = xQueueCreate(KEYS_CONFIG_Q_SIZE, sizeof(keys_event_struct_t));
+    keys_config_q = xQueueCreate(KEYS_CONFIG_Q_SIZE, sizeof(keys_config_struct_t));
     matrix_setup();
     xTaskCreate(keys_task, "Keys task", MEM_ENCODER_TASK, NULL, PRIOR_ENCODER_TASK, NULL);
 	ESP_LOGI("Keys task", "initialized");
