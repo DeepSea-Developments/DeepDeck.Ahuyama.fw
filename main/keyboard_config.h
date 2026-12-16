@@ -18,7 +18,14 @@
 #ifdef DEEPDECK_CORE
 #define FIRMWARE_VERSION "0.6.1C"
 #else
-#define FIRMWARE_VERSION "0.6.1H"
+#ifdef DD_BENCH_USB
+#define FIRMWARE_VERSION "0.6.2-b1T"
+#else
+#define FIRMWARE_VERSION "0.6.2-b1"
+#endif
+#define SCREENSAVER_SECS 60
+#define PROXIMITY_WAKE
+#define PROXIMITY_WAKE_THRESHOLD 10
 #endif
 #define MODULE_ID "ESP32"
 #define GATTS_TAG "Ahuyama" // The device's name

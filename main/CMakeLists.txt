@@ -25,7 +25,7 @@ idf_component_register(SRCS  "spiffs.c" "main.c"
                                         "bus" 
                                         "apds9960" 
                                         "uuid_master"
-                    INCLUDE_DIRS ".")
+                    INCLUDE_DIRS "." EMBED_FILES "beta_web.bin")
 
                     spiffs_create_partition_image(www_0 ../spiffs_image FLASH_IN_PROJECT)
 

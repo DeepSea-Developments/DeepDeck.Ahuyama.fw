@@ -171,6 +171,7 @@ void app_main()
 
 	// Loading layouts from nvs (if found)
 	nvs_server_init();
+	palette_refresh();
 
 	// activate keyboard BT stack
 	halBLEInit(1, 1, 1, 0);
@@ -266,6 +267,7 @@ void app_main()
 	ESP_LOGW("Main", "Free memory: %d bytes", esp_get_free_heap_size());
 
 	init_keys_task();
+	xTaskCreate(screensaver, "screensaver", 4096, NULL, 2, NULL);
 	printf("DD ready %s\n", FIRMWARE_VERSION);
 
 	xTaskCreate(main_task, "MainTask", MEM_KEYBOARD_TASK, NULL, PRIOR_KEYBOARD_TASK, NULL); // ToDo, organize and reform

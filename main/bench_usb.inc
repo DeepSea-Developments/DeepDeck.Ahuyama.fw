@@ -1,0 +1,79 @@
+// Factory fixture only, excluded from user images. No free-form keycodes,
+// macros, system keys, modifiers, saved profiles or network command path.
+// One request per action. Window closes after 15 minutes or DD STOP.
+#include "esp_wifi.h"
+static void bench_run(int id)
+{
+    dd_layer fixture = {0};
+    uint8_t report[REPORT_LEN] = {0};
+    uint16_t left[5] = {20,21,22,23,24};
+    uint16_t right[5] = {25,26,27,28,29};
+    uint16_t gestures[6] = {30,31,32,33,34,35};
+    if (id==33) { screensaver_set_timeout_sec(4); return; }
+    screensaver_wake();
+    if (id<16 || id==32) {
+        int pos = id==32 ? 0 : id;
+        fixture.key_map[pos / MATRIX_COLS][pos % MATRIX_COLS] = 4 + pos;
+        keys_event_struct_t e={.key_pos=pos,.event=KEY_PRESSED};
+        keys_get_report_from_event(&fixture,e,report);
+        vTaskDelay(pdMS_TO_TICKS(65));
+        if (id==32) {
+            encoder_command(ENC_CW,left);
+            vTaskDelay(pdMS_TO_TICKS(80));
+        }
+        e.event=KEY_RELEASED;
+        keys_get_report_from_event(&fixture,e,report);
+    } else if (id<21) encoder_command(id-15,left);
+    else if (id<26) encoder_command(id-20,right);
+    else gesture_command(id-25,gestures);
+}
+
+static void bench_loop(int id)
+{
+    if (!bench_reports) bench_reports=xQueueCreate(8,REPORT_LEN);
+    if (!bench_reports) return;
+    xQueueReset(bench_reports);
+    memset(&bench_held,0,sizeof(bench_held));
+    bench_owner=xTaskGetCurrentTaskHandle();
+    bench_run(id);
+    bench_owner=NULL;
+    uint8_t report[REPORT_LEN];
+    while (xQueueReceive(bench_reports,report,0)) {
+        printf("DD REPORT %02d %u %u %u\n",id,report[0],report[2],report[3]);
+    }
+    printf("DD LOOPED %02d\n",id);
+}
+
+static void bench_task(void *unused)
+{
+    char line[24]={0};
+    size_t len=0;
+    int64_t end=esp_timer_get_time()+900000000LL;
+    while (esp_timer_get_time()<end) {
+        int c=fgetc(stdin);
+        if(c==EOF) {clearerr(stdin);vTaskDelay(pdMS_TO_TICKS(15));continue;}
+        if(c=='\r') continue;
+        if(c!='\n') {
+            if(len<sizeof(line)-1) line[len++]=c;
+            continue;
+        }
+        line[len]=0;
+        if(!strcmp(line,"DD STOP")) break;
+        if(!strcmp(line,"DD LINK") && esp_wifi_disconnect()==ESP_OK) printf("DD LINK REQUEST\n");
+        if(!strcmp(line,"DD PING")) printf("DD FIXTURE 1\n");
+        if(len==9 && !memcmp(line,"DD SIM ",7) && line[7]>='0' && line[7]<='3' && line[8]>='0' && line[8]<='9') {
+            int id=10*(line[7]-'0')+line[8]-'0';
+            if(id<=33 && deepdeck_status!=S_SETTINGS) bench_loop(id);
+        }
+        if(len==9 && !memcmp(line,"DD RUN ",7) && line[7]>='0' && line[7]<='3' && line[8]>='0' && line[8]<='9') {
+            int id=10*(line[7]-'0')+line[8]-'0';
+            if(id<=33 && halBLEIsConnected() && deepdeck_status!=S_SETTINGS) {
+                bench_run(id);
+                printf("DD DONE %02d\n",id);
+            }
+        }
+        fflush(stdout);
+        len=0;
+    }
+    vTaskDelete(NULL);
+}

@@ -29,7 +29,6 @@
 
 #include "keypress_handles.h"
 
-#define DEBUG
 
 #define ROWS 4
 #define COLS 4
@@ -1814,6 +1813,8 @@ esp_err_t restore_default_modtap_url_handler(httpd_req_t *req)
  * @param req
  * @return esp_err_t
  */
+#include "beta_api.inc"
+
 esp_err_t get_layer_url_handler(httpd_req_t *req)
 {
 	ESP_LOGW("", "Free memory: %d bytes", esp_get_free_heap_size());
@@ -1901,6 +1902,11 @@ esp_err_t get_layer_url_handler(httpd_req_t *req)
 		abort();
 
 	cJSON_AddItemToObject(layer_object, "active", is_active);
+    dd_palette palette;
+    palette_for_index(pos,&palette);
+    char hex[COLOR_HEX_LEN];
+    color_to_hex(palette.layer_color,hex);
+    cJSON_AddStringToObject(layer_object,"layer_color",hex);
 
 	for (index = 0; index < MATRIX_ROWS; ++index)
 	{
@@ -1916,7 +1922,9 @@ esp_err_t get_layer_url_handler(httpd_req_t *req)
 			cJSON *key = cJSON_CreateObject();
 			cJSON_AddStringToObject(key, "name", dd_layer_lst.item[pos].key_map_names[index][index_col]);
 			cJSON_AddNumberToObject(key, "key_code", dd_layer_lst.item[pos].key_map[index][index_col]);
-			cJSON_AddItemToArray(row, key);
+			color_to_hex(palette.key_map_colors[index][index_col],hex);
+            cJSON_AddStringToObject(key,"color",hex);
+            cJSON_AddItemToArray(row, key);
 		}
 	}
 
@@ -2170,7 +2178,8 @@ esp_err_t delete_layer_url_handler(httpd_req_t *req)
 	}
 
 	esp_err_t res;
-	res = nvs_delete_layer(uuid_param); // Deletes the layer found
+	res = nvs_delete_layer(uuid_param);
+    if (res==ESP_OK) { palette_save(uuid_param,NULL); palette_refresh(); } // Deletes the layer found
 
 	if (res == ESP_OK)
 	{
@@ -2221,364 +2230,6 @@ esp_err_t options_restore_handler(httpd_req_t *req)
 	return ESP_OK;
 }
 
-void fill_row(cJSON *row, char names[][10], int codes[])
-{
-	int i;
-	cJSON *item;
-	for (i = 0; i < COLS; i++)
-	{
-		item = cJSON_GetArrayItem(row, i);
-		if (strlen(cJSON_GetObjectItem(item, "name")->valuestring) < 7)
-			strcpy(names[i], cJSON_GetObjectItem(item, "name")->valuestring);
-		else
-			strcpy(names[i], "__");
-
-		codes[i] = cJSON_GetObjectItem(item, "key_code")->valueint;
-	}
-}
-
-/**
- * @brief Update layer
- *
- * @param req
- * @return esp_err_t
- */
-esp_err_t update_layer_url_handler(httpd_req_t *req)
-{
-
-	ESP_LOGI(TAG, "HTTP PUT --> /api/layers");
-
-	ESP_ERROR_CHECK(httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*")); //
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
-
-	dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
-	uint8_t layers_num = dd_layer_lst.size;
-
-	char *string = NULL;
-	json_response(string);
-
-	int position = 0;
-	char *buf;
-	size_t buf_len;
-
-	buf_len = (req->content_len) + 1;
-	buf = pvPortMalloc(buf_len);
-	httpd_req_recv(req, buf, req->content_len);
-
-	cJSON *payload = cJSON_Parse(buf);
-	dd_layer temp_layout;
-
-	if (NULL == payload)
-	{
-		const char *err = cJSON_GetErrorPtr();
-		if (err != NULL)
-		{
-			ESP_LOGE(TAG, "Error parsing json before %s", err);
-			cJSON_Delete(payload);
-
-			httpd_resp_set_status(req, "500");
-			return -1;
-		}
-	}
-
-	cJSON *layer_uuid = cJSON_GetObjectItem(payload, "uuid");
-	if (cJSON_IsString(layer_uuid) && (layer_uuid->valuestring != NULL))
-	{
-		ESP_LOGI(TAG, "Layer uuid = \"%s\"\n", layer_uuid->valuestring);
-	}
-
-	strcpy(temp_layout.uuid_str, layer_uuid->valuestring);
-
-	cJSON *new_layer_name = cJSON_GetObjectItem(payload, "name");
-	if (cJSON_IsString(new_layer_name) && (new_layer_name->valuestring != NULL))
-	{
-		if (strlen(new_layer_name->valuestring) < 9)
-			strcpy(temp_layout.name, new_layer_name->valuestring);
-		else
-			strcpy(temp_layout.name, "__");
-	}
-
-	cJSON *row0 = cJSON_GetObjectItemCaseSensitive(payload, "row0");
-	cJSON *row1 = cJSON_GetObjectItemCaseSensitive(payload, "row1");
-	cJSON *row2 = cJSON_GetObjectItemCaseSensitive(payload, "row2");
-	cJSON *row3 = cJSON_GetObjectItemCaseSensitive(payload, "row3");
-
-	char names[ROWS][COLS][10];
-	int codes[ROWS][COLS];
-
-	fill_row(row0, names[0], codes[0]);
-	fill_row(row1, names[1], codes[1]);
-	fill_row(row2, names[2], codes[2]);
-	fill_row(row3, names[3], codes[3]);
-
-	int i, j;
-	for (i = 0; i < ROWS; i++)
-	{
-		for (j = 0; j < COLS; j++)
-		{
-			strcpy(temp_layout.key_map_names[i][j], names[i][j]);
-		}
-	}
-	for (i = 0; i < ROWS; i++)
-	{
-		for (j = 0; j < COLS; j++)
-		{
-			temp_layout.key_map[i][j] = codes[i][j];
-		}
-	}
-
-	cJSON *item;
-	i = 0;
-	cJSON *left_encoder_map = cJSON_GetObjectItem(payload, "left_encoder_map");
-	if (left_encoder_map == NULL)
-	{
-		ESP_LOGE(TAG, "left_encoder_map not found");
-		return 1;
-	}
-	cJSON_ArrayForEach(item, left_encoder_map)
-	{
-		temp_layout.left_encoder_map[i] = item->valueint;
-		i++;
-	}
-
-	i = 0;
-	cJSON *right_encoder_map = cJSON_GetObjectItem(payload, "right_encoder_map");
-	cJSON_ArrayForEach(item, right_encoder_map)
-	{
-		temp_layout.right_encoder_map[i] = item->valueint;
-		i++;
-	}
-
-	i = 0;
-	cJSON *gesture_map = cJSON_GetObjectItem(payload, "gesture_map");
-	cJSON_ArrayForEach(item, gesture_map)
-	{
-		temp_layout.gesture_map[i] = item->valueint;
-		i++;
-	}
-
-	cJSON *is_active = cJSON_GetObjectItem(payload, "active");
-	bool active = cJSON_IsTrue(is_active);
-	if (active)
-	{
-		temp_layout.active = active;
-	}
-	else
-	{
-		temp_layout.active = false;
-	}
-	cJSON_Delete(payload);
-	vPortFree(buf);
-
-	ESP_LOGI("LAYER RESULT", "%s uuid is %s ", temp_layout.name, temp_layout.uuid_str);
-
-	nvs_update_layer(temp_layout);
-
-	httpd_resp_set_type(req, "application/json");
-	httpd_resp_sendstr(req, string);
-	httpd_resp_set_status(req, HTTPD_200);
-	httpd_resp_send(req, NULL, 0);
-
-	current_layout = 0;
-	xQueueSend(layer_recieve_q, &current_layout,
-			   (TickType_t)0);
-
-	rgb_mode_t led_mode;
-	nvs_load_led_mode(&led_mode);
-	xQueueSend(keyled_q, &led_mode, 0);
-
-	keyboard_config();
-
-	return ESP_OK;
-}
-
-/**
- * @brief Create a new layer
- *
- * @param req
- * @return esp_err_t
- */
-esp_err_t create_layer_url_handler(httpd_req_t *req)
-{
-	char *buf;
-	size_t buf_len;
-	char *string = NULL;
-
-	ESP_LOGI(TAG, "HTTP POST  Create Layer --> /api/layers");
-
-	ESP_ERROR_CHECK(httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*"));
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
-
-	json_response(string);
-
-	if (req->content_len == 0)
-	{
-		ESP_LOGE(TAG, "No payload found");
-		httpd_resp_set_status(req, HTTPD_400);
-		httpd_resp_send(req, NULL, 0);
-		return -1;
-	}
-
-	buf_len = (req->content_len) + 1;
-	ESP_LOGI(TAG, "buffer lenght %d", buf_len);
-	buf = pvPortMalloc(buf_len);
-	httpd_req_recv(req, buf, req->content_len);
-
-	dd_layer new_layer;
-	esp_err_t res;
-	cJSON *payload = cJSON_Parse(buf);
-
-	if (payload == NULL)
-	{
-		const char *err = cJSON_GetErrorPtr();
-		if (err != NULL)
-		{
-			ESP_LOGE(TAG, "Error parsing json before %s", err);
-			cJSON_Delete(payload);
-			vPortFree(buf);
-
-			httpd_resp_set_status(req, HTTPD_400);
-			httpd_resp_send(req, NULL, 0);
-
-			return -1;
-		}
-	}
-
-	cJSON *layer_name = cJSON_GetObjectItem(payload, "name");
-	if (cJSON_IsString(layer_name) && (layer_name->valuestring != NULL))
-	{
-
-		if (strlen(layer_name->valuestring) < 15)
-			strcpy(new_layer.name, layer_name->valuestring);
-		else
-			strcpy(new_layer.name, "__");
-	}
-
-	cJSON *layer_uuid = cJSON_GetObjectItem(payload, "uuid");
-	if (cJSON_IsString(layer_uuid) && (layer_uuid->valuestring != NULL))
-	{
-		strcpy(new_layer.uuid_str, layer_uuid->valuestring);
-	}
-	else //In case you dont receive an ID, generate one
-	{
-		// Generate short id
-		uuid_t uu;
-		uuid_generate(uu);
-		short_uuid_unparse(uu, new_layer.uuid_str);
-		ESP_LOGI(TAG,"ID not found. Generated ID: %s",new_layer.uuid_str);
-	}
-
-	cJSON *is_active = cJSON_GetObjectItem(payload, "active");
-	bool active = cJSON_IsTrue(is_active);
-	if (active)
-	{
-		new_layer.active = active;
-	}
-	else
-	{
-		new_layer.active = false;
-	}
-
-	cJSON *row0 = cJSON_GetObjectItemCaseSensitive(payload, "row0");
-	cJSON *row1 = cJSON_GetObjectItemCaseSensitive(payload, "row1");
-	cJSON *row2 = cJSON_GetObjectItemCaseSensitive(payload, "row2");
-	cJSON *row3 = cJSON_GetObjectItemCaseSensitive(payload, "row3");
-
-	char names[ROWS][COLS][10];
-	int codes[ROWS][COLS];
-
-	fill_row(row0, names[0], codes[0]);
-	fill_row(row1, names[1], codes[1]);
-	fill_row(row2, names[2], codes[2]);
-	fill_row(row3, names[3], codes[3]);
-
-	int i, j;
-	for (i = 0; i < ROWS; i++)
-	{
-		for (j = 0; j < COLS; j++)
-		{
-			strcpy(new_layer.key_map_names[i][j], names[i][j]);
-		}
-	}
-
-	for (i = 0; i < ROWS; i++)
-	{
-		for (j = 0; j < COLS; j++)
-		{
-			new_layer.key_map[i][j] = codes[i][j];
-		}
-	}
-
-	cJSON *item;
-	i = 0;
-	cJSON *left_encoder_map = cJSON_GetObjectItem(payload, "left_encoder_map");
-	if (left_encoder_map == NULL)
-	{
-		ESP_LOGE(TAG, "left_encoder_map not found");
-		return 1;
-	}
-	cJSON_ArrayForEach(item, left_encoder_map)
-	{
-		// printf("%s: %d\n", item->string, item->valueint);
-		new_layer.left_encoder_map[i] = item->valueint;
-		i++;
-	}
-
-	i = 0;
-	cJSON *right_encoder_map = cJSON_GetObjectItem(payload, "right_encoder_map");
-	cJSON_ArrayForEach(item, right_encoder_map)
-	{
-		// printf("%s: %d\n", item->string, item->valueint);
-		new_layer.right_encoder_map[i] = item->valueint;
-		i++;
-	}
-	i = 0;
-	cJSON *gesture_map = cJSON_GetObjectItem(payload, "gesture_map");
-	cJSON_ArrayForEach(item, gesture_map)
-	{
-		// printf("%s: %d\n", item->string, item->valueint);
-		new_layer.gesture_map[i] = item->valueint;
-		i++;
-	}
-
-	cJSON_Delete(payload);
-	vPortFree(buf);
-	current_layout = 0;
-	res = nvs_create_layer(new_layer);
-	rgb_mode_t led_mode;
-	nvs_load_led_mode(&led_mode);
-
-	if (res == ESP_OK)
-	{
-		httpd_resp_set_type(req, "application/json");
-		httpd_resp_sendstr(req, string);
-		httpd_resp_set_status(req, HTTPD_200);
-		httpd_resp_send(req, NULL, 0);
-		xQueueSend(layer_recieve_q, &current_layout,
-				   (TickType_t)0);
-
-		xQueueSend(keyled_q, &led_mode, 0);
-	}
-	else
-	{
-		// TODO: Handle error -> maximum number of layers reached
-		xQueueSend(layer_recieve_q, &current_layout,
-				   (TickType_t)0);
-		httpd_resp_set_status(req, HTTPD_400);
-		httpd_resp_send(req, NULL, 0);
-	}
-
-	keyboard_config();
-
-	return ESP_OK;
-}
-
-/**
- * @brief Restore Default Layouts
- *
- * @param req
- * @return esp_err_t
- */
 esp_err_t restore_default_layer_url_handler(httpd_req_t *req)
 {
 	ESP_LOGI(TAG, "HTTP POST  Restore Default Layouts --> /api/layers/restore");
@@ -2594,6 +2245,7 @@ esp_err_t restore_default_layer_url_handler(httpd_req_t *req)
 	char *string = NULL;
 	json_response(string);
 	esp_err_t error = nvs_restore_default_layer();
+    if (error==ESP_OK) palette_refresh();
 	if (error == ESP_OK)
 	{
 
@@ -2638,101 +2290,6 @@ esp_err_t restore_default_layer_url_handler(httpd_req_t *req)
  * @param req
  * @return esp_err_t
  */
-esp_err_t change_keyboard_led_handler(httpd_req_t *req)
-{
-	ESP_LOGI(TAG, "HTTP POST  CHANGE LED MODE --> /api/led");
-
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
-	rgb_mode_t led_mode = {0};
-
-	// Read the URI line and get the host
-	char *buf;
-	size_t buf_len;
-	char *string = NULL;
-
-	buf_len = (req->content_len) + 1;
-	buf = pvPortMalloc(buf_len);
-	httpd_req_recv(req, buf, req->content_len);
-
-	cJSON *payload = cJSON_Parse(buf);
-#ifdef DEBUG
-	string = cJSON_Print(payload);
-	if (string == NULL)
-		fprintf(stderr, "Failed to print monitor.\n");
-
-	ESP_LOGE("+", "%s", string);
-#endif
-
-	cJSON *mode = cJSON_GetObjectItem(payload, "mode");
-	if (cJSON_IsNumber(mode))
-	{
-		led_mode.mode = mode->valueint;
-	}
-
-	cJSON *hue = cJSON_GetObjectItem(payload, "H");
-	if (cJSON_IsNumber(hue))
-	{
-		led_mode.H = hue->valueint;
-	}
-	cJSON *saturation = cJSON_GetObjectItem(payload, "S");
-	if (cJSON_IsNumber(hue))
-	{
-		led_mode.S = saturation->valueint;
-	}
-	cJSON *value = cJSON_GetObjectItem(payload, "V");
-	if (cJSON_IsNumber(value))
-	{
-		led_mode.V = value->valueint;
-	}
-
-	cJSON *speed = cJSON_GetObjectItem(payload, "speed");
-	if (cJSON_IsNumber(speed))
-	{
-		led_mode.speed = speed->valueint;
-	}
-
-	if ((led_mode.mode == 4) || (led_mode.mode == 5))
-	{
-		cJSON *rgb_color = cJSON_GetObjectItem(payload, "rgb");
-		if (cJSON_IsArray(rgb_color))
-		{
-			for (int i = 0; i < 3; i++)
-			{
-				cJSON *item = cJSON_GetArrayItem(rgb_color, i);
-				if (cJSON_IsNumber(item))
-				{
-					led_mode.rgb[i] = item->valueint;
-					// ESP_LOGE("+", "led_mode[%d] = %d", (i + 2), led_mode.rgb[i]);
-				}
-				else
-				{
-					httpd_resp_set_status(req, HTTPD_400);
-					httpd_resp_send(req, NULL, 0);
-				}
-			}
-		}
-	}
-	else
-	{
-		nvs_load_rgb_color(&led_mode);
-	}
-
-	json_response(string);
-	vPortFree(buf);
-	cJSON_Delete(payload);
-	nvs_save_led_mode(led_mode);
-
-	xQueueSend(keyled_q, &led_mode, 0);
-
-	httpd_resp_set_type(req, "application/json");
-	httpd_resp_sendstr(req, string);
-	httpd_resp_set_status(req, HTTPD_200);
-	httpd_resp_send(req, NULL, 0);
-
-	return ESP_OK;
-}
-
 /* This handler allows the custom error handling functionality to be
  * tested from client side. For that, when a PUT request 0 is sent to
  * URI /ctrl, the /hello and /echo URIs are unregistered and following
@@ -2768,116 +2325,29 @@ esp_err_t http_404_error_handler(httpd_req_t *req, httpd_err_code_t err)
 
 /////////////////////////////////////////////////////////////////////////////////////////////
 /* Set HTTP response content type according to file extension */
-static esp_err_t set_content_type_from_file(httpd_req_t *req, const char *filepath)
-{
-	const char *type = "text/plain";
-	if (CHECK_FILE_EXTENSION(filepath, ".html"))
-	{
-		type = "text/html";
-	}
-	else if (CHECK_FILE_EXTENSION(filepath, ".js"))
-	{
-		type = "application/javascript";
-	}
-	else if (CHECK_FILE_EXTENSION(filepath, ".css"))
-	{
-		type = "text/css";
-	}
-	else if (CHECK_FILE_EXTENSION(filepath, ".png"))
-	{
-		type = "image/png";
-	}
-	else if (CHECK_FILE_EXTENSION(filepath, ".ico"))
-	{
-		type = "image/x-icon";
-	}
-	else if (CHECK_FILE_EXTENSION(filepath, ".svg"))
-	{
-		type = "text/xml";
-	}
-	else if (CHECK_FILE_EXTENSION(filepath, ".gzip"))
-	{
-		type = "application/x-gzip";
-	}
-
-	return httpd_resp_set_type(req, type);
-}
-
-/* Send HTTP response with the contents of the requested file */
+// The editor travels inside the app so an app-only rollback restores the old UI.
 static esp_err_t rest_common_get_handler(httpd_req_t *req)
 {
-
-	char filepath[FILE_PATH_MAX];
-
-	rest_server_context_t *rest_context = (rest_server_context_t *)req->user_ctx;
-	strlcpy(filepath, rest_context->base_path, sizeof(filepath));
-
-	ESP_LOGI(REST_TAG, "URI %s", req->uri);
-
-	if (req->uri[strlen(req->uri) - 1] == '/')
-	{
-		strlcat(filepath, "/index.html", sizeof(filepath));
-	}
-	else
-	{
-		strlcat(filepath, req->uri, sizeof(filepath));
-	}
-
-	set_content_type_from_file(req, filepath);
-
-	int fd = open(filepath, O_RDONLY, 0);
-	if (fd == -1)
-	{
-		strlcat(filepath, ".gz", sizeof(filepath));
-		fd = open(filepath, O_RDONLY, 0);
-		if (fd == -1)
-		{
-			ESP_LOGE(REST_TAG, "Failed to open file : %s", filepath);
-			/* Respond with 500 Internal Server Error */
-			httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to read existing file");
-			return ESP_FAIL;
-		}
-		httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-	}
-
-	char *chunk = rest_context->scratch;
-	ssize_t read_bytes;
-	do
-	{
-		/* Read file in chunks into the scratch buffer */
-		read_bytes = read(fd, chunk, SCRATCH_BUFSIZE);
-		if (read_bytes == -1)
-		{
-			ESP_LOGE(REST_TAG, "Failed to read file : %s", filepath);
-		}
-		else if (read_bytes > 0)
-		{
-			/* Send the buffer contents as HTTP response chunk */
-			if (httpd_resp_send_chunk(req, chunk, read_bytes) != ESP_OK)
-			{
-				close(fd);
-				ESP_LOGE(REST_TAG, "File sending failed!");
-				/* Abort sending file */
-				httpd_resp_sendstr_chunk(req, NULL);
-				/* Respond with 500 Internal Server Error */
-				httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to send file");
-				return ESP_FAIL;
-			}
-		}
-	} while (read_bytes > 0);
-	/* Close file after sending complete */
-	close(fd);
-	ESP_LOGI(REST_TAG, "File sending complete");
-	/* Respond with an empty chunk to signal HTTP response completion */
-	httpd_resp_send_chunk(req, NULL, 0);
-	return ESP_OK;
+    extern const uint8_t web[] asm("_binary_beta_web_bin_start");
+    static const struct {const char *path, *type; size_t start,len; bool gzip;} files[]={
+        #include "web_files.inc"
+    };
+    const char *path = req->uri;
+    size_t len=strcspn(path,"?");
+    if(len==1 || (!memchr(path,'.',len) && strncmp(path,"/api/",5))) {
+        path="/index.html";
+        len=strlen(path);
+    }
+    for(size_t i=0;i<sizeof(files)/sizeof(files[0]);++i){
+        if(strlen(files[i].path)!=len || strncmp(files[i].path,path,len)) continue;
+        if(files[i].gzip) httpd_resp_set_hdr(req,"Content-Encoding","gzip");
+        httpd_resp_set_hdr(req,"Cache-Control","no-cache");
+        httpd_resp_set_type(req,files[i].type);
+        return httpd_resp_send(req,(const char*)web+files[i].start,files[i].len);
+    }
+    return httpd_resp_send_err(req,HTTPD_404_NOT_FOUND,"File not found");
 }
 
-/**
- * @brief
- *
- * @return httpd_handle_t
- */
 httpd_handle_t start_webserver(const char *base_path)
 {
 	REST_CHECK(base_path, "wrong base path", err);
@@ -2903,13 +2373,18 @@ httpd_handle_t start_webserver(const char *base_path)
 	httpd_uri_t get_config_url = {.uri = "/api/config", .method = HTTP_GET, .handler = config_url_handler, .user_ctx = NULL};
 	httpd_register_uri_handler(server, &get_config_url);
 
-	////////LED
-	httpd_uri_t change_led_color_url = {.uri = "/api/led", .method = HTTP_POST, .handler = change_keyboard_led_handler, .user_ctx = NULL};
-	httpd_register_uri_handler(server, &change_led_color_url);
-	httpd_uri_t change_led_color_url__ = {.uri = "/api/led", .method = HTTP_OPTIONS, .handler = change_keyboard_led_handler, .user_ctx = NULL};
-	httpd_register_uri_handler(server, &change_led_color_url__);
+	httpd_uri_t settings[] = {
+        {.uri="/api/led", .method=HTTP_GET, .handler=led_api},
+        {.uri="/api/led", .method=HTTP_POST, .handler=led_api},
+        {.uri="/api/led", .method=HTTP_OPTIONS, .handler=options_handler},
+        {.uri="/api/proximity", .method=HTTP_GET, .handler=proximity_api},
+        {.uri="/api/proximity", .method=HTTP_POST, .handler=proximity_api},
+        {.uri="/api/proximity", .method=HTTP_OPTIONS, .handler=options_handler},
+    };
+    for(size_t i=0;i<sizeof(settings)/sizeof(settings[0]);++i)
+        ESP_ERROR_CHECK(httpd_register_uri_handler(server,&settings[i]));
 
-	///////LAYERS
+    ///////LAYERS
 
 	httpd_uri_t get_layerName_url = {.uri = "/api/layers/layer_names", .method = HTTP_GET, .handler = get_layerName_url_handler, .user_ctx = NULL};
 	httpd_register_uri_handler(server, &get_layerName_url);
@@ -2917,9 +2392,9 @@ httpd_handle_t start_webserver(const char *base_path)
 	httpd_register_uri_handler(server, &get_layer_url);
 	httpd_uri_t delete_layer_url = {.uri = "/api/layers", .method = HTTP_DELETE, .handler = delete_layer_url_handler, .user_ctx = NULL};
 	httpd_register_uri_handler(server, &delete_layer_url);
-	httpd_uri_t create_layer_url = {.uri = "/api/layers", .method = HTTP_POST, .handler = create_layer_url_handler, .user_ctx = NULL};
+	httpd_uri_t create_layer_url = {.uri = "/api/layers", .method = HTTP_POST, .handler = save_layer_api, .user_ctx = NULL};
 	httpd_register_uri_handler(server, &create_layer_url);
-	httpd_uri_t update_layer_url = {.uri = "/api/layers", .method = HTTP_PUT, .handler = update_layer_url_handler, .user_ctx = NULL};
+	httpd_uri_t update_layer_url = {.uri = "/api/layers", .method = HTTP_PUT, .handler = save_layer_api, .user_ctx = NULL};
 	httpd_register_uri_handler(server, &update_layer_url);
 	httpd_uri_t layer_options_url = {.uri = "/api/layers", .method = HTTP_OPTIONS, .handler = options_handler, .user_ctx = NULL};
 	httpd_register_uri_handler(server, &layer_options_url);

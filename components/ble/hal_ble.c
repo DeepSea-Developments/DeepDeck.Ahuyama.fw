@@ -41,6 +41,7 @@ QueueHandle_t media_q;
 
 /** @brief Connection ID for an opened HID connection */
 static uint16_t hid_conn_id = 0;
+static esp_bd_addr_t bd_addr;
 /** @brief Do we have a secure connection? */
 static bool sec_conn = false;
 /** @brief Callback for HID events. */
@@ -108,6 +109,7 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 		hid_conn_id = param->connect.conn_id;
 		break;
 	case ESP_HIDD_EVENT_BLE_DISCONNECT:
+		memset(bd_addr,0,sizeof(bd_addr));
 		sec_conn = false;
 		ESP_LOGI(LOG_TAG, "ESP_HIDD_EVENT_BLE_DISCONNECT");
 		esp_ble_gap_start_advertising(&hidd_adv_params);
@@ -138,8 +140,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
 		esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
 		break;
 	case ESP_GAP_BLE_AUTH_CMPL_EVT:
-		sec_conn = true;
-		esp_bd_addr_t bd_addr;
+		sec_conn = param->ble_security.auth_cmpl.success;
 		memcpy(bd_addr, param->ble_security.auth_cmpl.bd_addr,
 				sizeof(esp_bd_addr_t));
 		ESP_LOGI(LOG_TAG, "remote BD_ADDR: %08x%04x",
@@ -451,4 +452,11 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 	esp_log_level_set(LOG_TAG, LOG_LEVEL_BLE);
 
 	return ESP_OK;
+}
+// Juan Garcia, DeepSea firmware #49, 1b2aec8. Keep the existing bond.
+void disconnect_ble(void)
+{
+    esp_bd_addr_t empty={0};
+    if (sec_conn && memcmp(bd_addr,empty,sizeof(bd_addr)))
+        esp_ble_gap_disconnect(bd_addr);
 }

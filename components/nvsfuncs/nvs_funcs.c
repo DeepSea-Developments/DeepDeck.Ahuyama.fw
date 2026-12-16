@@ -537,6 +537,7 @@ esp_err_t nvs_list_organize(const char *list_name, size_t item_size, selector_t 
 
 	free(lst_item);
 	free(lst_item_new);
+	free(item);
 
 	return ESP_OK;
 }

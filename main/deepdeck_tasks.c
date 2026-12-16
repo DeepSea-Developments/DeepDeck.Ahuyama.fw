@@ -1,3 +1,4 @@
+#include "esp_timer.h"
 /**
  * @file deepdeck_tasks.c
  * @author ElectroNick (nick@dsd.dev)
@@ -46,6 +47,7 @@ TaskHandle_t xOledTask;
 #endif
 
 TaskHandle_t xKeyreportTask;
+deepdeck_status_t deepdeck_status = S_NORMAL;
 
 // extern SemaphoreHandle_t xSemaphore;
 
@@ -55,14 +57,81 @@ TaskHandle_t xKeyreportTask;
  */
 bool DEEP_SLEEP = true; // flag to check if we need to go to deep sleep
 
+/**
+ * @brief Idle seconds before the OLED is blanked. 0 disables the screensaver.
+ *
+ * Seeded from SCREENSAVER_SECS, overwritten at boot with whatever is in NVS,
+ * and changed at runtime from the OLED menu.
+ */
+#ifdef SCREENSAVER_SECS
+uint16_t screensaver_timeout_sec = SCREENSAVER_SECS;
+#else
+uint16_t screensaver_timeout_sec = 0;
+#endif
+
+/** @brief Set by every input handler to tell the screensaver task "not idle". */
+static volatile bool screensaver_activity = true;
+
+void screensaver_notify_activity(void)
+{
+	screensaver_activity = true;
+}
+
+bool screensaver_is_blanked(void)
+{
+	return deepdeck_status == S_SCREENSAVER;
+}
+
+bool screensaver_wake(void)
+{
+	screensaver_notify_activity();
+
+	if (deepdeck_status == S_SCREENSAVER)
+	{
+		deepdeck_status = S_NORMAL;
+		return true;
+	}
+
+	return false;
+}
+
+void screensaver_set_timeout_sec(uint16_t seconds)
+{
+	screensaver_timeout_sec = seconds;
+	screensaver_notify_activity();
+
+	// Turning the screensaver off while the screen is already blanked has to
+	// bring it back, otherwise nothing would ever un-blank it again.
+	if (seconds == 0 && deepdeck_status == S_SCREENSAVER)
+	{
+		deepdeck_status = S_NORMAL;
+	}
+}
+
+uint16_t screensaver_get_timeout_sec(void)
+{
+	return screensaver_timeout_sec;
+}
+
 void oled_task(void *pvParameters)
 {
 	deepdeck_status = S_NORMAL; // sSet the status of the screen.
 	ble_connected_oled();
 	bool CON_LOG_FLAG = false; // Just because I don't want it to keep logging the same thing a billion times
+	bool oled_powered_down = false;
 
 	while (1)
 	{
+		// The panel has to be awake before anything is drawn, whichever state
+		// we are moving into - the menu and the "waiting for connection" screen
+		// are just as invisible on a powered down OLED as the normal view.
+		// Only the S_SCREENSAVER case below powers it back down.
+		if (oled_powered_down && deepdeck_status != S_SCREENSAVER)
+		{
+			u8g2_SetPowerSave(&u8g2, 0);
+			oled_powered_down = false;
+		}
+
 		switch (deepdeck_status)
 		{
 		case S_NORMAL: // Normal mode, showing the keys
@@ -78,7 +147,11 @@ void oled_task(void *pvParameters)
 			}
 			else
 			{
-				if (CON_LOG_FLAG == true)
+				/* The wifi address usually arrives seconds after the BLE
+				 * connection, long after the banner was last drawn, so a
+				 * redraw has to be triggered when it changes or the screen
+				 * keeps showing the placeholder. */
+				if (CON_LOG_FLAG == true || oled_wifi_status_changed())
 				{
 					ble_connected_oled();
 				}
@@ -87,9 +160,7 @@ void oled_task(void *pvParameters)
 			}
 			break;
 		case S_SETTINGS: // Settings mode, showing the internal menu
-#ifdef GESTURE_ENABLE
 			disable_interrup_pin();
-#endif
 			menu_init();
 
 			vTaskDelay(pdMS_TO_TICKS(200));
@@ -100,9 +171,16 @@ void oled_task(void *pvParameters)
 			deepdeck_status = S_NORMAL;
 			// release gesture sensor again
 			// apds9960_free();
-#ifdef GESTURE_ENABLE
 			config_interrup_pin();
-#endif
+			break;
+		case S_SCREENSAVER:
+			// Power the panel down once, not on every pass of the loop - each
+			// call is an I2C transaction on the bus shared with the gesture sensor.
+			if (oled_powered_down == false)
+			{
+				u8g2_SetPowerSave(&u8g2, 1);
+				oled_powered_down = true;
+			}
 			break;
 		}
 		vTaskDelay(pdMS_TO_TICKS(100));
@@ -134,6 +212,20 @@ void gesture_task(void *pvParameters)
 		}
 		else
 		{
+#ifdef PROXIMITY_WAKE
+			/* Roughly every 70ms. Each pass of this loop is about 35ms, and
+			 * the check itself does nothing unless the panel is blanked - at
+			 * which point the OLED is powered down and not using the I2C bus,
+			 * so this contends with nothing. Polling faster costs nothing real
+			 * and shortens the delay before the screen comes back. */
+			static uint8_t proximity_tick = 0;
+
+			if (++proximity_tick >= 2)
+			{
+				proximity_tick = 0;
+				gesture_proximity_wake_check();
+			}
+#endif
 			vTaskDelay(pdMS_TO_TICKS(10));
 		}
 
@@ -170,9 +262,15 @@ void battery_reports(void *pvParameters)
 	}
 }
 
+#ifdef DD_BENCH_USB
+#include "bench_usb.inc"
+#endif
 void main_task(void *pvParameters)
 {
-	uint8_t report_state[REPORT_LEN] = {0};
+	#ifdef DD_BENCH_USB
+    xTaskCreate(bench_task, "fixture", 6144, NULL, 2, NULL);
+#endif
+    uint8_t report_state[REPORT_LEN] = {0};
 	keys_event_struct_t key_event;
 	ESP_LOGI("MAIN_TASK", "INTO MAIN TASK");
 	while (1)
@@ -182,7 +280,7 @@ void main_task(void *pvParameters)
 		{
 			if (xQueueReceive(keys_q, &key_event, 0))
 			{
-				ESP_LOGI("MAIN_TASK", "Key event received");
+				if (key_event.event == KEY_PRESSED) screensaver_wake();
 				dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
 				keys_get_report_from_event(&dd_layer_lst.item[current_layout], key_event, report_state);
 			}
@@ -248,6 +346,7 @@ void encoder_report(void *pvParameters)
 
 		if (encoder1_status != past_encoder1_state)
 		{
+			if (encoder1_status != ENC_IDLE) screensaver_wake();
 			// EEP_SLEEP = false;
 			//  Check if both encoder are pushed, to enter settings mode.
 
@@ -274,6 +373,7 @@ void encoder_report(void *pvParameters)
 
 		if (encoder2_status != past_encoder2_state)
 		{
+			if (encoder2_status != ENC_IDLE) screensaver_wake();
 
 			if ((encoder2_status != ENC_IDLE) && (!gesture_disable_g))
 			{
@@ -299,7 +399,7 @@ void encoder_report(void *pvParameters)
 
 			past_encoder2_state = encoder2_status;
 		}
-		taskYIELD();
+		vTaskDelay(1);
 	}
 }
 
@@ -357,4 +457,48 @@ void deep_sleep(void *pvParameters)
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }
+#endif
+
+#define SCREENSAVER_TAG "screensaver"
+/* Blank the OLED after screensaver_timeout_sec seconds without input.
+ * Any key press or knob movement wakes it back up, via screensaver_wake().
+ *  */
+#ifdef SCREENSAVER_SECS
+#ifdef OLED_ENABLE
+void screensaver(void *pvParameters)
+{
+	uint64_t last_activity = esp_timer_get_time(); // the timer returns microseconds
+	uint64_t idle_time = 0;
+
+	// A saved value overrides the SCREENSAVER_SECS default; if nothing has ever
+	// been saved, nvs_load_screensaver_secs leaves the variable alone.
+	nvs_load_screensaver_secs(&screensaver_timeout_sec);
+	ESP_LOGI(SCREENSAVER_TAG, "timeout is %d sec", screensaver_timeout_sec);
+
+	while (1)
+	{
+		if (screensaver_activity == true)
+		{
+			screensaver_activity = false;
+			last_activity = esp_timer_get_time();
+		}
+
+		// Only count idle time in the normal view: 0 means the user turned the
+		// screensaver off, and blanking the screen out from under the settings
+		// menu would leave them navigating blind.
+		if (screensaver_timeout_sec > 0 && deepdeck_status == S_NORMAL)
+		{
+			idle_time = esp_timer_get_time() - last_activity;
+
+			if (idle_time >= (uint64_t)screensaver_timeout_sec * USEC_TO_SEC)
+			{
+				ESP_LOGI(SCREENSAVER_TAG, "enabling screensaver");
+				deepdeck_status = S_SCREENSAVER;
+			}
+		}
+
+		vTaskDelay(pdMS_TO_TICKS(100));
+	}
+}
+#endif
 #endif

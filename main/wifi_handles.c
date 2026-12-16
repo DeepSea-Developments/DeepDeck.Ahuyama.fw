@@ -15,6 +15,7 @@
 #include "freertos/event_groups.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
+#include "esp_timer.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "keymap.h"
@@ -57,25 +58,47 @@ bool wifi_ap_mode = false;
 
 static const char *TAG = "wifi_handler";
 
-static void disconnect_handler(void *arg, esp_event_base_t event_base,
-							   int32_t event_id, void *event_data)
-{
+// Initial provisioning retains its bounded attempts and AP fallback. After
+// the first lease, a lost link should never reset the server, BLE or NVS.
+static bool station_established;
+static volatile bool retry_pending;
+static esp_timer_handle_t retry_timer;
+static unsigned retry_delay = 1;
 
-	httpd_handle_t *server = (httpd_handle_t *)arg;
-	ESP_LOGE(TAG, "disconnect_handler");
-	if (*server)
-	{
-		ESP_LOGI(TAG, "Stopping webserver");
-		stop_webserver(*server);
-		*server = NULL;
-		resetWifi();
-	}
+static void retry_station(void *unused)
+{
+    if (retry_pending && esp_wifi_connect() != ESP_OK && retry_pending)
+        esp_timer_start_once(retry_timer, 5000000ULL);
+}
+
+static void disconnect_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (!station_established) return;
+    retry_pending = true;
+    esp_timer_stop(retry_timer);
+    esp_timer_start_once(retry_timer, retry_delay * 1000000ULL);
+    if (retry_delay < 16) retry_delay *= 2;
+#ifdef DD_BENCH_USB
+    printf("DD LINK DOWN\n");
+#endif
 }
 
 static void connect_handler(void *arg, esp_event_base_t event_base,
 							int32_t event_id, void *event_data)
 {
-	httpd_handle_t *server = (httpd_handle_t *)arg;
+	if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP)
+    {
+        station_established = true;
+        retry_pending = false;
+        esp_timer_stop(retry_timer);
+        retry_delay = 1;
+        ip_event_got_ip_t *event = event_data;
+        char ip_char[16];
+        snprintf(ip_char, sizeof(ip_char), IPSTR, IP2STR(&event->ip_info.ip));
+        wifi_connected_oled(ip_char);
+        printf("DD station %s\n", ip_char);
+    }
+    httpd_handle_t *server = (httpd_handle_t *)arg;
 	if (*server == NULL)
 	{
 		ESP_LOGI(TAG, "Starting webserver");
@@ -109,6 +132,8 @@ void wifi_init_softap(void)
 	ESP_LOGI("", "init AP Mode");
 	// ESP_ERROR_CHECK(esp_netif_init());
 	// ESP_ERROR_CHECK(esp_event_loop_create_default());
+    const esp_timer_create_args_t timer = {.callback=retry_station, .name="dd_wifi"};
+    ESP_ERROR_CHECK(esp_timer_create(&timer, &retry_timer));
 	esp_netif_create_default_wifi_ap();
 
 	wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
@@ -167,15 +192,6 @@ void event_handler(void *arg, esp_event_base_t event_base,
 	}
 	else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP)
 	{
-		ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
-		ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
-
-		// Convierte la dirección IP a una cadena de caracteres
-		char ip_char[16] = {0}; // 16 es el tamaño máximo de una dirección IP
-		sprintf(ip_char, "%d.%d.%d.%d", esp_ip4_addr1_16(&event->ip_info.ip), esp_ip4_addr2_16(&event->ip_info.ip), esp_ip4_addr3_16(&event->ip_info.ip), esp_ip4_addr4_16(&event->ip_info.ip));
-
-		wifi_connected_oled(ip_char);
-		printf("DD station %s\n", ip_char);
 		s_retry_num = 0;
 		xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
 	}
@@ -340,17 +356,6 @@ static void initialise_mdns(void)
 }
 #endif
 
-void resetWifi(void)
-{
-	ESP_LOGW("", "resetWifi");
-	vTaskDelay(1000 / portTICK_PERIOD_MS);
-	ESP_ERROR_CHECK(esp_wifi_stop());
-	ESP_LOGW("", "WIFI_MODE_NULL");
-	ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_NULL));
-	ESP_LOGW("", "WIFI_MODE_NULL");
-	xSemaphoreGive(Wifi_initSemaphore);
-}
-
 void wifiInit(void *params)
 {
 	init_fs();
@@ -361,6 +366,8 @@ void wifiInit(void *params)
 
 	ESP_ERROR_CHECK(esp_netif_init());
 	ESP_ERROR_CHECK(esp_event_loop_create_default());
+    const esp_timer_create_args_t timer = {.callback=retry_station, .name="dd_wifi"};
+    ESP_ERROR_CHECK(esp_timer_create(&timer, &retry_timer));
 
 	ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_AP_STAIPASSIGNED, &connect_handler, &server));
 	ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &connect_handler, &server));

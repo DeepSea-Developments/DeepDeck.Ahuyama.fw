@@ -97,4 +97,18 @@ void nvs_server_init(void);
 
 bool macro_keycode_exist(uint16_t keycode);
 
+esp_err_t nvs_save_screensaver_secs(uint16_t);
+esp_err_t nvs_load_screensaver_secs(uint16_t *);
+esp_err_t nvs_save_proximity_wake(bool, uint8_t);
+esp_err_t nvs_load_proximity_wake(bool *, uint8_t *);
+typedef struct { uint8_t r, g, b; } dd_key_color_t;
+typedef struct {
+    dd_key_color_t layer_color;
+    dd_key_color_t key_map_colors[MATRIX_ROWS][MATRIX_COLS];
+    bool key_map[MATRIX_ROWS][MATRIX_COLS]; // derived, never persisted
+} dd_palette;
+void palette_refresh(void);
+void palette_load(const char *uuid, dd_palette *palette);
+esp_err_t palette_save(const char *uuid, const dd_palette *palette);
+void palette_for_index(uint8_t index, dd_palette *palette);
 #endif

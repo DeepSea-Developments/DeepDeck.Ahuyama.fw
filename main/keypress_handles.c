@@ -47,20 +47,33 @@ static const char *TAG = "KEY_PRESS";
 static _lock_t held_lock;
 static dd_held active_keys;
 
+#ifdef DD_BENCH_USB
+// A private queue and a separate held state for the self-test task only.
+// Never copy real keyboard traffic to UART or forward test-only data to BLE.
+static TaskHandle_t bench_owner;
+static QueueHandle_t bench_reports;
+static dd_held bench_held;
+static bool fixture_mode(void) { return xTaskGetCurrentTaskHandle()==bench_owner; }
+#define INPUT_STATE (fixture_mode() ? &bench_held : &active_keys)
+#define INPUT_QUEUE (fixture_mode() ? bench_reports : keyboard_q)
+#else
+#define INPUT_STATE (&active_keys)
+#define INPUT_QUEUE keyboard_q
+#endif
 static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t *report)
 {
     if (pos >= MATRIX_ROWS * MATRIX_COLS) return;
     _lock_acquire(&held_lock);
-    dd_chord saved = active_keys.slot[pos];
-    active_keys.slot[pos] = down ? dd_resolve(action, nvs_get_macros_lst()) : (dd_chord){0};
-    if (!dd_compose(&active_keys, NULL, report))
+    dd_chord saved = INPUT_STATE->slot[pos];
+    INPUT_STATE->slot[pos] = down ? dd_resolve(action, nvs_get_macros_lst()) : (dd_chord){0};
+    if (!dd_compose(INPUT_STATE, NULL, report))
     {
         // Never send a partial chord if there is no room.
-        active_keys.slot[pos] = saved;
-        dd_compose(&active_keys, NULL, report);
+        INPUT_STATE->slot[pos] = saved;
+        dd_compose(INPUT_STATE, NULL, report);
     }
-    if (keyboard_q)
-        xQueueSend(keyboard_q, report, portMAX_DELAY);
+    if (INPUT_QUEUE)
+        xQueueSend(INPUT_QUEUE, report, portMAX_DELAY);
     _lock_release(&held_lock);
 }
 void dd_keyboard_tap(uint16_t action)
@@ -68,12 +81,12 @@ void dd_keyboard_tap(uint16_t action)
     _lock_acquire(&held_lock);
     dd_chord extra = dd_resolve(action, nvs_get_macros_lst());
     uint8_t press[REPORT_LEN], release[REPORT_LEN];
-    if (keyboard_q && extra.length && dd_compose(&active_keys, &extra, press)
-        && dd_compose(&active_keys, NULL, release) && memcmp(press, release, REPORT_LEN)
-        && uxQueueSpacesAvailable(keyboard_q) >= 2)
+    if (INPUT_QUEUE && extra.length && dd_compose(INPUT_STATE, &extra, press)
+        && dd_compose(INPUT_STATE, NULL, release) && memcmp(press, release, REPORT_LEN)
+        && uxQueueSpacesAvailable(INPUT_QUEUE) >= 2)
     {
-        xQueueSend(keyboard_q, press, 0);
-        xQueueSend(keyboard_q, release, 0);
+        xQueueSend(INPUT_QUEUE, press, 0);
+        xQueueSend(INPUT_QUEUE, release, 0);
     }
     _lock_release(&held_lock);
 }

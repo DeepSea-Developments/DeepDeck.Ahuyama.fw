@@ -136,13 +136,14 @@ void update_oled(void)
 		char buf[sizeof(uint32_t)];
 		snprintf(buf, sizeof(uint32_t), "%lu", battery_percent);
 		u8g2_DrawStr(&u8g2, 103 + offset_x_batt, 7 + offset_y_batt, "%");
-		if ((battery_percent < 100) && (abs((int)battery_percent - (int)prev_battery_percent) >= 2))
+		if (battery_percent < 100)
 		{
+			BATT_FLAG = 0;
 			erase_area(85 + offset_x_batt, 0 + offset_y_batt, 15, 7);
 			u8g2_DrawStr(&u8g2, 90 + offset_x_batt, 7 + offset_y_batt, buf);
 			u8g2_SendBuffer(&u8g2);
 		}
-		if ((battery_percent > 100) && (BATT_FLAG = 0))
+		if ((battery_percent > 100) && (BATT_FLAG == 0))
 		{
 			erase_area(85 + offset_x_batt, 0 + offset_y_batt, 15, 7);
 			u8g2_DrawStr(&u8g2, 85 + offset_x_batt, 7 + offset_y_batt, "100");
@@ -224,14 +225,21 @@ void ble_connected_oled(void)
 	u8g2_SendBuffer(&u8g2);
 }
 
+static volatile bool wifi_status_dirty;
 void wifi_connected_oled(char *ip_char)
 {
-	// u8g2_ClearBuffer(&u8g2);
-	strcpy(current_ip, ip_char);
-
-	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-	u8g2_DrawStr(&u8g2, 40 + offset_x_batt, 8 + offset_y_batt, ip_char);
-	// u8g2_SendBuffer(&u8g2); ------> This makes system crash if bluetooth is not connected at the beginning of the system
+	strncpy(current_ip, ip_char, sizeof(current_ip) - 1);
+	current_ip[sizeof(current_ip) - 1] = '\0';
+	wifi_status_dirty = true;
+}
+bool oled_wifi_status_changed(void)
+{
+	if (wifi_status_dirty == false)
+	{
+		return false;
+	}
+	wifi_status_dirty = false;
+	return true;
 }
 
 // Waiting for connecting animation

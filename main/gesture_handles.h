@@ -68,4 +68,8 @@ void config_interrup_pin(void);
 void disable_interrup_pin(void);
 
 
+void proximity_wake_set(bool enabled, uint8_t threshold);
+void proximity_wake_get(bool *enabled, uint8_t *threshold);
+void proximity_wake_load(void);
+void gesture_proximity_wake_check(void);
 #endif /* MAIN_GESTURE_HANDLES_H_ */

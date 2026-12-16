@@ -76,4 +76,10 @@ void encoder_report(void *pvParameters);
  */
 void deep_sleep(void *pvParameters);
 
+void screensaver(void *);
+void screensaver_notify_activity(void);
+bool screensaver_wake(void);
+bool screensaver_is_blanked(void);
+void screensaver_set_timeout_sec(uint16_t seconds);
+uint16_t screensaver_get_timeout_sec(void);
 #endif

@@ -79,4 +79,5 @@ extern QueueHandle_t led_recieve_q;
 
 #define SPLASH_BMPWIDTH 128
 
+bool oled_wifi_status_changed(void);
 #endif /* OLED_TASKS_H_ */
