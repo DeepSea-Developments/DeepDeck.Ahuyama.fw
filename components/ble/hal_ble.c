@@ -22,6 +22,7 @@
  */
 
 #include "hal_ble.h"
+#include "input_gate.h"
 
 #define LOG_TAG "hal_ble"
 #define MAX_MTU 517 // Max possible mtu size
@@ -45,9 +46,26 @@ static esp_bd_addr_t bd_addr;
 /** @brief Do we have a secure connection? */
 static volatile bool sec_conn = false;
 // Request cleanup on the input task rather than blocking the BLE callback.
-static uint32_t input_reset;
-void dd_request_release(void){__atomic_store_n(&input_reset,1,__ATOMIC_RELEASE);}
-bool dd_take_release(void){return __atomic_exchange_n(&input_reset,0,__ATOMIC_ACQ_REL)!=0;}
+static uint32_t input_epoch;
+
+uint32_t dd_input_epoch(void)
+{
+    return __atomic_load_n(&input_epoch, __ATOMIC_ACQUIRE);
+}
+
+void dd_request_release(void)
+{
+    __atomic_add_fetch(&input_epoch, 1, __ATOMIC_ACQ_REL);
+}
+
+bool dd_take_release(void)
+{
+    static uint32_t applied; // Single consumer in main_task.
+    uint32_t current = dd_input_epoch();
+    if (applied == current) return false;
+    applied = current;
+    return true;
+}
 /** @brief Callback for HID events. */
 //static void hidd_event_callback(esp_hidd_cb_event_t event, esp_hidd_cb_param_t *param);
 /** @brief Full UUID for the HID service */

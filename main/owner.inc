@@ -14,6 +14,7 @@ void dd_pair_start(void)
     pair_pin=pin;
     tries=5;
     pin_until=esp_timer_get_time()+120000000LL;
+    if (test_until) dd_request_release();
     test_until=0;
     portEXIT_CRITICAL(&control_mux);
 }
@@ -30,14 +31,18 @@ void dd_test_begin(bool active)
     last_input=0;
     tested_inputs=0;
     test_until=active?esp_timer_get_time()+60000000LL:0;
-    portEXIT_CRITICAL(&control_mux);
     dd_request_release();
+    portEXIT_CRITICAL(&control_mux);
     screensaver_wake();
 }
 bool dd_input_test(unsigned id)
 {
     portENTER_CRITICAL(&control_mux);
     int64_t now=esp_timer_get_time();
+    if (test_until && now >= test_until) {
+        test_until = 0;
+        dd_request_release();
+    }
     bool capture=now<test_until;
     if(capture && id && id<=32){
         last_input=((last_input&~63U)+64U)|id;

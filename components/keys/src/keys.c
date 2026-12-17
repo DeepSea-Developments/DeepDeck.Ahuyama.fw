@@ -247,6 +247,23 @@ void scan_matrix(keys_config_struct_t keys_config, KeyEventHandler handler)
     static uint8_t lk_key_status = 0;
     static uint8_t lk_one_shot = 1; //Variable to make sure it only enter the FSM once. 
 
+    // Cancel delayed Tap Dance, Mod-Tap and Leader Key actions at session
+    // boundaries. A key held across the transition must be released before it
+    // can generate another action. Untouched positions remain ready immediately.
+    static uint16_t blocked;
+    if (keys_config.reset_pending) {
+        lk_current_state = S_IDLE;
+        lk_one_shot = 1;
+        n_tap = 0;
+        for (unsigned row = 0; row < MATRIX_ROWS; ++row) {
+            for (unsigned col = 0; col < MATRIX_COLS; ++col) {
+                if (STATE_MATRIX_GET_PAST_LVL(state_matrix[row][col]))
+                    blocked |= 1u << (row * MATRIX_COLS + col);
+                state_matrix[row][col] = 0;
+            }
+        }
+    }
+
     // Check if Leader key mode has been activated and run the FSM (finite state machine)
     if (keys_config.general_mode == KEY_CONFIG_LEADERKEY_MODE && lk_one_shot)
     {
@@ -276,9 +293,9 @@ void scan_matrix(keys_config_struct_t keys_config, KeyEventHandler handler)
                 { 
                     if (handler) 
                     {
-                        keys_event_struct_t event;
+                        keys_event_struct_t event = {0};
                         init_lk_event_struct(&event, lk_counter,
-                                            &lk_seq_array);
+                                            lk_seq_array);
                         handler(event);
                     }
                     
@@ -323,6 +340,12 @@ void scan_matrix(keys_config_struct_t keys_config, KeyEventHandler handler)
         {
             current_key_state = gpio_get_level(MATRIX_ROWS_PINS[row]);
 
+            uint16_t bit = 1u << (row * MATRIX_COLS + col);
+            if (blocked & bit) {
+                if (!current_key_state) blocked &= ~bit;
+                continue;
+            }
+
             state_item = state_matrix[row][col];
 
             // -------- Debounce Routine -------------
@@ -353,7 +376,7 @@ void scan_matrix(keys_config_struct_t keys_config, KeyEventHandler handler)
 
             // Debounce ready, lets see the state of the key
             
-            keys_event_struct_t event;
+            keys_event_struct_t event = {0};
             uint8_t key_vector_pos = ((row) * MATRIX_COLS) + (col); // turns the matrix position (row and col) to a single vector position
             uint8_t key_mode = keys_config.mode_vector[key_vector_pos];
 

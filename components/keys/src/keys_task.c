@@ -17,6 +17,7 @@
 #include <stdlib.h>
 
 #include "keys.h"
+#include "input_gate.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -29,18 +30,37 @@
 #include "esp_timer.h"
 
 
-static const char *TAG = "keys_tasks";
 QueueHandle_t keys_q;
 QueueHandle_t keys_config_q;
 
-void key_event_to_queue(keys_event_struct_t event)
-{
-    xQueueSend(keys_q, &event, 0);
+static uint32_t scan_epoch;
 
-    ESP_LOGI(TAG,"Key: %d",event.key_pos);
-    ESP_LOGW(TAG,"Event: %d",event.event);
-    ESP_LOGI(TAG,"Time: %d",event.time);
-    ESP_LOGI(TAG,"counter: %d",event.counter);
+static void key_event_to_queue(keys_event_struct_t event)
+{
+    if (!keys_q || scan_epoch != dd_input_epoch()) return;
+    event.epoch = scan_epoch;
+    if (xQueueSend(keys_q, &event, 0) != pdPASS) {
+        // A lost edge could be a release. Invalidate the whole burst, including
+        // any stale event already dequeued, and let the consumer send neutral.
+        dd_request_release();
+        xQueueReset(keys_q);
+    }
+}
+
+static void scan_keys(keys_config_struct_t *config)
+{
+    // Expire a diagnostic session even with no input, before tagging new keys.
+    (void)dd_testing();
+    uint32_t current = dd_input_epoch();
+    config->reset_pending = current != scan_epoch;
+    if (config->reset_pending) {
+        config->general_mode = KEY_CONFIG_NORMAL_MODE;
+        // Only this task produces events. Make room for the first new press
+        // even if the previous session left a full queue behind.
+        if (keys_q) xQueueReset(keys_q);
+    }
+    scan_epoch = current;
+    scan_matrix(*config, key_event_to_queue);
 }
 
 void keys_task(void *pvParameters)
@@ -52,21 +72,10 @@ void keys_task(void *pvParameters)
         .long_time = 500
     };
 
-    // keys_config.mode_vector[12] = MODE_V_TAPDANCE_ENABLE;
-    // keys_config.mode_vector[13] = MODE_V_TAPDANCE_ENABLE;
-    // keys_config.mode_vector[14] = MODE_V_TAPDANCE_ENABLE;
-    
-    while(1)
+    while (1)
     {
-        //Check if there has been a change on the key configuration.
-        if(xQueueReceive(keys_config_q,&keys_config,0))
-        {  
-            // TODO: Here i might only change certain parameters i'm interested in, not everything.
-            
-            
-            ESP_LOGI(TAG, "Configuration Received!!");
-        }
-        scan_matrix(keys_config, key_event_to_queue);
+        if (keys_config_q) xQueueReceive(keys_config_q, &keys_config, 0);
+        scan_keys(&keys_config);
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

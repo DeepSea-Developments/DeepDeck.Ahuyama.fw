@@ -55,6 +55,7 @@ typedef enum {
  *
  */
 typedef struct {
+    uint32_t epoch;         /*!< Input generation at the start of the scan. */
     key_events_t event;     /*!< Possible event to be notified */
     uint8_t counter;        /*!< Counter to be used for tap dance or leader key */
     uint8_t key_pos;        /*!< Position of the key. Its a 1d array, so the get the position 
@@ -101,6 +102,7 @@ typedef struct {
                                                     bit 2 - 1 to enable simple long press event (only event sent when key is unpressed)
                                                     bit 3 - 1 t disable sending the pressed event. 
                                                     */
+    bool reset_pending;     /*!< Cancel pending gestures after an input transition. */
     uint8_t general_mode;   /*!< KEY_CONFIG_NORMAL_MODE for normal mode. KEY_CONFIG_LEADERKEY_MODE for leader key mode*/
     uint16_t long_time;     /*!< minimum time for considering a key pressed as KEY_LONG_P */
     uint16_t interval_time; /*!< time used for tapdance or leader key. if after a key is pressed, another key is

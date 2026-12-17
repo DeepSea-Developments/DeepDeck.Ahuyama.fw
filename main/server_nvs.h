@@ -20,6 +20,7 @@
 #include "nvs_keymaps.h"
 #include "nvs.h"
 #include "rgb_led.h"
+#include "input_gate.h"
 
 typedef struct
 {
@@ -120,9 +121,5 @@ unsigned dd_pair_code(void);
 bool dd_input_test(unsigned id);
 void dd_test_begin(bool active);
 unsigned dd_test_event(void);
-bool dd_testing(void);
-
-void dd_request_release(void);
-bool dd_take_release(void);
 
 #endif

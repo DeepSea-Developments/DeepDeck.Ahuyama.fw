@@ -70,6 +70,28 @@ with tempfile.TemporaryDirectory() as tmp:
             '-fsanitize=address,undefined','-fno-sanitize-recover=all',
             '-I',str(wd),str(root/'tests/dashboard.c'),'-o','dashboard')
         print(run('./dashboard'))
+        # Exercise the real scanner, queue handling and diagnostic transitions.
+        for header in ('esp_err.h','freertos/queue.h'):
+            (wd/header).touch()
+        (wd/'keyboard_config.h').write_text(''.join(
+            re.search('^#define '+m+r'\b.*$',config,re.M)[0]+'\n'
+            for m in ('DEBOUNCE','COL2ROW','LK_MAX_KEYS')))
+        scanner='components/keys/src/keys.c'
+        (wd/'input.inc').write_text(
+            extract('components/ble/hal_ble.c','static uint32_t input_epoch;', 'applied = current;\n    return true;\n}')+
+            extract('main/owner.inc','void dd_test_begin(bool active)','bool dd_testing(void){return dd_input_test(0);}')+
+            extract(scanner,'typedef enum {','} keys_basic_fsm_t;')+
+            extract(scanner,'#define STATE_MATRIX_STATE_MASK','\n}')+
+            extract(scanner,'void init_event_struct(', 'memcpy(event->lk_seq_array,lk_array, (size_t)LK_MAX_KEYS);\n}')+
+            extract(scanner,'void scan_matrix(', '\n}')+
+            extract('components/keys/src/keys_task.c','static uint32_t scan_epoch;', 'scan_matrix(*config, key_event_to_queue);\n}')+
+            extract('main/keypress_handles.c','static void dd_press_or_release(', '\n}')+
+            extract('main/deepdeck_tasks.c','static void process_key_events(', '\n}'))
+        run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',
+            '-Wno-unused-variable','-fsanitize=address,undefined','-fno-sanitize-recover=all',
+            '-I',str(wd),'-I',str(root/'main'),'-I',str(root/'components/keys/include'),
+            str(root/'tests/key_queue.c'),'-o','key_queue')
+        print(run('./key_queue'))
         print(run('./unit'))
         for section in run('gcov','-b','unit.gcno').split('\n\n'):
             if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h')):

@@ -263,16 +263,13 @@ void battery_reports(void *pvParameters)
 #ifdef DD_BENCH_USB
 #include "bench_usb.inc"
 #endif
-void main_task(void *pvParameters)
+static void process_key_events(uint8_t report_state[REPORT_LEN])
 {
-	#ifdef DD_BENCH_USB
-    xTaskCreate(bench_task, "fixture", 6144, NULL, 2, NULL);
-#endif
-    uint8_t report_state[REPORT_LEN] = {0};
-	keys_event_struct_t key_event;
-	ESP_LOGI("MAIN_TASK", "INTO MAIN TASK");
-	while (1)
-	{
+    // One full sweep per pass keeps up with a simultaneous matrix change.
+    // The hard limit also prevents a busy producer starving the other tasks.
+    for (unsigned n = 0; n < MATRIX_ROWS * MATRIX_COLS; ++n) {
+        keys_event_struct_t key_event;
+        bool queued = keys_q && xQueueReceive(keys_q, &key_event, 0) == pdTRUE;
         if (dd_take_release()) {
             uint8_t neutral[REPORT_LEN]={0};
             _lock_acquire(&held_lock);
@@ -285,24 +282,35 @@ void main_task(void *pvParameters)
             if (media_q) {xQueueReset(media_q);xQueueSend(media_q,neutral,0);}
             mouse_reset();
         }
-        // Check if there are things in the key queue, if not, continue polling.
-		if (keys_q)
-		{
-			if (xQueueReceive(keys_q, &key_event, 0))
-			{
-				if (key_event.event == KEY_PRESSED) screensaver_wake();
-				dd_layer selected; profile_current(&selected);
-				if (!dd_input_test(key_event.event==KEY_PRESSED ? key_event.key_pos+1 : 0))
-                    keys_get_report_from_event(&selected, key_event, report_state);
+        if (!queued) break;
+        if (key_event.epoch != dd_input_epoch()) continue;
+        bool down = key_event.event == KEY_PRESSED;
+        if (down) screensaver_wake();
+        if (dd_input_test(down ? key_event.key_pos + 1 : 0)) {
 #ifdef RGB_LEDS
-                else if (key_event.event==KEY_PRESSED)
-                    rgb_key_led_press(key_event.key_pos/MATRIX_COLS,key_event.key_pos%MATRIX_COLS);
+            if (down) rgb_key_led_press(key_event.key_pos / MATRIX_COLS, key_event.key_pos % MATRIX_COLS);
 #endif
-			}
-		}
+            continue;
+        }
+        dd_layer selected;
+        profile_current(&selected);
+        // A test timeout or disconnect can race the profile read.
+        if (key_event.epoch == dd_input_epoch())
+            keys_get_report_from_event(&selected, key_event, report_state);
+    }
+}
 
-		vTaskDelay(pdMS_TO_TICKS(10));
-	}
+void main_task(void *pvParameters)
+{
+#ifdef DD_BENCH_USB
+    xTaskCreate(bench_task, "fixture", 6144, NULL, 2, NULL);
+#endif
+    uint8_t report_state[REPORT_LEN] = {0};
+    ESP_LOGI("MAIN_TASK", "INTO MAIN TASK");
+    while (1) {
+        process_key_events(report_state);
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 
 void rgb_leds_task(void *pvParameters)

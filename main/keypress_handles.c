@@ -74,8 +74,11 @@ static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t
         INPUT_STATE->slot[pos] = saved;
         dd_compose(INPUT_STATE, NULL, report);
     }
-    if (INPUT_QUEUE)
-        xQueueSend(INPUT_QUEUE, report, portMAX_DELAY);
+    // Never hold the report lock indefinitely if the transport is congested.
+    QueueHandle_t queue = INPUT_QUEUE;
+    if (queue && xQueueSend(queue, report, pdMS_TO_TICKS(10)) != pdPASS
+        && queue == keyboard_q)
+        dd_request_release();
     _lock_release(&held_lock);
 }
 void dd_keyboard_tap(uint16_t action)
