@@ -175,6 +175,12 @@ def test():
             assert p.locator('.layers button').nth(1).get_attribute('aria-pressed')=='true'
             scan('home')
             p.locator('.layers button').first.click()
+            status['revision']+=1
+            p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            p.get_by_text('Updated from the deck',exact=True).wait_for()
+            assert p.locator('.layers button').first.get_attribute('aria-pressed')=='true'
+            assert not writes
+            print('PASS remote refresh preserves the selected layer without writes',flush=True)
             assert 'On deck' in p.locator('.layers button').nth(1).inner_text()
             def synced():
                 p.get_by_text('Saved on deck',exact=True).wait_for()
