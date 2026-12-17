@@ -5,10 +5,20 @@ typedef struct {
     uint8_t *data;
     unsigned size,pos,text;
     uint32_t epoch;
+    uint16_t id;
     uint8_t layer;
     int64_t due;
 } dd_player;
 static dd_player playback;
+enum {DD_RUNNING=1, DD_COMPLETED, DD_CANCELLED};
+static uint32_t program_event;
+// Only code, status and a wrapping serial number are exposed to the owner.
+// Writers have held_lock. The HTTP task reads a single atomic snapshot.
+static void dd_emit_program(unsigned id,unsigned status)
+{
+    uint32_t previous=__atomic_load_n(&program_event,__ATOMIC_RELAXED);
+    __atomic_store_n(&program_event,((previous+4096u)&~4095u)|(id<<2)|status,__ATOMIC_RELEASE);
+}
 
 static dd_chord dd_us_key(uint8_t ch)
 {
@@ -30,11 +40,12 @@ static dd_chord dd_us_key(uint8_t ch)
     return (dd_chord){.code={key,225},.length=shift?2:1};
 }
 
-static void dd_end_program(const char *message)
+static void dd_end_program(bool complete)
 {
+    dd_emit_program(playback.id,complete?DD_COMPLETED:DD_CANCELLED);
     free(playback.data);
     playback=(dd_player){0};
-    oled_feedback(message,1300);
+    oled_feedback(complete?"Macro complete":"Macro cancelled",1300);
 }
 
 static bool dd_trigger_program(uint16_t action)
@@ -50,7 +61,7 @@ static bool dd_trigger_program(uint16_t action)
     if(!size)return false;
     if(playback.data){
         free(data);
-        dd_end_program("Macro cancelled");
+        dd_end_program(false);
         return true;
     }
     const char *error=NULL;
@@ -61,9 +72,11 @@ static bool dd_trigger_program(uint16_t action)
         if(active_keys.slot[i].length)error="Release keys first";
     if(error){
         free(data);
+        dd_emit_program(action,DD_CANCELLED);
         oled_feedback(error,1300);
     }else{
-        playback=(dd_player){.data=data,.size=size,.epoch=epoch,.layer=layer};
+        playback=(dd_player){.data=data,.size=size,.epoch=epoch,.layer=layer,.id=action};
+        dd_emit_program(action,DD_RUNNING);
         oled_feedback("Macro running",100000);
     }
     return true;
@@ -82,7 +95,7 @@ static inline bool dd_cancel_press(unsigned pos,bool down)
     captured&=~bit;
     _lock_acquire(&held_lock);
     if(playback.data){
-        dd_end_program("Macro cancelled");
+        dd_end_program(false);
         captured|=bit;
     }
     _lock_release(&held_lock);
@@ -100,7 +113,7 @@ static inline void dd_program_tick(int64_t now,bool normal)
         if(active_keys.slot[i].length)goto cancel;
     if(now<s->due)goto done;
     if(s->pos==s->size){
-        dd_end_program("Macro complete");
+        dd_end_program(true);
         goto done;
     }
     // Parse only programs validated at write/restore. Consume a single
@@ -134,7 +147,7 @@ static inline void dd_program_tick(int64_t now,bool normal)
     s->due=now+30000;
     goto done;
 cancel:
-    dd_end_program("Macro cancelled");
+    dd_end_program(false);
 done:
     _lock_release(&held_lock);
 }

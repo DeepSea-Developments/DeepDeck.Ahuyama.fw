@@ -304,6 +304,11 @@ static void process_key_events(uint8_t report_state[REPORT_LEN])
     }
 }
 
+uint32_t dd_playback_event(void)
+{
+    return __atomic_load_n(&program_event,__ATOMIC_ACQUIRE);
+}
+
 void main_task(void *pvParameters)
 {
 #ifdef DD_BENCH_USB

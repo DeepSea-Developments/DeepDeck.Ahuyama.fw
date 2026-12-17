@@ -53,6 +53,7 @@ void battery_reports(void *pvParameters);
 void key_reports(void *pvParameters);
 
 void main_task(void *pvParameters);
+uint32_t dd_playback_event(void);
 
 /**
  * @brief Task that handles RGB lights

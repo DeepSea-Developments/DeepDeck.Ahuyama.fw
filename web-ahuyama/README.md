@@ -25,7 +25,13 @@ Open the local address shown on the deck. Hold both knobs, choose **Edit code** 
 
 ## Keymap and macros
 
-Open **Macros** to pick a saved chord or choose **New macro**. Name it, add keys and modifiers, then use the arrows to reorder them or × to remove any entry. **Save macro** accepts an empty chord to clear a slot while preserving its ID and assignments. The current firmware stores up to 40 slots, 12 keys per chord and 9 UTF-8 bytes per name. A chord presses its keys together. Timed typing and text playback are separate future features.
+Open **Macros** and choose **New macro** or edit a saved one. Name it, add keys and modifiers, then use the arrows to reorder them or × to remove any entry. A chord holds its keys together while pressed. **Save macro** accepts an empty chord to clear a slot while preserving its ID and assignments. Use **Delete macro** to remove an unassigned entry and release its storage. The firmware keeps up to 40 slots, 12 keys per chord and 9 UTF-8 bytes per name.
+
+Choose **Text**, **Keys** or **Pause** to build a sequence that runs once per press. Adding the first step turns an existing held chord into a single tap. Click any step to edit it. Use the icons to move, duplicate or remove it. For a paragraph, start with **Text**. Line breaks press Enter, tabs press Tab, and repeated letters stay intact. Text entry assumes a US English keyboard layout with Caps Lock off. It supports printable ASCII, tabs and line feeds. No Enter is added automatically. Snippets are plain text on the deck and in backups. Never store passwords or secrets.
+
+All sequences share 2,048 bytes. Each step uses three bytes plus one per character or key. A single text step can use 2,045 characters when the pool is empty. Each sequence can have 32 steps, with pauses of 1–10,000 ms and a 30,000 ms total pause limit. The editor shows the remaining capacity as you type.
+
+**Preview** highlights steps without sending input. To verify on a paired computer, save the macro and assign it in **Keymap**. Open **Test with deck** to monitor its status, focus an empty document and use the assigned control. Press any deck key to cancel playback. Stopping the monitor only ends the browser status display. Playback also works with the editor closed. Release held keys before starting. A second trigger, layer change or Bluetooth interruption cancels the sequence. Reconnecting does not resume it.
 
 On **Keymap**, select a key, a knob motion or a wave, then find the macro by name. The shortcut preview shows its keys. Edit labels and colors, review changes and choose **Save edits**. **Mouse** includes horizontal scroll and three pointer speeds. **Lights** provides seven local controls including toggle, effect changes, speed and brightness.
 
@@ -65,7 +71,7 @@ Device-specific advanced actions and text sequences cannot be shared in this for
 
 In **Device → Profile backup → Snapshot history**, choose **Save snapshot** to keep the current saved profile in this browser. No snapshots are created automatically. The list shows the timestamp, firmware version, revision and layer count. **Preview snapshot** asks the connected deck to check the saved file before offering a restore. A confirmed restore creates a new profile revision. **Download** exports the original `.ddp` file. Deleting a snapshot requires confirmation and affects the browser copy only.
 
-The newest five snapshots share a single IndexedDB store per browser profile and site address, including protocol and port. Saving a sixth removes the oldest in the same transaction. A failed save keeps the previous five. One current profile occupies 4,368 bytes, so five require 21,840 bytes plus browser metadata. Saving uses a profile download and consumes no additional ESP32 flash writes. The device keeps its separate one-step undo.
+The newest five snapshots share a single IndexedDB store per browser profile and site address, including protocol and port. Saving a sixth removes the oldest in the same transaction. A failed save keeps the previous five. One current profile occupies 7,520 bytes, so five require 37,600 bytes plus browser metadata. Saving uses a profile download and consumes no additional ESP32 flash writes. The device keeps its separate one-step undo.
 
 Snapshots contain private mappings and macros. Wi-Fi credentials, browser approvals and Bluetooth bonds are excluded. The browser holds these files without extra encryption and keeps them after sign-out or a deck reboot. Avoid saving on shared computers or temporary network addresses that another device might reuse. Changing browser or deck address starts a separate list. Clearing site data, private browsing and storage eviction can erase local copies. Download important backups separately.
 

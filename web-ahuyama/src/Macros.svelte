@@ -31,6 +31,22 @@
   let text=$state<HTMLTextAreaElement>()
   let preview=$state(-1)
   $effect(()=>{if(draft){selected=0;confirming=false;preview=-1}})
+  let monitor=$state<number>()
+  const event=$derived(e.health.programEvent??0)
+  const status=$derived(event===monitor||(event>>>2&1023)!==draft?.keycode?0:event&3)
+  $effect(()=>{
+    if(monitor===undefined)return
+    if(!steps||!draft||e.dirty||e.stale){monitor=undefined;return}
+    const timer=setInterval(()=>e.poll(),900)
+    const stop=setTimeout(()=>monitor=undefined,120000)
+    return ()=>{clearInterval(timer);clearTimeout(stop)}
+  })
+  $effect(()=>{if(draft)monitor=undefined})
+  async function test(){
+    if(monitor!==undefined){monitor=undefined;return}
+    await e.poll()
+    monitor=event
+  }
   $effect(()=>{
     if(preview<0||!steps)return
     const s=steps[preview]
@@ -139,7 +155,7 @@
         </div>
         {#if step&&'text' in step}
           <label>
-            <span class="spread">Text · US English <small>{step.text.length} characters</small></span>
+            <span class="spread">Text · US English <small>{step.text.length} / {Math.max(0,limits.programBytes-used+step.text.length)} characters</small></span>
             <textarea rows="5" aria-label="Text to type" spellcheck="false" autocomplete="off" bind:this={text} bind:value={step.text}></textarea>
           </label>
           <small>Use a US keyboard layout. Line breaks press Enter. Text is saved in plain text on the deck and in backups. Never store passwords or secrets.</small>
@@ -179,7 +195,17 @@
       </div>
       {/if}
       {#if steps}
-        <small>To test, save and assign this macro in Keymap. Focus an empty document on your paired computer and use the assigned control. Press any deck key to cancel.</small>
+        {#if !e.savedMacro||e.dirty||!uses}
+          <small>Save and assign this macro in Keymap to test with your deck.</small>
+        {:else if e.health.programEvent!==undefined}
+          <div class="tools">
+            <button class="neutral" disabled={e.busy||e.stale} onclick={test}>{monitor===undefined?'Test with deck':'Stop monitoring'}</button>
+            {#if monitor!==undefined}
+              <b role="status">{['Waiting for deck','Running','Completed','Cancelled'][status]}</b>
+              <small>Focus an empty document on your paired computer. Use the assigned control to send input. Press any deck key to cancel playback. Monitoring ends after two minutes.</small>
+            {/if}
+          </div>
+        {/if}
       {/if}
       {#if e.error&&!e.stale&&e.dirty}<small class="error" role="alert">{e.error}</small>{/if}
       <div class="save spread">

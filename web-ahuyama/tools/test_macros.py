@@ -43,6 +43,7 @@ class MacroDeck(Device):
     do_POST=do_PUT=do_GET
 
 def test():
+    status['programEvent']=0
     with ThreadingHTTPServer(('127.0.0.1',0),MacroDeck) as mock,server(mock.server_address) as bridge,sync_playwright() as pw:
         for srv in (mock,bridge):threading.Thread(target=srv.serve_forever,daemon=True).start()
         browser=pw.chromium.launch(channel='chrome',headless=True)
@@ -180,6 +181,13 @@ def test():
             open_slot('Select')
             click('Edit step 3')
             assert text.input_value()==paragraph
+            click('Test with deck')
+            p.get_by_text('Waiting for deck',exact=True).wait_for()
+            for n,label in [(1,'Running'),(3,'Cancelled'),(2,'Completed')]:
+                status['programEvent']=4096+509*4+n
+                p.get_by_text(label,exact=True).wait_for()
+            click('Stop monitoring')
+            assert len(attempts)==5
             click('Remove step 3')
             click('Remove step 2')
             click('Use as held chord')
