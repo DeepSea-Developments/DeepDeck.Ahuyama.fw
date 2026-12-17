@@ -63,6 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
         api=[]
         if os.environ.get('DD_HOST_CJSON'):
             cjson=Path(os.environ['DD_HOST_CJSON']).resolve()
+            (wd/'oled_tasks.h').touch()
             (wd/'in_range.inc').write_text(extract('main/beta_api.inc','static bool in_range(', '\n}'))
             run('gcc','-std=c11','-g','-O0','-fsanitize=address,undefined','-c',str(cjson/'cJSON.c'),'-o','json.o')
             api=['-DDD_TEST_BEHAVIOR_API','-I',str(cjson),'json.o','-lm']

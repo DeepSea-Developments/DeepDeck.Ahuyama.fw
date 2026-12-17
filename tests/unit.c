@@ -366,6 +366,7 @@ static void exercise_waves(void)
 #include "behaviors.inc"
 #ifdef DD_TEST_BEHAVIOR_API
 #include "behavior_api_test.inc"
+#include "display_api_test.inc"
 #endif
 static void exercise_display(void)
 {
@@ -519,6 +520,7 @@ int main(void){
 #ifdef DD_TEST_BEHAVIOR_API
     exercise_behavior_api();
     exercise_energy_api();
+    exercise_display_api();
 #endif
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
