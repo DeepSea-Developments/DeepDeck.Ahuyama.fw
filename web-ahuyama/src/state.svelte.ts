@@ -23,7 +23,7 @@ export class Editor {
   catalog=$derived(this.snapshot?.catalog)
   macro=$state<Macro>()
   savedMacro=$derived(this.snapshot?.macros.find(m=>m.keycode===this.macro?.keycode))
-  macroError=$derived(this.macro&&this.snapshot?macroProblem(this.macro,this.snapshot.limits):'')
+  macroError=$derived(this.macro&&this.snapshot?macroProblem(this.macro,this.snapshot.limits,this.snapshot.macros):'')
   private get nextId(){
     const {limits,macros}=this.snapshot
     if(macros.length<limits.slots){
@@ -32,6 +32,16 @@ export class Editor {
     return undefined
   }
   get canCreate(){return this.nextId!==undefined}
+  removeMacro(){
+    if(this.dirty||this.stale||!this.savedMacro)return
+    const old=this.snapshot, saved=this.savedMacro
+    return this.run(async()=>{
+      const result=await api.saveMacro(saved,false,old.health.revision,true)
+      this.snapshot={...old,...result}
+      this.undo()
+      this.message('Macro deleted')
+    })
+  }
   chooseMacro(id?:number){
     this.guard(()=>{
       if(id===undefined){
@@ -123,7 +133,7 @@ export class Editor {
   code=$derived(this.selection.kind==='gesture'?this.layer.gesture_map[this.selection.direction]:this.selection.kind==='knob'?encoder(this.layer,this.selection.side)[this.selection.motion]:this.key!.key_code)
   current=$derived(action(this.code,this.catalog))
   dirty=$derived(!!this.snapshot&&(
-    (this.page==='Macros'&&this.macro&&(this.savedMacro?!sameMacro(this.macro,this.savedMacro):!!(this.macro.name||this.macro.key.length)))||
+    (this.page==='Macros'&&this.macro&&(this.savedMacro?!sameMacro(this.macro,this.savedMacro):!!(this.macro.name||this.macro.key.length||this.macro.steps?.length)))||
     JSON.stringify(this.layer)!==JSON.stringify(this.snapshot.layers[this.active])||
     this.lightState==='syncing'||this.lightState==='failed'||
     this.gestureDirty||JSON.stringify(this.wake)!==JSON.stringify(this.snapshot.wake)))
@@ -214,6 +224,7 @@ export class Editor {
       if(this.page==='Macros'){
         const result=await api.saveMacro($state.snapshot(this.macro!),!this.savedMacro,old.health.revision)
         this.snapshot={...old,...result}
+        this.macro!.program=this.savedMacro?.program
       }else if(this.gestureDirty){
         const health=await api.request<api.Health>('gestures','POST',this.gestures,old.health.revision)
         if(health.revision!==old.health.revision+1||!sameGestures(this.gestures!,health.gestures))

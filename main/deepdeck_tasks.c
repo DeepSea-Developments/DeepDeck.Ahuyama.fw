@@ -295,6 +295,7 @@ static void process_key_events(uint8_t report_state[REPORT_LEN])
 #endif
             continue;
         }
+        if(dd_cancel_press(key_event.key_pos,down))continue;
         dd_layer selected;
         profile_current(&selected);
         // A test timeout or disconnect can race the profile read.
@@ -312,6 +313,7 @@ void main_task(void *pvParameters)
     ESP_LOGI("MAIN_TASK", "INTO MAIN TASK");
     while (1) {
         process_key_events(report_state);
+        dd_program_tick(esp_timer_get_time(),deepdeck_status==S_NORMAL);
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

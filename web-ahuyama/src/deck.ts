@@ -7,7 +7,7 @@ import {
 
 export const groups = ['All', 'Macros', 'Media', 'Keyboard', 'Function', 'Layers', 'Mouse', 'Lights'] as const
 type Category = typeof groups[number]
-export type Action = {code:number, name:string, group:Category, icon?:typeof Copy, chord?:number[]}
+export type Action = {code:number, name:string, group:Category, icon?:typeof Copy, chord?:number[], program?:string, steps?:import('./macros').Step[]}
 const actions: Action[] = []
 function add(group:Category, code:number, name:string, icon?:typeof Copy, chord?:number[]) {
   actions.push({group,code,name,icon,chord})

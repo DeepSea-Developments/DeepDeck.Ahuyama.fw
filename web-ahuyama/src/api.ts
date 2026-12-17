@@ -1,7 +1,7 @@
 import {currentEffect,payload,type Effect,type Bank,type Wake} from './lighting'
 import type {ResolvedLayer} from './share'
 import {waves, rows, knobActions, type Layer} from './deck'
-import {macroData, sameMacro, type MacroList, type Macro} from './macros'
+import {macroData, macroPayload, sameMacro, type MacroList, type Macro} from './macros'
 
 export type GestureOptions = {compound:boolean, feedback:boolean, sensitivity:number, window:number, cooldown:number}
 export type Health = {
@@ -84,12 +84,12 @@ export async function load():Promise<Snapshot>{
   return {health:last,layers,...data,led,wake,management}
 }
 
-export async function saveMacro(draft:Macro,create:boolean,revision:number){
+export async function saveMacro(draft:Macro,create:boolean,revision:number,remove=false){
   await checkRevision(revision)
   // An interrupted response may follow a successful commit. Verify before offering a retry.
   let failure:unknown
   try{
-    await request('macros',create?'POST':'PUT',draft,revision)
+    await request('macros',create?'POST':'PUT',remove?{keycode:draft.keycode,remove:true}:macroPayload(draft),revision)
   }catch(err){
     if(err instanceof Locked||(err instanceof Error&&err.message===stale))throw err
     failure=err
@@ -97,7 +97,8 @@ export async function saveMacro(draft:Macro,create:boolean,revision:number){
   const data=macroData(await request<MacroList>('macros'))
   const h=await health()
   if(h.revision===revision)throw failure||Error('Macro was not saved. Try again.')
-  if(h.revision!==revision+1||h.macros!==data.macros.length||!data.macros.some(m=>sameMacro(m,draft)))throw Error(stale)
+  if(h.revision!==revision+1||h.macros!==data.macros.length||
+     (remove?data.macros.some(m=>m.keycode===draft.keycode):!data.macros.some(m=>sameMacro(m,draft))))throw Error(stale)
   return {...data,health:h}
 }
 

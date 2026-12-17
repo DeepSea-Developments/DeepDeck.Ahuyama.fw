@@ -112,6 +112,7 @@ esp_err_t profile_undo_at(uint32_t revision);
 esp_err_t profile_led_at(rgb_mode_t value, uint32_t revision);
 void profile_defaults(dd_profile *);
 void profile_current(dd_layer *);
+unsigned profile_program_snapshot(uint16_t action,uint8_t **out);
 void profile_read_begin(void);
 void profile_read_end(void);
 void profile_step(int);

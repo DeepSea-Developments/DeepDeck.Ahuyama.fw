@@ -1,7 +1,8 @@
 <script lang="ts">
-  import {ArrowUp,ArrowDown,X,Plus,Search} from '@lucide/svelte'
+  import {ArrowUp,ArrowDown,X,Plus,Search,Copy} from '@lucide/svelte'
+  import {tick} from 'svelte'
   import {keys} from './deck'
-  import {bytes,chordName,keyChoices,keyName} from './macros'
+  import {bytes,macroName,stepName,keyChoices,keyName,programSize,totalPause,otherBytes,type Step} from './macros'
   import {num,type Editor} from './state.svelte'
 
   let {e}:{e:Editor}=$props()
@@ -18,10 +19,54 @@
     if(draft&&!e.savedMacro)nameInput?.focus()
   })
   const matches=(name:string,q:string)=>name.toLowerCase().includes(q.trim().toLowerCase())
-  const slots=$derived(e.snapshot.macros.filter(m=>matches(m.name+' '+chordName(m.key)+' '+m.keycode,search)))
+  const slots=$derived(e.snapshot.macros.filter(m=>matches(m.name+' '+macroName(m)+' '+m.keycode,search)))
   const available=$derived(keyChoices.filter(code=>matches(keyName(code)+' '+code,query)))
+  let selected=$state(0)
+  let confirming=$state(false)
+  const steps=$derived(draft?.steps)
+  const step=$derived(steps?.[selected])
+  const chord=$derived(step?'key' in step?step.key:undefined:draft?.key)
+  const used=$derived(draft?otherBytes(draft,e.snapshot.macros)+programSize(draft):0)
+  let timeline=$state<HTMLElement>()
+  let text=$state<HTMLTextAreaElement>()
+  let preview=$state(-1)
+  $effect(()=>{if(draft){selected=0;confirming=false;preview=-1}})
+  $effect(()=>{
+    if(preview<0||!steps)return
+    const s=steps[preview]
+    if(!s)return
+    timeline?.children[preview]?.scrollIntoView({block:'nearest'})
+    const timer=setTimeout(()=>preview=preview===steps.length-1?-1:preview+1,
+      'pause' in s?s.pause:'text' in s?Math.max(600,30*s.text.length):600)
+    return ()=>clearTimeout(timer)
+  })
+  async function select(i:number){
+    selected=i
+    preview=-1
+    await tick()
+    timeline?.children[i]?.scrollIntoView({block:'nearest'})
+    text?.focus()
+  }
+  function add(s:Step,at=steps?.length){
+    if(!draft)return
+    if(!draft.steps){
+      draft.steps=draft.key.length?[{key:draft.key}]:[]
+      draft.key=[]
+    }
+    const i=at??draft.steps.length
+    draft.steps.splice(i,0,s)
+    select(i)
+  }
+  function shift(i:number,by:number){
+    if(!steps)return
+    const [s]=steps.splice(i,1)
+    if(by)steps.splice(i+by,0,s)
+    const length=steps.length
+    if(!length)delete draft!.steps
+    select(Math.max(0,Math.min(i+by,length-1)))
+  }
   function move(i:number,by:number){
-    const key=draft!.key
+    const key=chord!
     key.splice(i+by,0,...key.splice(i,1))
   }
 </script>
@@ -39,7 +84,7 @@
       {#each slots as m (m.keycode)}
         <button class="spread" aria-pressed={m.keycode===draft?.keycode} onclick={()=>e.chooseMacro(m.keycode)}>
           <span class="kicker">M{num(m.keycode-limits.minId)}</span>
-          <b>{m.name}</b><small>{chordName(m.key)}</small>
+          <b>{m.name}</b><small>{macroName(m)}</small>
         </button>
       {:else}
         <small>{search?'No matching macros.':'Create a macro to get started.'}</small>
@@ -57,32 +102,85 @@
         <input class="name" aria-label="Macro name" aria-invalid={!!e.macroError} type="text" autocomplete="off" bind:this={nameInput} bind:value={draft.name}/>
       </label>
       {#if e.macroError}<small class="error" role="alert">{e.macroError}</small>{/if}
+      {#if limits.programBytes}
+        <div class="spread">
+          <b>{steps?'Sequence':'Add a step'}</b>
+          <small>{used} / {limits.programBytes} shared bytes</small>
+        </div>
+        {#if steps}
+          <div class="spread">
+            <small>{steps.length} / {limits.steps} steps · {totalPause(steps)} ms paused</small>
+            <button class="neutral" disabled={!!e.macroError&&preview<0} onclick={()=>preview=preview<0?0:-1}>{preview<0?'Preview':'Stop preview'}</button>
+          </div>
+          <div class="timeline" bind:this={timeline}>
+            {#each steps as s,i}
+              <div class:playing={preview===i} class:chosen={i===selected}>
+                <button class="pick" aria-pressed={selected===i} aria-label={'Edit step '+(i+1)} onclick={()=>select(i)}>
+                  <span class="number">{num(i)}</span><b>{stepName(s)}</b>
+                </button>
+                <button disabled={!i} aria-label={'Move step '+(i+1)+' up'} onclick={()=>shift(i,-1)}><ArrowUp size={16}/></button>
+                <button disabled={i===steps.length-1} aria-label={'Move step '+(i+1)+' down'} onclick={()=>shift(i,1)}><ArrowDown size={16}/></button>
+                <button disabled={steps.length===limits.steps} aria-label={'Duplicate step '+(i+1)} onclick={()=>add($state.snapshot(s),i+1)}><Copy size={16}/></button>
+                <button aria-label={'Remove step '+(i+1)} onclick={()=>shift(i,0)}><X size={16}/></button>
+              </div>
+            {/each}
+          </div>
+          <small aria-live="polite">{preview<0?'Preview highlights each step without sending input.':'Previewing step '+(preview+1)+' · No input sent'}</small>
+        {:else}
+          <small>Keep a held key combination, or add steps to play once per press.</small>
+        {/if}
+        <div class="tools">
+          <button class="neutral" disabled={steps?.length===limits.steps} onclick={()=>add({text:''})}><Plus size={14}/>Text</button>
+          <button class="neutral" disabled={steps?.length===limits.steps} onclick={()=>add({key:[]})}><Plus size={14}/>Keys</button>
+          <button class="neutral" disabled={steps?.length===limits.steps} onclick={()=>add({pause:250})}><Plus size={14}/>Pause</button>
+          {#if steps?.length===1&&'key' in steps[0]}
+            <button class="neutral" onclick={()=>{draft.key=(steps![0] as {key:number[]}).key;delete draft.steps;preview=-1}}>Use as held chord</button>
+          {/if}
+        </div>
+        {#if step&&'text' in step}
+          <label>
+            <span class="spread">Text · US English <small>{step.text.length} characters</small></span>
+            <textarea rows="5" aria-label="Text to type" spellcheck="false" autocomplete="off" bind:this={text} bind:value={step.text}></textarea>
+          </label>
+          <small>Use a US keyboard layout. Line breaks press Enter. Text is saved in plain text on the deck and in backups. Never store passwords or secrets.</small>
+        {:else if step&&'pause' in step}
+          <label>Pause in milliseconds
+            <input class="name" type="number" min="1" max={limits.maxDelay} bind:value={step.pause}/>
+          </label>
+          <small>Up to {limits.maxDelay} ms per pause and {limits.totalDelay} ms in total.</small>
+        {/if}
+      {/if}
+      {#if chord}
       <div class="spread">
-        <b>Keys pressed together</b><small>{draft.key.length} / {limits.keys}</small>
+        <b>Keys pressed together</b><small>{chord.length} / {limits.keys}</small>
       </div>
       <div class="chord">
-        {#each draft.key as code,i}
+        {#each chord as code,i}
           <div class="spread">
             <span class="number">{num(i)}</span>
             <b>{keyName(code)}</b>
             <button disabled={i===0} aria-label={'Move '+keyName(code)+' up'} onclick={()=>move(i,-1)}><ArrowUp size={16}/></button>
-            <button disabled={i===draft.key.length-1} aria-label={'Move '+keyName(code)+' down'} onclick={()=>move(i,1)}><ArrowDown size={16}/></button>
-            <button aria-label={'Remove '+keyName(code)} onclick={()=>draft.key.splice(i,1)}><X size={17}/></button>
+            <button disabled={i===chord.length-1} aria-label={'Move '+keyName(code)+' down'} onclick={()=>move(i,1)}><ArrowDown size={16}/></button>
+            <button aria-label={'Remove '+keyName(code)} onclick={()=>chord.splice(i,1)}><X size={17}/></button>
           </div>
         {:else}
-          <small>Empty macros send no keys. Existing assignments stay in place.</small>
+          <small>{steps?'Add keys for this step.':'Empty macros send no keys. Existing assignments stay in place.'}</small>
         {/each}
       </div>
-      {#if draft.key.length===limits.keys}<small>Remove a key to add another.</small>{/if}
+      {#if chord.length===limits.keys}<small>Remove a key to add another.</small>{/if}
       <label class="search"><Search size={16}/><input aria-label="Search macro keys" type="search" placeholder="Add a key by name or code" bind:value={query} oninput={()=>choices?.scrollTo(0,0)}/></label>
       <div class="actions" bind:this={choices}>
         {#each available as code (code)}
-          <button disabled={draft.key.includes(code)||draft.key.length>=limits.keys}
-            aria-label={'Add '+keyName(code)} onclick={()=>draft.key.push(code)}>{keyName(code)}</button>
+          <button disabled={chord.includes(code)||chord.length>=limits.keys}
+            aria-label={'Add '+keyName(code)} onclick={()=>chord.push(code)}>{keyName(code)}</button>
         {:else}
           <small class="empty">No matching keyboard keys.</small>
         {/each}
       </div>
+      {/if}
+      {#if steps}
+        <small>To test, save and assign this macro in Keymap. Focus an empty document on your paired computer and use the assigned control. Press any deck key to cancel.</small>
+      {/if}
       {#if e.error&&!e.stale&&e.dirty}<small class="error" role="alert">{e.error}</small>{/if}
       <div class="save spread">
         <small aria-live="polite">{e.dirty?'Unsaved edits':e.savedMacro?'Up to date':'New slot'}</small>
@@ -90,6 +188,18 @@
         <button class="cta" disabled={!e.dirty||!!e.macroError||e.busy||e.stale}
           onclick={()=>e.save()}>{e.busy?'Saving…':e.error&&!e.stale?'Retry':'Save macro'}</button>
       </div>
+      {#if e.savedMacro&&limits.programBytes&&!e.dirty}
+        <div class="tools">
+          {#if confirming}
+            <small>Delete {draft.name} and free {programSize(draft)} bytes?</small>
+            <button class="neutral" onclick={()=>confirming=false}>Cancel</button>
+            <button class="neutral" disabled={e.busy||e.stale} onclick={()=>e.removeMacro()}>Confirm delete</button>
+          {:else}
+            <button class="neutral" disabled={!!uses||e.busy||e.stale} onclick={()=>confirming=true}>Delete macro</button>
+            {#if uses}<small>Remove assignments first.</small>{/if}
+          {/if}
+        </div>
+      {/if}
     </section>
   {/if}
 </main>
@@ -105,6 +215,19 @@
   .library button{padding:13px 11px;text-align:left}
   .library button[aria-pressed=true],.library button:hover,.actions button:enabled:hover{background:var(--selected);border-color:var(--accent)}
   .library small{margin-left:auto;text-align:right;overflow-wrap:anywhere}
+  .library button,.library b,.library small,.timeline b,.chord b{min-width:0;overflow-wrap:anywhere}
+  .library button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px}
+  .library small{grid-column:2;margin:0;text-align:left;white-space:normal}
+  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .tools button{padding:8px 10px}
+  .timeline{display:grid;gap:4px;max-height:214px;overflow-y:auto}
+  .timeline>div{display:flex;min-width:0;border:1px solid var(--edge);border-radius:var(--r);background:var(--bg)}
+  .timeline .chosen{border-color:var(--accent)}
+  .timeline .playing{background:var(--selected);color:var(--accent)}
+  .timeline button{height:40px;width:36px;flex:none}
+  .timeline .pick{min-width:0;flex:1;justify-content:start;padding-left:10px}
+  .pick b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  textarea{background:var(--bg);color:inherit;width:100%;padding:10px;border:1px solid var(--edge);border-radius:var(--r);font:inherit;resize:vertical;margin-top:6px}
   .kicker{color:var(--accent)}
   .chord>div{padding:1px 4px 1px 13px;gap:4px}
   .number{margin-right:6px}

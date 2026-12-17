@@ -68,6 +68,8 @@ static dd_held active_keys;
 #define INPUT_STATE (&active_keys)
 #define INPUT_QUEUE keyboard_q
 static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t *report);
+static bool dd_trigger_program(uint16_t code){return false;}
+static bool dd_cancel_press(unsigned pos,bool down){return false;}
 static void keys_get_report_from_event(dd_layer *layer, keys_event_struct_t event, uint8_t *report)
 {
     ++delivered;

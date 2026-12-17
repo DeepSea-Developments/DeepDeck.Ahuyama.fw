@@ -50,7 +50,10 @@ class Bridge(BaseHTTPRequestHandler):
             if not 0<n<=8192 or self.headers.get_content_type()!=mime:return self.reply(400)
             payload=self.rfile.read(n)
             obj=None if binary else json.loads(payload)
-            if self.path=='/api/macros' and set(obj)!={'keycode','name','key'}:return self.reply(400)
+            if self.path=='/api/macros':
+                edit=set(obj) in ({'keycode','name','key'},{'keycode','name','key','program'})
+                remove=self.command=='PUT' and set(obj)=={'keycode','remove'} and obj['remove'] is True
+                if not (edit or remove):return self.reply(400)
             if self.path=='/api/pair' and obj.get('remember') is not False:return self.reply(400)
             if self.path.startswith('/api/led') and not set(obj)<={'mode','brightness','color','S','speed'}:return self.reply(400)
             if self.path=='/api/proximity' and not set(obj)<={'enabled','threshold','timeout'}:return self.reply(400)

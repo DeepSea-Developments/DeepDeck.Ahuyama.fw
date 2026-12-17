@@ -65,6 +65,23 @@ void profile_current(dd_layer *out)
     *out=live->layer[current_layout];
     _lock_release(&profile_lock);
 }
+// Copy only the selected program. The caller owns it until playback ends.
+unsigned profile_program_snapshot(uint16_t action,uint8_t **out)
+{
+    unsigned size=0;
+    *out=NULL;
+    _lock_acquire(&profile_lock);
+    for(unsigned i=0;i<live->macros;i++)if(live->macro[i].keycode==action){
+        size=dd_program_size(live,i);
+        if(size){
+            *out=malloc(size);
+            if(*out)memcpy(*out,live->programs.data+dd_program_offset(&live->programs,i),size);
+        }
+        break;
+    }
+    _lock_release(&profile_lock);
+    return size;
+}
 // Like a physical layer change, selection is volatile and does not consume undo.
 bool profile_switch(const char *uuid)
 {

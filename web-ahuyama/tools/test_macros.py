@@ -1,5 +1,6 @@
 """Exercise macro editing and saved key/knob mappings through a simulated deck only."""
 import copy
+import base64
 import json
 import threading
 from http.server import ThreadingHTTPServer
@@ -16,7 +17,8 @@ class MacroDeck(Device):
             return super().do_GET()
         if self.command=='GET':
             # Deliberately small limits so hardcoded controls cannot pass.
-            return self.reply(dict(macros=macros,limits=dict(slots=10,keys=3,nameBytes=7,minId=500,maxId=600)))
+            return self.reply(dict(macros=macros,limits=dict(slots=10,keys=3,nameBytes=7,minId=500,maxId=600,
+                programBytes=512,steps=4,maxDelay=1500,totalDelay=2200)))
         data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         MacroDeck.attempts.append((self.command,data))
         if self.headers.get('If-Match')!='"%d"'%status['revision']:return self.reply({},412)
@@ -30,7 +32,10 @@ class MacroDeck(Device):
             status['macros']=len(macros)
         else:
             item=next(m for m in macros if m['keycode']==data['keycode'])
-            item.update(data)
+            if data.get('remove'):
+                macros.remove(item)
+                status['macros']=len(macros)
+            else:item.update(data)
         status['revision']+=1
         # Simulate an error after the write reached storage.
         if MacroDeck.fault=='response':return self.reply({},502)
@@ -137,6 +142,57 @@ def test():
             assert active['row0'][0]['key_code']==active['left_encoder_map']['cw']==509
             print('PASS empty save, reload, unique create, lost response, capacity limit and new key/knob mappings')
             click('Macros')
+            open_slot('Select')
+            assert button('Delete macro').is_disabled()
+            click('Pause')
+            pause=p.get_by_label('Pause in milliseconds')
+            pause.fill('1600')
+            assert button('Save macro').is_disabled()
+            pause.fill('550')
+            click('Text')
+            text=p.get_by_label('Text to type')
+            text.fill('ñ')
+            assert button('Save macro').is_disabled()
+            text.fill('Z'*520)
+            assert button('Save macro').is_disabled()
+            paragraph='Hello, little world!\n'+'Mississippi. '*20
+            text.fill(paragraph)
+            click('Duplicate step 3')
+            assert button('Save macro').is_disabled() and button('Pause').is_disabled()
+            click('Remove step 4')
+            click('Move step 3 up')
+            click('Move step 2 down')
+            assert text.input_value()==paragraph
+            click('Preview')
+            p.locator('.timeline .playing').first.wait_for()
+            click('Stop preview')
+            assert len(attempts)==4
+            for w in (320,390,780,1366):
+                p.set_viewport_size({'width':w,'height':760})
+                assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),w
+                if w in (390,1366):shot('sequence'+str(w))
+            click('Save macro')
+            saved()
+            script=b'\x03\x02\x00\xe0\x04\x02\x26\x02\x01'+len(paragraph).to_bytes(2,'little')+paragraph.encode()
+            assert base64.b64decode(macros[-1]['program'])==script and macros[-1]['key']==[]
+            p.reload()
+            click('Macros')
+            open_slot('Select')
+            click('Edit step 3')
+            assert text.input_value()==paragraph
+            click('Remove step 3')
+            click('Remove step 2')
+            click('Use as held chord')
+            click('Save macro')
+            saved()
+            assert macros[-1]['key']==[224,4] and not macros[-1]['program']
+            open_slot('CustomMacro')
+            click('Delete macro')
+            click('Confirm delete')
+            button('New macro').wait_for()
+            p.locator('.library button').filter(has_text='CustomMacro').wait_for(state='detached')
+            assert len(macros)==9 and macros[-1]['keycode']==509
+            print('PASS variable text, mixed steps, timing, duplicates, ordering, preview, reload, conversion and deletion')
             name.fill('Another')
             MacroDeck.fault='conflict'
             click('Save macro')

@@ -9,7 +9,7 @@ from test_editor import ROOT, layers, status, effects, wake, macros
 
 def profile(revision,version=2):
     # Minimal envelope. Firmware tests cover semantic validation of the inner data.
-    size=4368 if version==2 else 4228
+    size={1:4228,2:4368,3:7520}[version]
     b=bytearray(size)
     struct.pack_into('<4I2B',b,0,0x31445044,version,size,revision,len(layers),len(macros))
     struct.pack_into('<I',b,size-4,zlib.crc32(b[:-4]))
@@ -40,7 +40,7 @@ def test():
             if path=='led':return self.reply(dict(effects[8],effects=list(effects.values())))
             if path=='proximity':return self.reply(wake)
             if path=='profile':
-                blob=profile(state['revision'],1 if state['profileBytes']==4228 else 2)
+                blob=profile(state['revision'],{4228:1,4368:2,7520:3}[state['profileBytes']])
                 if Mock.corrupt:blob=blob[:-1]+bytes([blob[-1]^1])
                 return self.reply(blob,kind='application/octet-stream')
             return self.reply({},404)
@@ -73,7 +73,7 @@ def test():
             rows.first.get_by_text(f"Revision {state['revision']} ·",exact=False).wait_for()
         try:
             for revision in range(1,7):
-                state.update(revision=revision,profileBytes=4228 if revision==2 else 4368)
+                state.update(revision=revision,profileBytes=4228 if revision==2 else 4368 if revision<5 else 7520)
                 open_history()
                 save()
             open_history()
@@ -84,6 +84,9 @@ def test():
             with p.expect_download() as dl:
                 rows.last.get_by_role('button',name='Download',exact=True).click()
             assert dl.value.path().read_bytes()==profile(2,1)
+            with p.expect_download() as current:
+                rows.first.get_by_role('button',name='Download',exact=True).click()
+            assert current.value.path().read_bytes()==profile(6,3)
             assert not posts
             rows.last.get_by_role('button',name='Preview snapshot').click()
             p.locator('dialog[open]').get_by_role('button',name='Cancel',exact=True).click()

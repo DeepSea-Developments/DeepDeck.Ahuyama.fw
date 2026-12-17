@@ -60,10 +60,12 @@ static bool fixture_mode(void) { return xTaskGetCurrentTaskHandle()==bench_owner
 #define INPUT_STATE (&active_keys)
 #define INPUT_QUEUE keyboard_q
 #endif
+#include "program_playback.inc"
 static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t *report)
 {
     if (pos >= MATRIX_ROWS * MATRIX_COLS) return;
     _lock_acquire(&held_lock);
+    if(down && dd_trigger_program(action)){_lock_release(&held_lock);return;}
     dd_chord saved = INPUT_STATE->slot[pos];
     profile_read_begin();
     INPUT_STATE->slot[pos] = down ? dd_resolve(action, nvs_get_macros_lst()) : (dd_chord){0};
@@ -84,6 +86,7 @@ static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t
 void dd_keyboard_tap(uint16_t action)
 {
     _lock_acquire(&held_lock);
+    if(dd_trigger_program(action)){_lock_release(&held_lock);return;}
     profile_read_begin();
     dd_chord extra = dd_resolve(action, nvs_get_macros_lst());
     profile_read_end();

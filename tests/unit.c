@@ -68,6 +68,7 @@ static void reboot(void){
     assert(profile_init()==ESP_OK && dd_valid(live));
 }
 #include "light_shortcuts.inc"
+#include "programs.inc"
 static void exercise_mouse_mappings(void){
     dd_profile *p=profile_copy();assert(p);
     p->layer[0].key_map[0][0]=KC_MS_ACCEL2;
@@ -434,6 +435,7 @@ int main(void){
     exercise_macro_edits();
     exercise_mouse_mappings();
     exercise_light_shortcuts();
+    exercise_programs();
     exercise_waves();
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
