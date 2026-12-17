@@ -4,6 +4,7 @@ import {waves, rows, knobActions, type Layer} from './deck'
 import {macroData, macroPayload, sameMacro, type MacroList, type Macro} from './macros'
 
 export type GestureOptions = {compound:boolean, feedback:boolean, sensitivity:number, window:number, cooldown:number}
+export type Energy={highlight:boolean,color:string,fadeMs:number,dimSeconds:number,offSeconds:number,dimPercent:number}
 export type Health = {
   gestures?:GestureOptions, waves?:number[]
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
@@ -14,9 +15,10 @@ export type Health = {
   behaviors?:boolean, bondCount?:number
   mouseV2?:boolean
   lightingShortcuts?:boolean
+  energySettings?:boolean
   programEvent?:number
 }
-export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake} & ReturnType<typeof macroData>
+export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake, energy?:Energy} & ReturnType<typeof macroData>
 export class Locked extends Error {}
 export const stale = 'Settings changed on the deck. Reload before editing further.'
 
@@ -78,12 +80,13 @@ export async function load():Promise<Snapshot>{
   const data=macroData(await request<MacroList>('macros'))
   if(data.macros.length!==first.macros)throw Error(stale)
   const led=await readLights()
+  const energy=first.energySettings?await request<Energy>('energy'):undefined
   const wake=await request<Wake>('proximity')
   const {brightness}=led
   if(!Number.isInteger(brightness)||brightness<0||brightness>100)throw Error('Invalid brightness.')
   const last=await health()
   if(last.revision!==first.revision)throw Error(stale)
-  return {health:last,layers,...data,led,wake,management}
+  return {health:last,layers,...data,led,wake,management,energy}
 }
 
 export async function saveMacro(draft:Macro,create:boolean,revision:number,remove=false){
@@ -222,6 +225,14 @@ export async function saveLights(effect:Effect,revision:number,home:boolean,isCu
     if(actual[key as keyof Effect]!==value)throw Error('Lighting was not confirmed. Reload to check the deck.')
   }
   return {led,queued:result.lightingQueued,health:await confirmedRevision(revision,true)}
+}
+
+export async function saveEnergy(prefs:Energy,revision:number){
+  await request('energy','POST',prefs,revision)
+  const energy=await request<Energy>('energy')
+  if(Object.keys(prefs).some(k=>prefs[k as keyof Energy]!==energy[k as keyof Energy]))
+    throw Error('Highlight and idle settings were not confirmed. Reload to check the deck.')
+  return {energy,health:await confirmedRevision(revision,true)}
 }
 
 export async function saveWake(next:Wake,previous:Wake,revision:number){

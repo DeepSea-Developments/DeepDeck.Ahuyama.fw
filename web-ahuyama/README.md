@@ -41,6 +41,14 @@ Click the gesture sensor next to the screen to choose a direction, Near or Far. 
 
 Hold both knobs to enter settings. Turn the left knob to browse or press it to select. Turn the right knob to page or press it to go back. Open **Device info** for Bluetooth, Wi-Fi and system pages. Use **Bluetooth** to select a saved host, disconnect, pair or forget. Select **Pair new** on the deck before pairing another host and enable Bluetooth on that host. Switching targets a single host for up to 60 seconds. Forgetting a bond may require removing the old DeepDeck entry on the host before pairing again. To leave without changing a selection, go back or wait for the menu timeout.
 
+## Key highlights and idle lighting
+
+In **Lighting**, turn on **Press highlights** to flash the pressed keys over the current effect. Choose a color and a fade of 100–3,000 ms. Repeated presses restart the fade for that key. Other keys and animated effects continue independently. **Off** always stays dark. Highlights and idle timers start disabled on older profiles.
+
+Set **Dim after** and **Turn off after** separately. Both timers count from the last input. Choose **Never** to disable either stage. If both are active, choose an earlier time for dimming. **Dim to** scales each effect’s saved brightness, so 20% dimming on an effect set to 50% gives 10% output. Any key, knob or recognized gesture wakes the LEDs and still runs its assigned action. The OLED has its own standby setting in **Device**.
+
+These options affect the LEDs only. Bluetooth, Wi-Fi and the editor remain available. Full device sleep remains disabled pending hardware wake and power measurements.
+
 ## Keymap and macros
 
 Open **Macros** and choose **New macro** or edit a saved one. Name it, add keys and modifiers, then use the arrows to reorder them or × to remove any entry. A chord holds its keys together while pressed. **Save macro** accepts an empty chord to clear a slot while preserving its ID and assignments. Use **Delete macro** to remove an unassigned entry and release its storage. The firmware keeps up to 40 slots, 12 keys per chord and 9 UTF-8 bytes per name.
@@ -110,6 +118,7 @@ Use Python 3.11, Playwright for Python and Chrome. Run from this directory after
 ```sh
 python -m pip install playwright==1.66.0
 python tools/test_editor.py
+python tools/test_energy.py
 python tools/test_macros.py
 python tools/test_layers.py
 python tools/test_waves.py

@@ -3,6 +3,7 @@
   import {Check,SlidersHorizontal,Droplets,ArrowRight} from '@lucide/svelte'
   import type {Editor} from './state.svelte'
   import {modes,currentEffect} from './lighting'
+  import Energy from './Energy.svelte'
   let {e,levels,syncStatus}:{e:Editor,levels:Snippet,syncStatus:Snippet}=$props()
   const available=$derived(modes.filter(m=>(m.id!==5||e.snapshot.led.mode===5)&&e.snapshot.led.effects.some(v=>v.mode===m.id)))
   const spec=$derived(available.find(m=>m.id===e.light.mode)!)
@@ -54,6 +55,7 @@
     <button class="palette-link" onclick={()=>e.go('Keymap')}>Edit layer and key colors <ArrowRight size={16}/></button>
   {/if}
 </div>
+{#if e.energy}<Energy {e} value={e.energy}/>{/if}
 <style>
   .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
   .mode{background:var(--card);border-radius:10px;padding:12px 10px;min-height:46px;justify-content:flex-start;font-size:14px;font-weight:550;border:1px solid var(--edge)}

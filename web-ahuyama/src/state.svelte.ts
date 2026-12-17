@@ -9,7 +9,7 @@ function sameGestures(a:api.GestureOptions,b?:api.GestureOptions){
 }
 const PREVIEW_MS=85
 const SAVE_MS=450
-type Change = {effect:Effect, home:boolean, due:number}
+type Change = {effect:Effect,home:boolean,due:number,led:boolean,energy?:api.Energy}
 
 export const motions=Object.keys(knobActions) as Motion[]
 export const num=(n:number)=>String(n+1).padStart(2,'0')
@@ -54,6 +54,7 @@ export class Editor {
   page=$state<Page>('Home')
   edit=$derived(this.page==='Keymap')
   light=$state<Effect>(undefined!)
+  energy=$state<api.Energy>()
   wake=$state<Wake>(undefined!)
   gestures=$state<api.GestureOptions>()
   gestureDirty=$derived(!!this.gestures&&!sameGestures(this.gestures,this.health?.gestures))
@@ -71,7 +72,15 @@ export class Editor {
   changeLight(values:Partial<Effect>){
     if(this.stale||this.locked||this.busy)return
     Object.assign(this.light,values)
-    this.change={effect:currentEffect(this.light),home:this.page==='Home',due:performance.now()+SAVE_MS}
+    this.scheduleLight(true,this.change?.energy)
+  }
+  changeEnergy(values:Partial<api.Energy>){
+    if(!this.energy||this.stale||this.locked||this.busy)return
+    Object.assign(this.energy,values)
+    this.scheduleLight(!!this.change?.led,{...this.energy})
+  }
+  private scheduleLight(led:boolean,energy?:api.Energy){
+    this.change={effect:currentEffect(this.light),home:this.page==='Home',due:performance.now()+SAVE_MS,led,energy}
     this.lightState='syncing'
     this.error=''
     void this.syncLights()
@@ -91,17 +100,27 @@ export class Editor {
     try{
       if(!commit){
         this.nextPreview=now+PREVIEW_MS
-        await api.previewLights(job.effect,job.home)
+        if(job.led)await api.previewLights(job.effect,job.home)
+        if(job.energy&&job===this.change)
+          await api.request('energy','POST',{...job.energy,preview:true},this.health.revision)
         this.previewed=job
       }else{
-        const result=await api.saveLights(job.effect,this.health.revision,job.home,()=>job===this.change)
-        if(!result)return
-        this.snapshot={...this.snapshot,health:result.health,led:result.led}
-        if(job!==this.change)return
-        this.light=currentEffect(result.led)
+        if(job.led){
+          const result=await api.saveLights(job.effect,this.health.revision,job.home,()=>job===this.change)
+          if(!result)return
+          this.snapshot={...this.snapshot,health:result.health,led:result.led}
+          if(job!==this.change)return
+          this.light=currentEffect(result.led)
+          if(result.queued===false)this.message('Saved. The lighting controller is busy.')
+        }
+        if(job.energy){
+          const result=await api.saveEnergy(job.energy,this.health.revision)
+          this.snapshot={...this.snapshot,...result}
+          if(job!==this.change)return
+          this.energy={...result.energy}
+        }
         this.change=this.previewed=undefined
         this.lightState='saved'
-        if(result.queued===false)this.message('Saved. The lighting controller is busy.')
         const resume=this.afterSave
         this.afterSave=undefined
         resume?.()
@@ -254,6 +273,7 @@ export class Editor {
     if(this.page==='Macros'&&!this.stale)this.error=''
     this.layer=structuredClone(this.snapshot.layers[this.active])
     this.light=currentEffect(this.snapshot.led)
+    this.energy=structuredClone(this.snapshot.energy)
     this.wake=structuredClone(this.snapshot.wake)
     this.gestures=structuredClone(this.health.gestures)
   }
