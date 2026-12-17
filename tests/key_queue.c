@@ -63,7 +63,9 @@ static int deepdeck_status;
 #include "key_definitions.h"
 #define LAYER_ADJUST_MIN 400
 #define LAYER_ADJUST_MAX 410
-#define dd_light_key(held,pos,code,down) false
+#include "light_inputs.inc"
+#define dd_mouse_tap(code) assert(false)
+#define vTaskDelay(ticks) ((void)0)
 #define rgb_shortcut(code) ((void)0)
 #define mouse_action(pos,code) ((void)0)
 #define layer_adjust(code) ((void)0)
@@ -262,7 +264,18 @@ int main(void)
     assert_neutral();
     xQueueReset(keyboard_q);
     copy[1]=27;
-    dd_keyboard_tap(500);dd_keyboard_tap(500);
+    uint16_t left[ENCODER_SIZE]={500,501,500,501,500};
+    uint16_t right[ENCODER_SIZE]={501,500,501,500,501};
+    for(int i=1;i<=ENCODER_SIZE;i++){
+        encoder_command(i,left);
+        encoder_command(i,right);
+        assert(keyboard.count==4 && keyboard.items[0][0]==1 && keyboard.items[2][0]==1);
+        assert(keyboard.items[0][2]==(i%2?27:25) && keyboard.items[2][2]==(i%2?25:27));
+        assert_neutral();
+        xQueueReset(keyboard_q);
+    }
+    encoder_command(ENC_CW,left);
+    encoder_command(ENC_CW,left);
     assert(keyboard.count==4 && keyboard.items[0][2]==27 && keyboard.items[2][2]==27);
     assert_neutral();
     xQueueReset(keyboard_q);

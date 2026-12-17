@@ -75,7 +75,6 @@ static void exercise_energy(void)
 #undef COLS
 enum {HTTPD_400_BAD_REQUEST=400};
 static bool matches_revision(httpd_req_t *req,uint32_t rev){return req->revision==rev;}
-static int revision_conflict(httpd_req_t *req){return 412;}
 static bool preview_on;
 static void rgb_energy_preview(dd_energy_settings *v,uint32_t rev){preview_on=v!=NULL;}
 #include "energy_api.inc"

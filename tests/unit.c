@@ -366,6 +366,7 @@ static void exercise_waves(void)
 #include "behaviors.inc"
 #ifdef DD_TEST_BEHAVIOR_API
 #include "behavior_api_test.inc"
+static int revision_conflict(httpd_req_t *req){return 412;}
 #include "display_api_test.inc"
 #endif
 static void exercise_display(void)

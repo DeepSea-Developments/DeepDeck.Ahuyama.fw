@@ -101,8 +101,11 @@ with tempfile.TemporaryDirectory() as tmp:
             re.search('^#define '+m+r'\b.*$',config,re.M)[0]+'\n'
             for m in ('DEBOUNCE','COL2ROW','LK_MAX_KEYS')))
         scanner='components/keys/src/keys.c'
+        (wd/'light_inputs.inc').write_text(extract('main/light_shortcuts.h','enum {','return lighting;\n}'))
         (wd/'dispatch.inc').write_text(
+            extract('components/rotary_encoder/include/rotary_encoder.h','typedef enum','} encoder_state_t;')+
             extract('main/keypress_handles.c','void dd_keyboard_tap(', '\n}')+
+            extract('components/rotary_encoder/src/rotary_encoder_pcnt_ec11.c','void encoder_command(', '\n}')+
             extract('main/keypress_handles.c','static dd_behavior_state pending_behavior;', '\n}\n\n#endif')
             .rsplit('#endif',1)[0].replace('void keys_get_report_from_event(', 'static void dispatch_key('))
         (wd/'input.inc').write_text(

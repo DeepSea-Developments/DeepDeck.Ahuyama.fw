@@ -41,7 +41,6 @@ static int art_commit(int h)
 static void oled_default_art(uint8_t *b){memset(b,0xaa,DD_OLED_BYTES);}
 static void oled_contrast_preview(uint8_t n){contrast_shown=n;}
 static void screensaver_wake(void){}
-static int revision_conflict(httpd_req_t *req){return 412;}
 static void display_health(cJSON *o);
 static int health_api(httpd_req_t *req){
     cJSON *o=cJSON_CreateObject();
