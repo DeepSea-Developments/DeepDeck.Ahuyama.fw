@@ -20,7 +20,7 @@ Hold both knobs and choose **Edit code**. Sign in with the six digits within two
 
 **Sign out** revokes this browser. **Forget browsers → Forget all** on the deck revokes all approvals, including a lost browser. Only version, sign-in state and static editor files are available before signing in. The connection uses plain HTTP. Use a trusted local network.
 
-For API tests, start control testing with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. The health API returns only the latest event and a sequence counter during an authorized test. Polling can miss closely spaced events. Use paced actions for human tests.
+For API tests, start control testing with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. During an authorized test the health API returns the latest event, a sequence counter, a 32-bit seen mask and up to eight ordered wave events. The mask tracks distinct inputs across polls. Pace repeated actions to observe them individually. A new test starts with a clear mask. See the [gesture settings](web-ahuyama/README.md#gestures).
 
 ### Mouse controls
 

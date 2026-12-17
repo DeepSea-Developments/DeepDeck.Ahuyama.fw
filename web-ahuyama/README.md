@@ -23,11 +23,25 @@ Open the local address shown on the deck. Hold both knobs, choose **Edit code** 
 - A failed save keeps the edited value for retry. If another editor saved first, reload the deck settings before editing again.
 - **Keymap**, gesture and wake settings on **Device** still use explicit saves. Wi-Fi setup is available in hotspot mode and requires confirmation before restart. Profile downloads contain private key mappings.
 
+## Keymap and macros
+
+Open **Macros** to pick a saved chord or choose **New macro**. Name it, add keys and modifiers, then use the arrows to reorder them or × to remove any entry. **Save macro** accepts an empty chord to clear a slot while preserving its ID and assignments. The current firmware stores up to 40 slots, 12 keys per chord and 9 UTF-8 bytes per name. A chord presses its keys together. Timed typing and text playback are separate future features.
+
+On **Keymap**, select a key, a knob motion or a wave, then find the macro by name. The shortcut preview shows its keys. Edit labels and colors, review changes and choose **Save edits**. **Mouse** includes horizontal scroll and three pointer speeds. **Lights** provides seven local controls including toggle, effect changes, speed and brightness.
+
+**Device → Control test** collects up to 32 distinct inputs during a 60-second pause in shortcut output. Release all controls before starting. The deck ends the test automatically even if the browser disconnects. Memory, restart and storage details appear below the test.
+
+An idle editor checks the deck every 12 seconds and when the tab becomes visible. It refreshes a clean view and preserves the selected layer when possible. A conflicting save leaves your draft open. Record changes you want to keep before reloading. There is no automatic merge.
+
+See the [classic editor migration checklist](MIGRATION.md) for coverage and limitations.
+
 ## Gestures
 
 Choose **Device → Gestures** to set the mode and sensitivity for all layers. **Keymap → Gestures** holds the six actions for the layer you are editing. **Simple** runs each assigned gesture once. Existing profiles keep Simple on upgrade. Fresh setups start in **Compound**, which waits for the return stroke. Left then Right runs Left. The same pattern works in reverse and up or down. Near and Far assignments stay saved for Simple. Wake on approach remains independent.
 
 Compound starts with an 800 ms return window and 500 ms cooldown. The adjustable ranges are 300–2,000 ms and 100–1,500 ms. Enable the deck prompt for a reminder of the expected return. A wrong return or timeout cancels the action. A knob movement, layer switch, sensor fault, profile update or Bluetooth input reset also cancels a pending stroke. Move the hand away before the next pair. A cleared interrupt and two proximity readings below 12 allow rearming after cooldown.
+
+If the sensor keeps seeing an object for two seconds, the deck pauses recognition. Clear the area above the sensor. Two low readings allow it to reinitialize without replaying old samples. The Device page distinguishes this condition from a disconnected sensor.
 
 Use **Device → Test controls** to watch the latest four steps in order. The grid shows raw directions, including inactive gestures. A match means recognition succeeded even if the direction is unassigned. Testing suspends shortcuts until Stop or the 60-second deadline. Settings and mappings travel in the full profile backup. A single layer export carries its six mappings only.
 
@@ -62,6 +76,7 @@ Use Python 3.11, Playwright for Python and Chrome. Run from this directory after
 ```sh
 python -m pip install playwright==1.66.0
 python tools/test_editor.py
+python tools/test_macros.py
 python tools/test_layers.py
 python tools/test_waves.py
 python tools/test_history.py
@@ -77,6 +92,6 @@ python tools/test_live.py DECK_IP
 python tools/preview.py DECK_IP --port 4187
 ```
 
-The first command checks the sign-in screen with GET requests only. The second serves the local build at [127.0.0.1:4187](http://127.0.0.1:4187/) and forwards supported requests to the physical deck. **Changes in the preview are real.** The bridge keeps one session in memory. Sign out and stop it with Ctrl+C when done.
+The first command checks the sign-in screen with GET requests only. The second serves the local build at [127.0.0.1:4187](http://127.0.0.1:4187/) and forwards supported requests to the physical deck. **Changes in the preview are real.** The bridge keeps one temporary session in memory. Use the embedded page for remembered access and Wi-Fi setup. Sign out and stop it with Ctrl+C when done.
 
 After installing the matching firmware, `python tools/test_embedded.py DECK_IP` checks the served bytes, aliases and sign-in screen. `python tools/test_hardware.py DECK_IP` prompts for the Edit code in Chrome, checks the signed-in views on an existing Wi-Fi network and signs out. It blocks profile and lighting writes.

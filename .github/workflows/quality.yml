@@ -10,7 +10,9 @@ jobs:
         with:
           fetch-depth: 2
       - run: git diff --check HEAD^ HEAD
-      - run: python3 tests/host.py | tee "$GITHUB_STEP_SUMMARY"
+      - run: |
+          gcc --version | sed -n '1p' >> "$GITHUB_STEP_SUMMARY"
+          python3 tests/host.py | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
   web:
     runs-on: ubuntu-24.04
@@ -36,6 +38,20 @@ jobs:
       - run: python tools/test_layers.py
       - run: python tools/test_history.py
       - run: python tools/test_waves.py
+      - name: Record packaged editor
+        run: |
+          {
+            echo "### Svelte editor at $GITHUB_SHA"
+            echo '~~~'
+            node --version
+            npm --version
+            python --version
+            python -m playwright --version
+            google-chrome --version
+            wc -c dist/deepdeck.html.gz
+            sha256sum dist/deepdeck.html.gz
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: editor
@@ -65,5 +81,13 @@ jobs:
         run: |
           source "$IDF_PATH/export.sh"
           idf.py -DDEEPDECK_BENCH=${{ matrix.fixture }} -DPROJECT_VER=phoenix-${{ matrix.name }} build
-          python3 tests/image.py ${{ matrix.name }} build/DeepDeck.bin
+          {
+            echo "### ${{ matrix.name }} at $GITHUB_SHA"
+            echo '~~~'
+            idf.py --version
+            xtensa-esp32-elf-gcc --version | sed -n '1p'
+            sha256sum web-ahuyama/dist/deepdeck.html.gz
+            python3 tests/image.py ${{ matrix.name }} build/DeepDeck.bin
+            echo '~~~'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           idf.py size
