@@ -53,6 +53,17 @@ static void publish(dd_profile *p,int i)
     }
     _lock_release(&profile_lock);
 }
+// Never hold the input lock across network I/O. If another writer publishes
+// between chunks, abort the transfer instead of mixing generations.
+bool profile_slice(uint32_t generation,size_t offset,void *dest,size_t length)
+{
+    if(offset>sizeof *live || length>sizeof *live-offset)return false;
+    _lock_acquire(&profile_lock);
+    bool valid=live->generation==generation;
+    if(valid)memcpy(dest,(const char *)live+offset,length);
+    _lock_release(&profile_lock);
+    return valid;
+}
 dd_profile *profile_copy(void)
 {
     dd_profile *p=malloc(sizeof(*p));

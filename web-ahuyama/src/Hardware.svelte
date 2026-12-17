@@ -7,7 +7,29 @@
   const cells=$derived(keys(e.layer))
   const lighting=$derived(e.page==='Lighting')
   const points=[3.5,96.5]
+  let zoom:HTMLDialogElement
+  let enlarged=$state(false)
 </script>
+
+{#snippet oled()}
+  <svg viewBox="0 0 128 64" role="img" aria-label={'OLED · '+e.layer.name}>
+        <g fill="#ffe36a" font-size="8">
+          <text x="0" y="10">{e.health.bluetooth?'BT on':'BT off'}</text>
+          <text x="35" y="10">{e.health.hotspot?'AP ':''}{e.health.ip||'Wi-Fi offline'}</text>
+          <path d="M0 14h128" stroke="#ffe36a"/>
+        </g>
+        <g fill="#64dfff">
+          <text class="layer-title" textLength={7*Array.from(e.layer.name).length} lengthAdjust="spacingAndGlyphs" x="0" y="26" font-size="11.5" font-weight="bold">{e.layer.name}</text>
+          {#each cells as k,i}
+            <text textLength={k.name?5*Array.from(k.name).length:undefined} lengthAdjust="spacingAndGlyphs" x={32*(i%4)} y={35+9*Math.floor(i/4)} font-size="8">{k.name}</text>
+          {/each}
+        </g>
+      </svg>
+{/snippet}
+<dialog bind:this={zoom} aria-label="OLED preview" onclose={()=>enlarged=false}>
+  <header><strong>OLED · 128 × 64</strong><button class="small" onclick={()=>zoom.close()}>Close</button></header>
+  {#if enlarged}{@render oled()}{/if}
+</dialog>
 
 <div class="pcb" aria-label="Ahuyama front panel">
   <div class="plate"></div>
@@ -49,21 +71,7 @@
     aria-label="Gesture sensor" title="Edit gestures" onclick={()=>pick({kind:'gesture',direction:'up'})}><i></i><b></b><i></i></button>
   <div class="screen">
     <div class="pins"><i></i><i></i><i></i><i></i></div>
-    <div class="glass">
-      <svg viewBox="0 0 128 64" role="img" aria-label={'OLED · '+e.layer.name}>
-        <g fill="#ffe36a" font-size="8">
-          <text x="0" y="10">{e.health.bluetooth?'BT on':'BT off'}</text>
-          <text x="35" y="10">{e.health.hotspot?'AP ':''}{e.health.ip||'Wi-Fi offline'}</text>
-          <path d="M0 14h128" stroke="#ffe36a"/>
-        </g>
-        <g fill="#64dfff">
-          <text class="layer-title" x="0" y="26" font-size="11.5" font-weight="bold">{e.layer.name}</text>
-          {#each cells as k,i}
-            <text x={32*(i%4)} y={35+9*Math.floor(i/4)} font-size="8">{k.name}</text>
-          {/each}
-        </g>
-      </svg>
-    </div>
+    <button class="glass" title="Enlarge OLED" aria-label="Enlarge OLED" onclick={()=>{enlarged=true;zoom.showModal()}}>{@render oled()}</button>
   </div>
   {#each ['left','right'] as side,i}
     <div class="encoder" class:right={i===1}>
@@ -101,7 +109,7 @@
 .ink small{font-size:2.8cqw}
 .sensor{position:absolute;left:69.7%;top:8%;width:12%;height:15%;border-radius:1cqw;background:linear-gradient(150deg,#8c375a,#682c56);display:grid;justify-items:center;align-content:space-evenly;box-shadow:0 .7cqw 1cqw #03111c99}
 .sensor i{border-radius:50%;width:2.5cqw;aspect-ratio:1;background:#364056;border:.5cqw solid #d7b29a}
-.sensor b{width:62%;height:4cqw;background:#171a25;border:.6cqw solid #34313b;border-radius:.5cqw;box-shadow:0 1.4cqw 0 -.6cqw #cc9e78}
+.sensor b{width:7.3cqw;height:4cqw;background:#171a25;border:.6cqw solid #34313b;border-radius:.5cqw;box-shadow:0 1.4cqw 0 -.6cqw #cc9e78}
 .screen{position:absolute;left:35.4%;top:3.4%;width:32%;height:24%;background:#13366a;border:.3cqw solid #4a73aa;box-shadow:0 1.5cqw 1.5cqw #000a}
 .screen:before,.screen:after{content:'';position:absolute;left:3%;width:3.2cqw;height:3.2cqw;border-radius:50%;background:#152c46;box-shadow:0 0 0 .4cqw #9fa8ab,26.1cqw 0 #152c46,26.1cqw 0 0 .4cqw #9fa8ab}
 .screen:before{top:3%}.screen:after{bottom:3%}
@@ -109,7 +117,11 @@
 .pins i{position:static;width:1.7cqw;background:#bfb5a4;box-shadow:inset .2cqw -.4cqw #756752}
 .glass{position:absolute;inset:16% -1% 15%;display:grid;align-content:center;background:#020a13;border:.45cqw solid #252e3c;color:#5de3ff;font:600 1.47cqw/1.1 monospace;padding:0 .4cqw;text-shadow:0 0 .8cqw #1bc6ff88}
 .glass:after{content:'';position:absolute;top:100%;left:26%;width:48%;height:4.3cqw;background:linear-gradient(90deg,#a77435 4%,#121822 4% 96%,#ab7239 96%)}
-.glass svg{width:100%;font-family:Consolas,monospace;text-shadow:none}
+.glass{cursor:zoom-in}
+.glass svg,dialog svg{display:block;width:100%;font:600 8px Consolas,monospace;text-shadow:none;letter-spacing:normal}
+dialog{border:1px solid var(--edge);background:#020a13;color:var(--ink);width:min(92vw,580px);padding:18px;border-radius:16px}
+dialog::backdrop{background:#000a}
+dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
 .sensor{padding:0;gap:0;border:0}
 .sensor:hover,.knob:hover{outline:.65cqw solid var(--accent);outline-offset:.45cqw}
 .encoder{position:absolute;top:13%;width:19.2%;left:-2.3%;aspect-ratio:1;background:linear-gradient(90deg,transparent 13%,#8a959b 13% 87%,transparent 87%);border-radius:12%;box-shadow:0 1.3cqw 1cqw #021a2a}

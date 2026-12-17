@@ -1,6 +1,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "hal_ble.h"
+#include "ble_hosts.h"
 static portMUX_TYPE control_mux=portMUX_INITIALIZER_UNLOCKED;
 static unsigned pair_pin, tries, last_input;
 static uint32_t tested_inputs;
@@ -91,6 +92,9 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddNumberToObject(gestures,"sensitivity",options.sensitivity);
     cJSON_AddNumberToObject(gestures,"window",options.window);
     cJSON_AddNumberToObject(gestures,"cooldown",options.cooldown);
+    dd_hosts roster;
+    dd_hosts_read(&roster);
+    cJSON_AddNumberToObject(o,"bondCount",roster.count);
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
@@ -215,14 +219,22 @@ static esp_err_t profile_api(httpd_req_t *req)
         if(!matches_revision(req,revision))return revision_conflict(req);
         return apply_result(req,profile_undo_at(revision),NULL);
     }
-    dd_profile *p=profile_copy();
-    if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
     if(req->method==HTTP_GET){
         httpd_resp_set_type(req,"application/octet-stream");
         httpd_resp_set_hdr(req,"Cache-Control","no-store");
         httpd_resp_set_hdr(req,"Content-Disposition","attachment; filename=DeepDeck-v3.ddp");
-        esp_err_t e=httpd_resp_send(req,(const char *)p,sizeof *p); free(p); return e;
+        char chunk[1024];
+        uint32_t generation=profile_revision();
+        for(size_t off=0;off<sizeof(dd_profile);off+=sizeof chunk){
+            size_t n=sizeof(dd_profile)-off;
+            if(n>sizeof chunk)n=sizeof chunk;
+            if(!profile_slice(generation,off,chunk,n) ||
+               httpd_resp_send_chunk(req,chunk,n)!=ESP_OK)return ESP_FAIL;
+        }
+        return httpd_resp_send_chunk(req,NULL,0);
     }
+    dd_profile *p=profile_copy();
+    if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
     if(!strcmp(req->uri,"/api/layers/restore")){
         cJSON *obj=read_object(req,64);
         bool confirm=cJSON_IsTrue(cJSON_GetObjectItem(obj,"confirm"));

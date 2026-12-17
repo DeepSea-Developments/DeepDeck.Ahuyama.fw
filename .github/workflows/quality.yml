@@ -38,6 +38,7 @@ jobs:
       - run: python tools/test_layers.py
       - run: python tools/test_history.py
       - run: python tools/test_waves.py
+      - run: python tools/test_advanced.py
       - name: Record packaged editor
         run: |
           {

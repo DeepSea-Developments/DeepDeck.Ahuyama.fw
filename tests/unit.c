@@ -261,6 +261,16 @@ static void exercise_layers(void)
     assert(profile_commit(&layout)==ESP_OK);
     assert(!profile_switch("missing") && !profile_switch("id2") && !current_layout);
     assert(profile_switch("dup") && current_layout==1 && profile_revision()==layout.generation);
+    uint8_t chunk[1024];
+    for(size_t pos=0;pos<sizeof layout;pos+=sizeof chunk){
+        size_t n=sizeof layout-pos;
+        if(n>sizeof chunk)n=sizeof chunk;
+        assert(profile_slice(layout.generation,pos,chunk,n));
+        assert(memcmp(chunk,(uint8_t *)live+pos,n)==0);
+    }
+    assert(!profile_slice(layout.generation-1,0,chunk,1));
+    assert(!profile_slice(layout.generation,sizeof layout,chunk,1));
+    assert(!profile_slice(layout.generation,SIZE_MAX,chunk,1));
     assert(!dd_move(&layout,"missing",0) && !dd_move(&layout,"dup",1));
     assert(!dd_move(&layout,"dup",-1) && !dd_move(&layout,"dup",MAX_LAYER));
     assert(dd_move(&layout,"dup",MAX_LAYER-1));

@@ -226,6 +226,13 @@ def test():
                 return e.getBBox().width<=128 && 26-ctx.measureText(e.textContent).actualBoundingBoxAscent>=16
             }''')
             assert p.locator('.glass text').count()==19
+            click('Enlarge OLED')
+            panel=p.get_by_role('dialog',name='OLED preview')
+            assert panel.locator('.layer-title').text_content()=='12345678901234'
+            assert panel.locator('svg').bounding_box()['width']>400
+            shot('oled')
+            panel.get_by_role('button',name='Close').click()
+            panel.wait_for(state='hidden')
             anchor=position()
             click('Keymap')
             assert position()==anchor

@@ -76,6 +76,13 @@
 <main class="device-panel">
   <div class="spread intro"><div><div class="kicker">Ahuyama</div><h1>Device</h1></div>
     <small><Bluetooth size={16}/> {e.health.bluetooth?'Connected':'Disconnected'}</small>
+    {#if e.health.bondCount!=null}
+      <details>
+        <summary>Bluetooth · {e.health.bondCount} saved {e.health.bondCount===1?'host':'hosts'}</summary>
+        <p>Hold both knobs to open settings on the deck. Choose <b>Bluetooth</b> to switch, pair or forget a host. Turn the left knob to browse and press to select. Use the right knob to jump a page or press to go back.</p>
+        <p>Start pairing on the new device within 60 seconds. Keep the current host nearby for automatic reconnection if pairing times out.</p>
+      </details>
+    {/if}
   </div>
   <Wifi {e}/>
   <section>

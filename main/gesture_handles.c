@@ -324,7 +324,7 @@ static void accept_pass(uint8_t direction,uint32_t now,bool synthetic)
     if(synthetic || captured || (event.status!=WAVE_OK && event.status!=WAVE_SIMPLE))return;
     dd_layer selected;
     profile_current(&selected);
-    if(sync_context() && !dd_testing() && keyboard_q && joystick_q)
+    if(sync_context() && !dd_testing() && keyboard_q)
         gesture_command(event.first,selected.gesture_map);
 }
 

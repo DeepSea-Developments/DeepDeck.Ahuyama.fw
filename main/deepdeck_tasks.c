@@ -69,7 +69,7 @@ uint16_t screensaver_timeout_sec = SCREENSAVER_SECS;
 uint16_t screensaver_timeout_sec = 0;
 #endif
 
-/** @brief Set by every input handler to tell the screensaver task "not idle". */
+/** @brief Set by every input handler to tell the OLED task about activity. */
 static volatile bool screensaver_activity = true;
 
 void screensaver_notify_activity(void)
@@ -115,12 +115,23 @@ uint16_t screensaver_get_timeout_sec(void)
 
 void oled_task(void *pvParameters)
 {
-	deepdeck_status = S_NORMAL; // sSet the status of the screen.
+    // Check idle time on the existing 100 ms OLED tick. Settings take over
+    // this same task, so the panel cannot go to sleep during menu navigation.
+    int64_t last_activity=esp_timer_get_time();
+    nvs_load_screensaver_secs(&screensaver_timeout_sec);
+    deepdeck_status = S_NORMAL;
 	bool redraw = true;
 	bool oled_powered_down = false;
 
 	while (1)
 	{
+        if(screensaver_activity || deepdeck_status==S_SETTINGS){
+            screensaver_activity=false;
+            last_activity=esp_timer_get_time();
+        }
+        if(screensaver_timeout_sec && deepdeck_status==S_NORMAL &&
+           esp_timer_get_time()-last_activity >= (int64_t)screensaver_timeout_sec*USEC_TO_SEC)
+            deepdeck_status=S_SCREENSAVER;
 		bool was_online = oled_online();
 		if (!oled_service(deepdeck_status == S_SCREENSAVER)) {
 			// Never trap controls in an invisible settings menu.
@@ -172,6 +183,7 @@ void oled_task(void *pvParameters)
             menu_init(); // Discard the second long press that opened settings.
 
 			menu_screen();
+            screensaver_notify_activity();
             dd_request_release();
 			redraw = true;
 
@@ -504,48 +516,4 @@ void deep_sleep(void *pvParameters)
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }
-#endif
-
-#define SCREENSAVER_TAG "screensaver"
-/* Blank the OLED after screensaver_timeout_sec seconds without input.
- * Any key press or knob movement wakes it back up, via screensaver_wake().
- *  */
-#ifdef SCREENSAVER_SECS
-#ifdef OLED_ENABLE
-void screensaver(void *pvParameters)
-{
-	uint64_t last_activity = esp_timer_get_time(); // the timer returns microseconds
-	uint64_t idle_time = 0;
-
-	// A saved value overrides the SCREENSAVER_SECS default; if nothing has ever
-	// been saved, nvs_load_screensaver_secs leaves the variable alone.
-	nvs_load_screensaver_secs(&screensaver_timeout_sec);
-	ESP_LOGI(SCREENSAVER_TAG, "timeout is %d sec", screensaver_timeout_sec);
-
-	while (1)
-	{
-		if (screensaver_activity == true)
-		{
-			screensaver_activity = false;
-			last_activity = esp_timer_get_time();
-		}
-
-		// Only count idle time in the normal view: 0 means the user turned the
-		// screensaver off, and blanking the screen out from under the settings
-		// menu would leave them navigating blind.
-		if (screensaver_timeout_sec > 0 && deepdeck_status == S_NORMAL)
-		{
-			idle_time = esp_timer_get_time() - last_activity;
-
-			if (idle_time >= (uint64_t)screensaver_timeout_sec * USEC_TO_SEC)
-			{
-				ESP_LOGI(SCREENSAVER_TAG, "enabling screensaver");
-				deepdeck_status = S_SCREENSAVER;
-			}
-		}
-
-		vTaskDelay(pdMS_TO_TICKS(100));
-	}
-}
-#endif
 #endif

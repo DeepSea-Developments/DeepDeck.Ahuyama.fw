@@ -106,6 +106,7 @@ void profile_light_begin(dd_light_batch *d);
 bool profile_light_matches(const dd_light_batch *d);
 esp_err_t profile_light_commit(const dd_light_batch *d);
 dd_profile *profile_copy(void);
+bool profile_slice(uint32_t generation,size_t offset,void *dest,size_t length);
 esp_err_t profile_commit(dd_profile *);
 esp_err_t profile_undo(void);
 esp_err_t profile_undo_at(uint32_t revision);

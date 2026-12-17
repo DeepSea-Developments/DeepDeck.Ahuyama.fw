@@ -378,11 +378,12 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 	activateMouse = enableMouse;
 	activateJoystick = enableJoystick;
 
-	//initialise queues, even if they might not be used.
+#ifdef BATT_STAT
 	battery_q = xQueueCreate(32, 1* sizeof(uint8_t));
+#endif
 	mouse_q = xQueueCreate(32, HID_MOUSE_IN_RPT_LEN * sizeof(uint8_t));
 	keyboard_q = xQueueCreate(32, REPORT_LEN * sizeof(uint8_t));
-	joystick_q = xQueueCreate(32, HID_JOYSTICK_IN_RPT_LEN * sizeof(uint8_t));
+	if (enableJoystick) joystick_q = xQueueCreate(32, HID_JOYSTICK_IN_RPT_LEN * sizeof(uint8_t));
 	media_q = xQueueCreate(32, HID_CC_IN_RPT_LEN * sizeof(uint8_t));
 
 	// Initialize NVS.
@@ -463,7 +464,7 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 	TaskHandle_t xBLETask_media;
 	TaskHandle_t xBLETask_joystick;
 
-	xTaskCreate(halBLETask_battery, "ble_task_battery",
+	if (battery_q) xTaskCreate(halBLETask_battery, "ble_task_battery",
 			TASK_BLE_STACKSIZE, NULL, 6, &xBLETask_battery);
 	xTaskCreate(halBLETask_keyboard, "ble_task_keyboard",
 			TASK_BLE_STACKSIZE, NULL, 6, &xBLETask_keyboard);
@@ -471,7 +472,7 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 			TASK_BLE_STACKSIZE, NULL, 6, &xBLETask_mouse);
 	xTaskCreate(halBLETask_media, "ble_task_media",
 			TASK_BLE_STACKSIZE, NULL, 6, &xBLETask_media);
-	xTaskCreate(halBLETask_joystick, "ble_task_joystick",
+	if (joystick_q) xTaskCreate(halBLETask_joystick, "ble_task_joystick",
 			TASK_BLE_STACKSIZE, NULL, 6, &xBLETask_joystick);
 
 	//set log level according to define
