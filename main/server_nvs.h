@@ -111,6 +111,7 @@ uint32_t profile_revision(void);
 uint32_t profile_failures(void);
 bool profile_recovered(void);
 void dd_pair_start(void);
+bool dd_forget_browsers(void);
 unsigned dd_pair_code(void);
 bool dd_input_test(unsigned id);
 void dd_test_begin(bool active);

@@ -72,6 +72,7 @@ enum
 #ifdef SCREENSAVER_MENU_ENABLED
   SCREENSAVER_MENU,
 #endif
+  FORGET_MENU,
   menu_num
 
 } menu_list;
@@ -86,6 +87,7 @@ char menu_titles[menu_num][MENU_CHAR_NUM] =
 #ifdef SCREENSAVER_MENU_ENABLED
         "Screensaver",
 #endif
+        "Forget browsers?",
 };
 
 char menu_subtitles[menu_num][MENU_CHAR_NUM] =
@@ -97,6 +99,7 @@ char menu_subtitles[menu_num][MENU_CHAR_NUM] =
 #ifdef SCREENSAVER_MENU_ENABLED
         "Blank screen after",
 #endif
+        "Sign out everywhere",
 };
 
 // --------------------Main Menu!-------------------------------
@@ -107,6 +110,12 @@ static menu_ret menu_disconnect_ble(void)
     return mret_exit;
 }
 static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
+static menu_ret menu_forget(void) { return dd_forget_browsers() ? mret_exit : mret_none; }
+static menu_item_t m_forget_array[] = {
+    {"Cancel", MA_FUNCTION, NONE, &menu_goto_main},
+    {"Forget all", MA_FUNCTION, NONE, &menu_forget},
+    {0, MA_END, 0, 0}
+};
 char menu_main_description[7][MENU_CHAR_NUM] =
     {
         //"Bluetooth",
@@ -129,6 +138,7 @@ menu_item_t m_main_array[] =
 #endif
         {menu_main_description[3], MA_FUNCTION, NONE, &menu_berlin_dance},
         {menu_main_description[5], MA_FUNCTION, NONE, &menu_disconnect_ble},
+        {"Forget browsers", MA_MENU, FORGET_MENU, 0},
         {menu_main_description[4], MA_FUNCTION, NONE, &menu_exit},
         {0, MA_END, 0, 0}};
 // ------------------Bluetooth Menu-------------------------------
@@ -259,6 +269,7 @@ menu_t menu_array[menu_num] =
 #ifdef SCREENSAVER_MENU_ENABLED
         {menu_titles[SCREENSAVER_MENU], menu_subtitles[SCREENSAVER_MENU], m_screensaver_array, menu_screensaver_current},
 #endif
+        {menu_titles[FORGET_MENU], menu_subtitles[FORGET_MENU], m_forget_array, NULL},
 };
 
 /*

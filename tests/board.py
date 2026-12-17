@@ -9,16 +9,26 @@ args.add_argument("--ip",required=True)
 cfg=args.parse_args()
 ip=ipaddress.IPv4Address(cfg.ip)
 assert ip.is_private and not ip.is_loopback and not ip.is_link_local
-def get(path):
-    client=http.client.HTTPConnection(str(ip),timeout=5)
+cookie=""
+def get(path, body=None, expected=200):
+    client=http.client.HTTPConnection(str(ip),timeout=10)
     try:
-        client.request("GET",path)
+        global cookie
+        client.request("POST" if body else "GET",path,body,{"Cookie":cookie} if cookie else {})
         response=client.getresponse()
-        assert response.status==200
+        assert response.status==expected,(path,response.status)
+        if expected!=200:
+            response.read()
+            return
+        if path=='/api/pair':
+            cookie=response.getheader("Set-Cookie").split(";")[0]
         return json.loads(response.read())
     finally:client.close()
 def state():return get('/api/proximity')
 assert get('/api/config')['FWVersion']=='0.6.2-b2T'
+assert not get('/api/health')['unlocked']
+get('/api/layers/layer_names',expected=403)
+get('/api/led/preview','{"mode":3}',expected=403)
 assert any(p.device==cfg.port and p.vid==0x10c4 and p.pid==0xea60 for p in comports())
 port=serial.Serial(port=None,baudrate=115200,timeout=.15,write_timeout=.4)
 port.port=cfg.port
@@ -43,18 +53,39 @@ def check(n,expected):
 with port:
     command('DD PING','DD FIXTURE 1')
     print('USB fixture ready')
-    check(33,[])
-    time.sleep(5.6)
-    before=state()
-    assert before['timeout']==4 and before['blanked'],before
-    print('PASS idle blank state')
-    for start,end,name in [(0,16,'matrix'),(16,21,'left knob'),(21,26,'right knob'),(26,32,'gestures')]:
-        for n in range(start,end):
-            check(n,[(0,n+4,0),(0,0,0)])
-            if n==0:
-                time.sleep(.25)
-                assert not state()['blanked']
-                print('PASS wake state on first simulated input')
-        print('PASS',name,end-start,'actions, expected press and release')
-    check(32,[(0,4,0),(0,4,20),(0,4,0),(0,0,0)])
-    print('PASS held key across left clockwise tap. 68 full 30-byte reports checked. BLE bypassed.')
+    port.write(b'DD PAIR\n')
+    until=time.monotonic()+4
+    while time.monotonic()<until:
+        code=re.fullmatch(rb'DD CODE (\d{6})',port.readline().strip())
+        if code:break
+    else:raise RuntimeError("Temporary approval unavailable")
+    login=json.dumps({'code':int(code[1]),'remember':False})
+    assert get('/api/pair',login)['unlocked']
+    try:
+        get('/api/pair',login,expected=403)
+        health=get('/api/health')
+        assert health['unlocked'] and not health['trusted']
+        saved=get('/api/led')
+        get('/api/led/preview','{"mode":3,"speed":0}',expected=400)
+        preview=get('/api/led/preview','{"mode":3,"speed":80,"S":50,"V":20}')
+        assert preview['lightingQueued'] and not preview['saved']
+        assert saved==get('/api/led') and health['revision']==get('/api/health')['revision']
+        print('PASS private routes, temporary login, code reuse denied and Rainbow preview without saving')
+        check(33,[])
+        time.sleep(5.6)
+        before=state()
+        assert before['timeout']==4 and before['blanked'],before
+        print('PASS idle blank state')
+        for start,end,name in [(0,16,'matrix'),(16,21,'left knob'),(21,26,'right knob'),(26,32,'gestures')]:
+            for n in range(start,end):
+                check(n,[(0,n+4,0),(0,0,0)])
+                if n==0:
+                    time.sleep(.25)
+                    assert not state()['blanked']
+                    print('PASS wake state on first simulated input')
+            print('PASS',name,end-start,'actions, expected press and release')
+        check(32,[(0,4,0),(0,4,20),(0,4,0),(0,0,0)])
+        print('PASS held key across left clockwise tap. 68 full 30-byte reports checked. BLE bypassed.')
+    finally:
+        assert not get('/api/lock','{}')['unlocked']
+        get('/api/led',expected=403)

@@ -14,7 +14,9 @@ The .ddp file is the 4,228-byte, versioned ESP32 profile with no pointers, Wi-Fi
 
 ## Operation
 
-Hold both knobs and choose **Edit code**. The six digits are valid for two minutes and at most five attempts. One browser can edit for 15 minutes. New approval, lock or reset closes the old editing session. Editing uses plain HTTP, so keep the deck on a trusted local network. Status and mapping reads remain public to local clients. Edit approval does not provide transport encryption.
+Hold both knobs and choose **Edit code**. Sign in with the six digits within two minutes. The code works once, with at most five attempts. Leave **Trust this browser** checked on a private computer to stay signed in at the same deck address across restarts. The cookie lasts up to a year. The deck keeps the last four approvals until revoked or displaced, using SHA-256 digests in a separate NVS namespace. Backups, imports and undo do not change trust. Uncheck the box to use a single temporary session for 15 minutes or until restart.
+
+**Deck tools → Sign out** revokes this browser. **Forget browsers → Forget all** on the deck revokes all approvals, including a lost browser. Only version, sign-in state and static editor files are available before signing in. The connection uses plain HTTP. Use a trusted local network.
 
 Use **Test controls** with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. The health API returns only the latest event and a sequence counter during an authorized test. Polling can miss closely spaced events. Use paced actions for human tests.
 
@@ -22,7 +24,9 @@ Use **Test controls** with all controls released. The 60-second mode suppresses 
 
 In the LEDs tab, selecting a color in Solid color previews it across the full keyboard and selects solid mode. The editor holds one request in flight and sends the latest preview at most every 100 ms. A 400 ms pause saves the final color. Save applies the selection immediately. Brightness alone retains its 200 ms delay. Layer palettes and individual key colors stay in the keymap editor.
 
-Authenticated POST requests to `/api/led/preview` update only the live solid frame. They expire after 2.5 seconds without an update. GET `/api/led` always returns saved settings. The normal POST endpoint persists changes and ends any preview. Identical saves preserve the undo slot. The LED task interpolates between solid colors in four steps. ESP32 RMT blocks 0 through 6 hold a full keyboard frame plus its stop symbol. Channel 7 serves the two notification LEDs. The USB fixture command `DD FRAME` reads the encoded keyboard symbols back from RMT memory for diagnostics. It cannot measure the physical LEDs.
+**Rainbow** adds speed (1–255, faster to the right), intensity (HSV value) and saturation (white to vivid) under the global brightness setting. The editor converts speed to the existing delay field with `256 - speed`. The sliders share the color picker's preview queue and automatic save behavior.
+
+Authenticated POST requests to `/api/led/preview` update the live Solid color or Rainbow effect in RAM. They expire after 2.5 seconds without an update. GET `/api/led` always returns saved settings. The normal POST endpoint persists changes and ends any preview. Identical saves preserve the undo slot. The LED task interpolates between solid colors in four steps. ESP32 RMT blocks 0 through 6 hold a full keyboard frame plus its stop symbol. Channel 7 serves the two notification LEDs. The USB fixture command `DD FRAME` reads the encoded keyboard symbols back from RMT memory for diagnostics. It cannot measure the physical LEDs.
 
 ### Bench smoke test
 

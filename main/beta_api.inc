@@ -79,8 +79,8 @@ static esp_err_t led_api(httpd_req_t *req)
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid LED settings");
         const bool preview=!strcmp(req->uri,"/api/led/preview");
-        if (preview && led.mode!=RGB_MODE_SOLID)
-            return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Preview requires solid mode");
+        if (preview && led.mode!=RGB_MODE_SOLID && led.mode!=RGB_MODE_SPARKS)
+            return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Choose solid or rainbow for preview");
         if (!preview && nvs_save_led_mode(led)!=ESP_OK)
             return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED save failed");
         queued=rgb_publish(&led,preview);

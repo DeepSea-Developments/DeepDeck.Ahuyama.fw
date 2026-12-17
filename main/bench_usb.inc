@@ -88,6 +88,7 @@ static void bench_task(void *unused)
             vTaskDelay(pdMS_TO_TICKS(80));
             bench_start_hotspot();
         }
+        if(!strcmp(line,"DD FORGET"))printf("DD FORGOT %u\n",dd_forget_browsers()?1u:0u);
         if(!strcmp(line,"DD PAIR")){
             dd_pair_start();
             printf("DD CODE %06u\n",dd_pair_code());

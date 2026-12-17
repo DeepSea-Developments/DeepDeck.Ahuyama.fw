@@ -412,6 +412,14 @@ static esp_err_t rest_common_get_handler(httpd_req_t *req)
     return httpd_resp_send_err(req,HTTPD_404_NOT_FOUND,"File not found");
 }
 
+static esp_err_t private_api(httpd_req_t *req)
+{
+    const httpd_uri_t *route=req->user_ctx;
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    if(!approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Sign in to the deck");
+    return route->handler(req);
+}
+
 httpd_handle_t start_webserver(const char *base_path)
 {
 	REST_CHECK(base_path, "wrong base path", err);
@@ -462,7 +470,12 @@ httpd_handle_t start_webserver(const char *base_path)
         {.uri="/api/modtap", .method=HTTP_GET, .handler=get_modtap_url_handler},
     };
     for(size_t i=0;i<sizeof endpoints/sizeof endpoints[0];i++){
-        if(httpd_register_uri_handler(server,&endpoints[i])!=ESP_OK){
+        httpd_uri_t route=endpoints[i];
+        if(route.handler!=health_api && route.handler!=pair_api && route.handler!=config_url_handler){
+            route.user_ctx=(void *)&endpoints[i];
+            route.handler=private_api;
+        }
+        if(httpd_register_uri_handler(server,&route)!=ESP_OK){
             httpd_stop(server);
             goto err_start;
         }

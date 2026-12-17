@@ -3,8 +3,8 @@
 #include "hal_ble.h"
 static portMUX_TYPE control_mux=portMUX_INITIALIZER_UNLOCKED;
 static unsigned pair_pin, tries, last_input;
-static int64_t pin_until, edit_until, test_until;
-static char session[48];
+static int64_t pin_until, test_until;
+#include "browser_trust.inc"
 
 void dd_pair_start(void)
 {
@@ -13,7 +13,7 @@ void dd_pair_start(void)
     pair_pin=pin;
     tries=5;
     pin_until=esp_timer_get_time()+120000000LL;
-    edit_until=test_until=0;
+    test_until=0;
     portEXIT_CRITICAL(&control_mux);
 }
 unsigned dd_pair_code(void)
@@ -36,7 +36,7 @@ bool dd_input_test(unsigned id)
 {
     portENTER_CRITICAL(&control_mux);
     int64_t now=esp_timer_get_time();
-    bool capture=now<test_until && now<edit_until;
+    bool capture=now<test_until;
     if(capture && id && id<=32)last_input=((last_input&~63U)+64U)|id;
     portEXIT_CRITICAL(&control_mux);
     return capture;
@@ -44,45 +44,17 @@ bool dd_input_test(unsigned id)
 bool dd_testing(void){return dd_input_test(0);}
 unsigned dd_test_event(void){return dd_testing()?last_input:0;}
 
-static bool approved(httpd_req_t *req)
-{
-    char cookies[384];
-    if(httpd_req_get_hdr_value_str(req,"Cookie",cookies,sizeof cookies)!=ESP_OK)return false;
-    portENTER_CRITICAL(&control_mux);
-    bool valid=esp_timer_get_time()<edit_until;
-    portEXIT_CRITICAL(&control_mux);
-    if(!valid || !session[0])return false;
-    char *save=NULL;
-    for(char *t=strtok_r(cookies,"; ",&save);t;t=strtok_r(NULL,"; ",&save))
-        if(!strcmp(t,session))return true;
-    return false;
-}
-static esp_err_t pair_api(httpd_req_t *req)
-{
-    cJSON *obj=read_object(req,64);
-    cJSON *code=cJSON_GetObjectItem(obj,"code");
-    int value=in_range(code,100000,999999)?code->valueint:0;
-    cJSON_Delete(obj);
-    portENTER_CRITICAL(&control_mux);
-    bool ok=tries && esp_timer_get_time()<pin_until && value==(int)pair_pin && value;
-    if(tries)tries--;
-    if(ok){tries=0;pin_until=0;edit_until=esp_timer_get_time()+900000000LL;}
-    portEXIT_CRITICAL(&control_mux);
-    if(!ok)return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Use Edit code on the deck");
-    snprintf(session,sizeof session,"dd=%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),
-        (unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());
-    char cookie[120];
-    snprintf(cookie,sizeof cookie,"%s; HttpOnly; SameSite=Strict; Path=/api; Max-Age=900",session);
-    httpd_resp_set_hdr(req,"Set-Cookie",cookie);
-    httpd_resp_set_type(req,"application/json");
-    return httpd_resp_sendstr(req,"{\"unlocked\":true}");
-}
 static esp_err_t health_api(httpd_req_t *req)
 {
-    bool allowed=approved(req);
+    int access=browser_access(req);
+    bool allowed=access>=0;
     cJSON *o=cJSON_CreateObject();
     cJSON_AddStringToObject(o,"version",FIRMWARE_VERSION);
     cJSON_AddBoolToObject(o,"unlocked",allowed);
+    cJSON_AddBoolToObject(o,"trusted",access>=0 && access<TRUST_LIMIT);
+    cJSON_AddBoolToObject(o,"loginRequired",true);
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    if(!allowed)return respond_json(req,o);
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddNumberToObject(o,"uptime",esp_timer_get_time()/1000000);
@@ -99,7 +71,6 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddNumberToObject(o,"profileBytes",sizeof(dd_profile));
     cJSON_AddBoolToObject(o,"testing",allowed && dd_testing());
     cJSON_AddNumberToObject(o,"event",allowed?dd_test_event():0);
-    httpd_resp_set_hdr(req,"Cache-Control","no-store");
     return respond_json(req,o);
 }
 static esp_err_t apply_result(httpd_req_t *req,esp_err_t e,const char *uuid)
@@ -129,8 +100,7 @@ static esp_err_t profile_api(httpd_req_t *req)
 {
     if(!approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing on the deck");
     if(!strcmp(req->uri,"/api/lock")){
-        session[0]=0;dd_test_begin(false);
-        return health_api(req);
+        return sign_out(req);
     }
     if(!strcmp(req->uri,"/api/test")){
         cJSON *obj=read_object(req,64);
