@@ -55,6 +55,7 @@ static int64_t esp_timer_get_time(void) { return now; }
 #define portENTER_CRITICAL(x) ((void)0)
 #define portEXIT_CRITICAL(x) ((void)0)
 #define screensaver_wake() ((void)0)
+#define rgb_input_activity() ((void)0)
 static int deepdeck_status;
 #define S_SETTINGS 1
 #define mouse_reset() ((void)0)

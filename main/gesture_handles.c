@@ -321,6 +321,7 @@ static void accept_pass(uint8_t direction,uint32_t now,bool synthetic)
     if(!sync_context() || context.test!=captured || (synthetic&&!captured))return;
     dd_wave_event event=dd_wave_pass(&wave,context.options,now,direction);
     report_wave(event);
+    if(!synthetic && (event.status==WAVE_OK || event.status==WAVE_SIMPLE))rgb_input_activity();
     if(synthetic || captured || (event.status!=WAVE_OK && event.status!=WAVE_SIMPLE))return;
     dd_layer selected;
     profile_current(&selected);

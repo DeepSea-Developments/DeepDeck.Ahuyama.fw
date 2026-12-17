@@ -89,6 +89,9 @@ typedef struct rgb_mode_t {
 
 // Only the LED task owns the driver. A preview expires if the client goes away.
 bool rgb_publish(const rgb_mode_t *mode, bool preview);
+#include "energy_prefs.h"
+void rgb_energy_preview(const dd_energy_settings *v,uint32_t revision);
+void rgb_input_activity(void);
 bool rgb_sync_profile(const rgb_mode_t *mode);
 bool rgb_shortcuts_available(void);
 void rgb_shortcut(uint16_t action);

@@ -111,6 +111,8 @@ esp_err_t profile_commit(dd_profile *);
 esp_err_t profile_undo(void);
 esp_err_t profile_undo_at(uint32_t revision);
 esp_err_t profile_led_at(rgb_mode_t value, uint32_t revision);
+uint32_t profile_energy(dd_energy_settings *out);
+esp_err_t profile_energy_at(dd_energy_settings value,uint32_t revision);
 void profile_defaults(dd_profile *);
 void profile_current(dd_layer *);
 unsigned profile_display(dd_display_settings *out,dd_layer *selected);

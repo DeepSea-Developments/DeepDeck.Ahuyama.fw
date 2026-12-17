@@ -403,6 +403,7 @@ static void exercise_display(void)
     assert(!dd_art_decode(NULL,img) && !dd_art_decode("1234",img));
     puts("PASS layer icon lifecycle, contrast persistence, undo and artwork validation");
 }
+#include "energy.inc"
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -506,8 +507,10 @@ int main(void){
     exercise_waves();
     exercise_behaviors();
     exercise_display();
+    exercise_energy();
 #ifdef DD_TEST_BEHAVIOR_API
     exercise_behavior_api();
+    exercise_energy_api();
 #endif
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");

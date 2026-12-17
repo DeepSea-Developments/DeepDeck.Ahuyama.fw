@@ -190,6 +190,27 @@ esp_err_t profile_display_save_contrast(uint8_t percent)
     free(p);
     return result;
 }
+uint32_t profile_energy(dd_energy_settings *out)
+{
+    _lock_acquire(&profile_lock);
+    *out=dd_energy_resolve(live->energy);
+    uint32_t generation=live->generation;
+    _lock_release(&profile_lock);
+    return generation;
+}
+esp_err_t profile_energy_at(dd_energy_settings value,uint32_t revision)
+{
+    if(!dd_energy_valid(&value))return ESP_ERR_INVALID_ARG;
+    dd_energy_settings saved;
+    if(profile_energy(&saved)!=revision)return ESP_ERR_INVALID_STATE;
+    if(!memcmp(&value,&saved,sizeof saved))return ESP_OK;
+    dd_profile *p=profile_copy();
+    if(!p)return ESP_ERR_NO_MEM;
+    p->energy=value;
+    esp_err_t result=p->generation==revision?profile_commit(p):ESP_ERR_INVALID_STATE;
+    free(p);
+    return result;
+}
 esp_err_t profile_undo_at(uint32_t revision)
 {
     dd_profile *p=profile_copy();

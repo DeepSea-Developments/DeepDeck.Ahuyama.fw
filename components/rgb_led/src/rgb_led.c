@@ -29,10 +29,35 @@ static const char *TAG = "RGB_LEDs";
 led_strip_t *rgb_key;
 led_strip_t *rgb_notif;
 #include "effects.h"
+#include "energy_frame.h"
 
 // Key scanning publishes an edge mask. Only this task owns the animation clock.
 static portMUX_TYPE press_lock=portMUX_INITIALIZER_UNLOCKED;
 static uint16_t presses;
+static bool input_activity;
+static dd_energy_frame energy;
+static dd_energy_settings preview_prefs;
+static uint32_t preview_revision;
+static int64_t preview_until;
+
+void rgb_input_activity(void)
+{
+    portENTER_CRITICAL(&press_lock);
+    input_activity=true;
+    portEXIT_CRITICAL(&press_lock);
+}
+
+// An explicit save (NULL) ends the preview, including on a no-op write.
+void rgb_energy_preview(const dd_energy_settings *v,uint32_t revision)
+{
+    int64_t until=v?esp_timer_get_time()+2500000LL:0;
+    portENTER_CRITICAL(&press_lock);
+    if(v)preview_prefs=*v;
+    preview_until=until;
+    preview_revision=revision;
+    input_activity=true;
+    portEXIT_CRITICAL(&press_lock);
+}
 
 // 384 data symbols plus a stop symbol must fit before transmission starts.
 // Otherwise delayed Wi-Fi/flash interrupts can starve the refill halfway through.
@@ -52,7 +77,7 @@ static uint8_t led_brightness = RGB_LED_BRIGHTNESS_DEFAULT;
  */
 static inline uint32_t apply_brightness(uint32_t component)
 {
-    return (component * led_brightness) / 100;
+    return (component * led_brightness * energy.level) / 10000;
 }
 
 /**
@@ -64,6 +89,7 @@ static inline uint32_t apply_brightness(uint32_t component)
  */
 static esp_err_t key_set_pixel(uint32_t index, uint32_t red, uint32_t green, uint32_t blue)
 {
+    dd_energy_overlay(&energy,index,&red,&green,&blue);
     return rgb_key->set_pixel(rgb_key, index,
                               apply_brightness(red),
                               apply_brightness(green),
@@ -240,7 +266,7 @@ static dd_key_color_t key_color_for(const dd_palette *layer, uint8_t row, uint8_
 /**
  * @brief Paint the modes that hold a still image rather than animating
  *
- * Static modes only repaint on changes to lighting or layout.
+ * Static modes also repaint until the last highlight has faded.
  *
  * @param mode      the mode to paint. Anything else is ignored.
  * @param led_mode  current settings, for the modes that use a fixed colour
@@ -318,7 +344,7 @@ void key_led_modes(void)
     while (true)
     {
         vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-        rgb_update_t next;
+        rgb_update_t next={0};
         bool changed = xQueueReceive(keyled_q, &next, 0) == pdPASS;
         if(shortcut_q)changed=apply_shortcuts(&next,changed,esp_timer_get_time());
         if (changed) expires = next.expires;
@@ -361,19 +387,33 @@ void key_led_modes(void)
             repaint = true;
         }
 
-        if (repaint)
-        {
-            paint_static_mode(modes, &led_mode);
-            repaint = false;
-        }
-
         int64_t now=esp_timer_get_time();
         unsigned dt=(unsigned)((now-last)/1000);
         last=now;
+        dd_energy_settings prefs;
+        uint32_t revision=profile_energy(&prefs);
         portENTER_CRITICAL(&press_lock);
         uint16_t hits=presses;
         presses=0;
+        bool activity=input_activity;
+        input_activity=false;
+        if(preview_until>now && preview_revision==revision)prefs=preview_prefs;
         portEXIT_CRITICAL(&press_lock);
+        unsigned previous=energy.level;
+        repaint|=dd_energy_step(&energy,&prefs,now,dt,hits,
+            activity || (changed && !next.profile_sync),modes!=RGB_MODE_OFF);
+        if(!energy.level){
+            if(previous){
+                ESP_ERROR_CHECK(rgb_key->clear(rgb_key,100));
+                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif,100));
+                animation=(dd_animation){0};
+            }
+            continue;
+        }
+        if(repaint){
+            if(!dd_animated(modes))paint_static_mode(modes,&led_mode);
+            repaint=false;
+        }
         if (!dd_animated(modes)) continue;
         dd_advance(&animation, &led_mode, hits, dt);
         for (unsigned i=0; i<RGB_LED_KEYBOARD_NUMBER; i++) {

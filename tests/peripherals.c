@@ -165,6 +165,7 @@ static const char *prompt;
 static void oled_feedback(const char *s,unsigned ms){prompt=s;}
 static int64_t esp_timer_get_time(void){return (int64_t)ticks*1000;}
 static void screensaver_wake(void){}
+static void rgb_input_activity(void){}
 static void dd_wave_log(unsigned event){assert(testing && num_events<24); events[num_events++]=event;}
 static bool dd_testing(void){return testing;}
 static unsigned dd_input_epoch(void){return gate;}
