@@ -2,6 +2,7 @@
 import argparse, http.client, ipaddress
 import json, time, re, serial
 from serial.tools.list_ports import comports
+import portal
 if not __debug__: raise RuntimeError("Assertions required")
 args=argparse.ArgumentParser()
 args.add_argument("--port",required=True)
@@ -68,6 +69,14 @@ with port:
         get('/api/pair',login,expected=403)
         health=get('/api/health')
         assert health['unlocked'] and not health['trusted']
+        # A setup address can have cookies from a different device. They
+        # must neither grant access nor hide this deck's approval cookie.
+        for valid in (False,True):
+            token = cookie if valid else 'dd=' + '0'*64
+            headers = dict(portal.RETURNING, Cookie=portal.RETURNING['Cookie']+'; '+token)
+            status,_,raw=portal.get('/api/health', str(ip), headers, address=str(ip))
+            assert status==200 and json.loads(raw)['unlocked']==valid
+        print('PASS mobile headers with unrelated cookies and valid or invalid approval')
         saved=get('/api/led')
         get('/api/led/preview','{"mode":3,"speed":0}',expected=400)
         preview=get('/api/led/preview','{"mode":3,"speed":80,"S":50,"brightness":10}')

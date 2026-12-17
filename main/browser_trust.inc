@@ -65,10 +65,8 @@ static bool equal_digest(const uint8_t *a,const uint8_t *b)
     return diff==0;
 }
 
-static int find_browser(httpd_req_t *req)
+static int match_browser_cookie(char *cookies)
 {
-    char cookies[384];
-    if(httpd_req_get_hdr_value_str(req,"Cookie",cookies,sizeof cookies)!=ESP_OK)return -1;
     char *save=NULL;
     for(char *t=strtok_r(cookies,"; ",&save);t;t=strtok_r(NULL,"; ",&save)){
         if(strncmp(t,"dd=",3) || strlen(t+3)!=COOKIE_BYTES*2) continue;
@@ -80,6 +78,24 @@ static int find_browser(httpd_req_t *req)
                 if(equal_digest(digest,browsers.digest[i]))return i;
     }
     return -1;
+}
+
+static int find_browser(httpd_req_t *req)
+{
+    // The setup IP can have unrelated cookies left by other devices. Keep
+    // the common single-cookie case on the stack, but accept the complete
+    // field up to the HTTP parser limit so an approval at the end still works.
+    size_t len=httpd_req_get_hdr_value_len(req,"Cookie");
+    if(!len || len>HTTPD_MAX_REQ_HDR_LEN)return -1;
+    char local[128];
+    char *cookies=len<sizeof local?local:malloc(len+1);
+    if(!cookies)return -1;
+    int result=-1;
+    if(httpd_req_get_hdr_value_str(req,"Cookie",cookies,len+1)==ESP_OK)
+        result=match_browser_cookie(cookies);
+    mbedtls_platform_zeroize(cookies,len+1);
+    if(cookies!=local)free(cookies);
+    return result;
 }
 
 static int browser_access(httpd_req_t *req)

@@ -10,7 +10,9 @@ Build the editor and run `python tools/test_editor.py` from `web-ahuyama`. The 3
 
 ## On a deck
 
-To verify the setup portal, choose **Wi-Fi setup → Start setup**. Scan the QR or use the hotspot details shown on the OLED. Stay on the hotspot despite the lack of internet. Run `python tests/portal.py` on a joined computer to check DNS, the setup page, HTTP probe redirects and blocked network access without sending credentials or changing settings.
+To verify the setup portal, choose **Wi-Fi setup → Start setup**. Scan the QR or use the hotspot details shown on the OLED. Stay on the hotspot despite the lack of internet. Run `python tests/portal.py` on a joined computer to check DNS, the setup page, HTTP probe redirects and blocked network access without sending credentials or changing settings. The check also simulates a phone probe and a returning browser with about 1.7 KiB of headers. ESP-IDF uses one request buffer per server. Both sdkconfig files set the header limit to 2,048 bytes, which costs 1,536 bytes more than the original 512-byte buffer.
+
+On the USB test build, [the board smoke test](board.py) checks that unrelated cookies on the setup address cannot grant access or prevent a valid browser approval. Run this separately from the read-only portal check.
 
 On a phone, check whether the automatic prompt opens and repeat in a regular browser via the numeric IP. Press the left knob on the QR screen for an Edit code. Verify that no network names or password fields appear before approval. Cancel a pending join, then choose **Stop setup**. With a saved network, expect reconnection. Without one, expect Wi-Fi to stay off until started from the menu or the next boot. Test the physical **Stop setup** action as well.
 
