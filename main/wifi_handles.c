@@ -44,8 +44,6 @@
 
 #include "mdns.h"
 
-#define MDNS_INSTANCE "DeepG Web Server"
-#define MDNS_HOST_NAME "Ahuyama"
 
 extern SemaphoreHandle_t Wifi_initSemaphore;
 bool wifi_ap_mode = false;
@@ -86,6 +84,16 @@ void bench_start_hotspot(void)
 typedef enum { LINK_UP, LINK_DOWN, LEASE_READY, LEASE_LOST } link_event;
 typedef struct { link_event type; esp_ip4_addr_t address; } link_status;
 static QueueHandle_t changes;
+static SemaphoreHandle_t stopped;
+
+// STA_STOP fences any queued disconnect events from the old station. Never
+// let a late callback from the previous network reject the new candidate.
+static void stop_radio(void)
+{
+    xSemaphoreTake(stopped,0);
+    ESP_ERROR_CHECK(esp_wifi_stop());
+    xSemaphoreTake(stopped,pdMS_TO_TICKS(1500));
+}
 static httpd_handle_t server;
 
 static void serve_editor(void)
@@ -98,6 +106,10 @@ static void serve_editor(void)
 static void on_link(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     link_status status={0};
+    if(base==WIFI_EVENT && id==WIFI_EVENT_STA_STOP) {
+        xSemaphoreGive(stopped);
+        return;
+    }
     if(base==WIFI_EVENT && id==WIFI_EVENT_STA_CONNECTED) {
         status.type=LINK_UP;
         printf("DD WIFI JOINED\n");
@@ -116,93 +128,154 @@ static void on_link(void *arg, esp_event_base_t base, int32_t id, void *data)
     xQueueOverwrite(changes,&status);
 }
 
+#include "networks.inc"
+
+typedef enum { USE_SETUP, USE_SAVED, USE_TEST } dd_target;
+static char preferred[32];
+static esp_netif_t *station;
+
+static dd_target next_target(void)
+{
+    _lock_acquire(&network_lock);
+    dd_target next=saved.count ? USE_SAVED : USE_SETUP;
+    if (operation==SWITCH) {
+        operation=TESTING;
+        next=USE_TEST;
+    } else if (operation==REJOIN) {
+        operation=IDLE;
+        preferred[0]=0;
+    }
+    _lock_release(&network_lock);
+    return next;
+}
+
 static int64_t now_ms(void) { return esp_timer_get_time()/1000; }
 
-static void attempt(dd_net *state)
+static void attempt(dd_net *state, const dd_network *network)
 {
     wifi_connected_oled("Wi-Fi connecting");
     dd_join(state,now_ms());
-    esp_err_t err;
+    wifi_config_t config={.sta={.threshold.authmode=WIFI_AUTH_WPA_PSK,
+                               .sae_pwe_h2e=WPA3_SAE_PWE_BOTH}};
+    memcpy(config.sta.ssid,network->name,sizeof network->name);
+    memcpy(config.sta.password,network->pass,sizeof network->pass);
+    esp_err_t err=esp_wifi_set_config(WIFI_IF_STA,&config);
 #ifdef DD_BENCH_USB
     if (reject_count) {
         --reject_count;
         err=ESP_FAIL;
     } else
 #endif
-    err=esp_wifi_connect();
+    if (err==ESP_OK) err=esp_wifi_connect();
     printf("DD WIFI START %d\n",err);
-    if(err!=ESP_OK) {
+    if (err!=ESP_OK) {
         wifi_connected_oled("Wi-Fi offline");
         dd_failed(state,now_ms());
     }
 }
 
-// Return to setup only after repeated failures before the first lease.
-// After a successful connection, keep recovering on the saved network.
-static void run_station(const wifi_config_t *saved)
+// Ignore stale IP events from the previous interface or an abandoned attempt.
+static bool verified_lease(const dd_network *network, esp_ip4_addr_t ip)
 {
-    static esp_netif_t *station;
-    if(!station) station=esp_netif_create_default_wifi_sta();
+    wifi_ap_record_t ap;
+    esp_netif_ip_info_t lease;
+    return ip.addr && esp_wifi_sta_get_ap_info(&ap)==ESP_OK &&
+           !strncmp((const char *)ap.ssid,network->name,sizeof network->name) &&
+           esp_netif_get_ip_info(station,&lease)==ESP_OK && lease.ip.addr==ip.addr;
+}
+
+static dd_target run_station(bool testing)
+{
     wifi_ap_mode=false;
-    wifi_config_t config=*saved;
+    set_display("","");
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA,&config));
     xQueueReset(changes);
     ESP_ERROR_CHECK(esp_wifi_start());
-    dd_net state={0};
-    attempt(&state);
-    while(state.phase!=DD_SETUP) {
-        int64_t remaining=state.deadline-now_ms();
-        TickType_t wait=state.phase==DD_ONLINE ? (server ? portMAX_DELAY : pdMS_TO_TICKS(2000)) :
-                        remaining<=0 ? 0 : pdMS_TO_TICKS(remaining)+1;
-        link_status event;
-        if(!xQueueReceive(changes,&event,wait)) {
-            if(state.phase==DD_ONLINE) {
-                serve_editor();
-            } else if(state.phase==DD_PAUSE) {
-                attempt(&state);
-            } else {
-                wifi_connected_oled("Wi-Fi offline");
-                printf("DD WIFI TIMEOUT %d\n",state.phase);
-                esp_wifi_disconnect();
-                dd_failed(&state,now_ms());
-            }
-            continue;
-        }
-        switch(event.type) {
-        case LINK_UP:
-            dd_associated(&state,now_ms());
+    dd_net state={.phase=DD_PAUSE};
+    dd_target next=USE_SETUP;
+    dd_network network={0};
+    unsigned attempt_index=0;
+    while (state.phase!=DD_SETUP) {
+        if (testing && state.failures) break; // A candidate gets one bounded attempt.
+        if (pending_change(state.phase==DD_ONLINE)) {
+            next=next_target();
             break;
-        case LEASE_READY: {
-#ifdef DD_BENCH_USB
-            if(drop_lease) {
-                drop_lease=false;
-                printf("DD WIFI DROPPED\n");
+        }
+        if (state.phase==DD_PAUSE && now_ms()>=state.deadline) {
+            _lock_acquire(&network_lock);
+            if (!testing && !saved.count) {
+                _lock_release(&network_lock);
                 break;
             }
+            if (testing) network=candidate;
+            else {
+                // Retry counters saturate after six failures. Selection must
+                // continue cycling independently after a long outage.
+                int first=dd_network_index(&saved,preferred);
+                unsigned slot=((first<0 ? 0 : first)+attempt_index++)%saved.count;
+                network=saved.items[slot];
+            }
+            _lock_release(&network_lock);
+            attempt(&state,&network);
+            continue;
+        }
+        link_status event;
+        int64_t remaining=state.phase==DD_ONLINE ? 500 : state.deadline-now_ms();
+        TickType_t wait=remaining<=0 ? 0 : pdMS_TO_TICKS(MIN(remaining,500))+1;
+        if (!xQueueReceive(changes,&event,wait)) {
+            if (state.phase==DD_ONLINE) {
+                if (!server) { serve_editor(); if (server) advertise(); }
+                continue;
+            }
+            if (state.phase==DD_PAUSE || now_ms()<state.deadline) continue;
+            printf("DD WIFI TIMEOUT %d\n",state.phase);
+            esp_wifi_disconnect();
+            dd_failed(&state,now_ms());
+            continue;
+        }
+        if (event.type==LINK_UP) {
+            dd_associated(&state,now_ms());
+        } else if (event.type==LEASE_READY) {
+#ifdef DD_BENCH_USB
+            if (drop_lease) {
+                drop_lease=false;
+                printf("DD WIFI DROPPED\n");
+                continue;
+            }
 #endif
-            if(state.phase==DD_PAUSE) break;
+            if (state.phase==DD_PAUSE || !verified_lease(&network,event.address)) continue;
+            if (testing) {
+                testing=false;
+                if (!finish_test(true)) { next=next_target(); break; }
+            }
+            strcpy(preferred,network.name);
+            attempt_index=0;
             dd_online(&state);
             char address[16];
             snprintf(address,sizeof address,IPSTR,IP2STR(&event.address));
+            set_display(network.name,address);
             wifi_connected_oled(address);
             printf("DD station %s\n",address);
             serve_editor();
-            break;
-        }
-        case LEASE_LOST:
-            if(state.phase!=DD_ONLINE) break;
+            if (server && !discovery) advertise();
+        } else {
+            if (event.type==LEASE_LOST) {
+                if (state.phase!=DD_ONLINE) continue;
+                esp_wifi_disconnect();
+            }
+            set_display("","");
             wifi_connected_oled("Wi-Fi offline");
-            esp_wifi_disconnect();
+            stop_discovery();
             dd_failed(&state,now_ms());
-            break;
-        case LINK_DOWN:
-            wifi_connected_oled("Wi-Fi offline");
-            dd_failed(&state,now_ms());
-            break;
         }
     }
-    ESP_ERROR_CHECK(esp_wifi_stop());
+    if (testing) {
+        finish_test(false);
+        next=next_target();
+    }
+    stop_discovery();
+    stop_radio();
+    return next;
 }
 
 static void wifi_init_softap(void)
@@ -222,108 +295,39 @@ static void wifi_init_softap(void)
 		wifi_config.ap.authmode = WIFI_AUTH_OPEN;
 	}
 
-	ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+	// The station radio can scan in setup, but never joins a LAN while the AP is up.
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
 	ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
 	ESP_ERROR_CHECK(esp_wifi_start());
 
 	wifi_ap_mode = true;
+    set_display(EXAMPLE_ESP_WIFI_SSID,"192.168.4.1");
 	printf("DD WIFI AP\n");
 	wifi_connected_oled("AP 192.168.4.1");
 }
 //////////////////////////////////////////////////////////////////////////
 
-static char *getAuthModeName(wifi_auth_mode_t auth_mode)
-{
-	char *names[] = {"OPEN", "WEP", "WPA PSK", "WPA2 PSK", "WPA WPA2 PSK", "MAX"};
-	return names[auth_mode];
-}
-
-void wifi_scan_sta(void)
-{
-	wifi_scan_config_t scan_config = {
-		.ssid = 0,
-		.bssid = 0,
-		.channel = 0,
-		.show_hidden = true};
-
-	ESP_ERROR_CHECK(esp_wifi_scan_start(&scan_config, true));
-
-	wifi_ap_record_t wifi_records[MAX_APs];
-
-	uint16_t maxRecods = MAX_APs;
-	ESP_ERROR_CHECK(esp_wifi_scan_get_ap_records(&maxRecods, wifi_records));
-
-	printf("Found %d access points:\n", maxRecods);
-	printf("\n");
-	printf("               SSID              | Channel | RSSI |   Auth Mode \n");
-	printf("----------------------------------------------------------------\n");
-	for (int i = 0; i < maxRecods; i++)
-		printf("%32s | %7d | %4d | %12s\n", (char *)wifi_records[i].ssid, wifi_records[i].primary, wifi_records[i].rssi, getAuthModeName(wifi_records[i].authmode));
-	printf("----------------------------------------------------------------\n");
-}
-///////////////////////////////////////////////////////////////////////////////////
-
-#ifdef USE_MDNS
-static void initialise_mdns(void)
-{
-
-	// initialize mDNS
-	ESP_ERROR_CHECK(mdns_init());
-	// set mDNS hostname (required if you want to advertise services)
-	ESP_ERROR_CHECK(mdns_hostname_set(MDNS_HOST_NAME));
-	ESP_LOGI("wifi", "mdns hostname set to: [%s]", MDNS_HOST_NAME);
-	// set default mDNS instance name
-	ESP_ERROR_CHECK(mdns_instance_name_set(MDNS_INSTANCE));
-
-	// structure with TXT records
-	mdns_txt_item_t serviceTxtData[3] = {
-		{"board", "esp32"},
-		{"u", "user"},
-		{"p", "password"}};
-
-	// initialize service
-	ESP_ERROR_CHECK(mdns_service_add("ESP32-WebServer", "_http", "_tcp", 80, serviceTxtData, 3));
-
-	// add another TXT item
-	ESP_ERROR_CHECK(mdns_service_txt_item_set("_http", "_tcp", "path", "/foobar"));
-	// change TXT item value
-	ESP_ERROR_CHECK(mdns_service_txt_item_set_with_explicit_value_len("_http", "_tcp", "u", "admin", strlen("admin")));
-}
-#endif
-
-// Read provisioning data once. No retries or temporary failures write to flash.
-static bool saved_station(wifi_config_t *cfg)
-{
-    nvs_handle_t nvs;
-    if(nvs_open("wifiCreds",NVS_READONLY,&nvs)!=ESP_OK) return false;
-    size_t name=sizeof cfg->sta.ssid, pass=sizeof cfg->sta.password;
-    bool ok=nvs_get_str(nvs,"ssid",(char *)cfg->sta.ssid,&name)==ESP_OK &&
-            name>1 && nvs_get_str(nvs,"pass",(char *)cfg->sta.password,&pass)==ESP_OK;
-    nvs_close(nvs);
-    return ok;
-}
-
-// The setup interface is never enabled alongside the saved network.
-// Leave it up indefinitely on first use or while someone is setting up.
-static void setup_window(bool retry)
+static dd_target setup_window(bool retry)
 {
     static esp_netif_t *ap;
-    if(!ap) ap=esp_netif_create_default_wifi_ap();
+    if (!ap) ap=esp_netif_create_default_wifi_ap();
     wifi_init_softap();
     serve_editor();
-    for(;;) {
-        TickType_t window=server ? pdMS_TO_TICKS(60000) : pdMS_TO_TICKS(2000);
-        if(xSemaphoreTake(Wifi_initSemaphore,window)) esp_restart();
-        if(!server) { serve_editor(); continue; }
-        if(!retry) continue;
+    int64_t deadline=now_ms()+60000;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(350));
+        if (pending_change(false)) break;
+        if (!server) { serve_editor(); continue; }
+        if (!retry || now_ms()<deadline) continue;
+        deadline=now_ms()+60000;
         wifi_sta_list_t clients;
-        if(esp_wifi_ap_get_sta_list(&clients)!=ESP_OK || clients.num) continue;
-        wifi_ap_mode=false;
-        ESP_ERROR_CHECK(esp_wifi_stop());
+        if (esp_wifi_ap_get_sta_list(&clients)!=ESP_OK || clients.num) continue;
         printf("DD WIFI RESUME\n");
-        wifi_connected_oled("Wi-Fi connecting");
-        return;
+        break;
     }
+    wifi_ap_mode=false;
+    stop_radio();
+    return next_target();
 }
 
 void wifiInit(void *params)
@@ -331,24 +335,20 @@ void wifiInit(void *params)
     xSemaphoreTake(Wifi_initSemaphore,portMAX_DELAY);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-#ifdef USE_MDNS
-    initialise_mdns();
-#endif
     wifi_init_config_t cfg=WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     changes=xQueueCreate(1,sizeof(link_status));
-    ESP_ERROR_CHECK(changes ? ESP_OK : ESP_ERR_NO_MEM);
+    stopped=xSemaphoreCreateBinary();
+    ESP_ERROR_CHECK(changes && stopped ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT,ESP_EVENT_ANY_ID,on_link,NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,on_link,NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_LOST_IP,on_link,NULL));
 
-    wifi_config_t saved={.sta={.threshold.authmode=ESP_WIFI_SCAN_AUTH_MODE_THRESHOLD,
-                               .sae_pwe_h2e=WPA3_SAE_PWE_BOTH}};
-    bool configured=saved_station(&saved);
+    station=esp_netif_create_default_wifi_sta();
+    bool configured=load_saved(&saved,hostname);
     bool requested=esp_reset_reason()==ESP_RST_SW && setup_request==DD_SETUP_ONCE;
     setup_request=0;
-    if(requested && configured) setup_window(true);
 #ifdef DD_BENCH_USB
     if(esp_reset_reason()==ESP_RST_SW) {
         if(once_ap==AP_TEST_MAGIC) configured=false;
@@ -358,8 +358,18 @@ void wifiInit(void *params)
     once_ap=0;
 #endif
     printf("DD WIFI CONFIG %d\n",configured);
-    for(;;) {
-        if(configured) run_station(&saved);
-        setup_window(configured);
+    dd_target target=(!configured || requested) ? USE_SETUP : USE_SAVED;
+#ifdef DEEPDECK_USB_SETUP
+    if (operation==SWITCH) target=next_target();
+#endif
+    for (;;) {
+        if (target==USE_SETUP) {
+            target=setup_window(configured);
+        } else {
+            target=run_station(target==USE_TEST);
+            _lock_acquire(&network_lock);
+            configured=saved.count>0;
+            _lock_release(&network_lock);
+        }
     }
 }

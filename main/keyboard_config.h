@@ -70,9 +70,6 @@
 #define WIFI_ENABLE
 #endif
 
-// MDNS. Comment to disable
-// #define USE_MDNS
-
 // OLED Parameters
 #define OLED_ENABLE // undefine if no oled is used.
 #define ROTATION LANDSCAPE
@@ -181,7 +178,7 @@ extern TaskHandle_t xKeyreportTask;
  * 			FreeRTOS configurations
  ************************************************/
 
-#define MEM_WIFI_TASK 1024 * 4
+#define MEM_WIFI_TASK 1024 * 6
 #define MEM_SLEEP_TASK 1024 * 4
 #define MEM_BATTERY_TASK 1024 * 4
 #define MEM_KEYBOARD_TASK 1024 * 8

@@ -28,9 +28,16 @@
 <svelte:document onvisibilitychange={()=>document.hidden?e.flushLights():e.poll()}/>
 {#if e.restarting}
   <main class="gate ocean"><section class="rejoin">
-    <div class="logo"><Mark/>DeepDeck</div><h1>Network saved</h1>
-    <p>Your deck is restarting. Join the new Wi-Fi network and open the address on the deck’s display.</p>
-    <p>If it can’t connect, join AHUYAMA again to retry.</p>
+    <div class="logo"><Mark/>DeepDeck</div>
+    {#if e.restarting==='testing'}
+      <h1>Checking Wi-Fi</h1>
+      <p>The deck saves the network once it gets an IP address. If the test fails, it returns to a saved network or the AHUYAMA hotspot.</p>
+    {:else}
+      <h1>Network forgotten</h1>
+      <p>The deck will try its remaining networks or open the AHUYAMA hotspot.</p>
+    {/if}
+    <p>Join the network shown in Wi-Fi setup on the deck and open its address. A new address may need a fresh Edit code.</p>
+    <button class="cta" onclick={()=>location.reload()}>Retry this address</button>
   </section></main>
 {:else if e.locked||!e.snapshot}
   <main class="gate ocean">

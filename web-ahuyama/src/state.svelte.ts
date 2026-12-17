@@ -57,7 +57,7 @@ export class Editor {
   wake=$state<Wake>(undefined!)
   gestures=$state<api.GestureOptions>()
   gestureDirty=$derived(!!this.gestures&&!sameGestures(this.gestures,this.health?.gestures))
-  restarting=$state(false)
+  restarting=$state<''|'testing'|'forgot'>('')
   get brightness(){return this.light.brightness}
   lightState=$state<'idle'|'syncing'|'saved'|'failed'>('idle')
   private change?:Change
@@ -269,13 +269,6 @@ export class Editor {
   resetSearch(){this.query='';this.category='All'}
   go(page:Page){
     if(page!==this.page)this.guard(()=>{this.page=page;this.notice='';this.resetSearch();window.scrollTo(0,0)})
-  }
-  join(ssid:string,pass:string){
-    if(this.dirty||!this.health.hotspot||this.stale)return
-    return this.run(async()=>{
-      await api.join(ssid,pass)
-      this.restarting=true
-    })
   }
   select(s:Slot){this.page='Keymap';this.notice='';this.selection=s;this.resetSearch()}
   switchLayer(i:number){

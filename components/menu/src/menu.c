@@ -477,19 +477,13 @@ static void info_menu(void)
             snprintf(second,sizeof second,"%u saved hosts",state.count);
             strcpy(third,"DeepDeck");
         }else if(page==1){
-            wifi_mode_t mode=WIFI_MODE_NULL;
-            esp_wifi_get_mode(&mode);
-            bool ap=mode==WIFI_MODE_AP;
-            esp_netif_t *net=esp_netif_get_handle_from_ifkey(ap?"WIFI_AP_DEF":"WIFI_STA_DEF");
-            esp_netif_ip_info_t ip={0};
-            wifi_ap_record_t record;
-            bool station=!ap && esp_wifi_sta_get_ap_info(&record)==ESP_OK;
-            strcpy(first,ap?"Setup hotspot":station?"Network":"Offline");
-            if((ap||station) && net && esp_netif_get_ip_info(net,&ip)==ESP_OK && ip.ip.addr)
-                snprintf(second,sizeof second,IPSTR,IP2STR(&ip.ip));
-            else strcpy(second,"No editor address");
-            if(station)snprintf(third,sizeof third,"%d dBm   Ch %u",record.rssi,record.primary);
-            else third[0]=0;
+            extern void dd_wifi_display(char *,char *,char *);
+            char name[32],ip[16],local[65];
+            dd_wifi_display(name,ip,local);
+            snprintf(first,sizeof first,"%.21s",name);
+            strcpy(second,ip);
+            if(local[0])snprintf(third,sizeof third,"%.15s.local",local);
+            else strcpy(third,"Use IP address");
         }else{
             snprintf(first,sizeof first,"FW %s",FIRMWARE_VERSION);
             snprintf(second,sizeof second,"Up %lu s",(unsigned long)(esp_timer_get_time()/1000000));

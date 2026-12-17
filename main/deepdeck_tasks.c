@@ -168,9 +168,8 @@ void oled_task(void *pvParameters)
             }
 			break;
 		case S_SETTINGS: // Settings mode, showing the internal menu
-			menu_init();
-
 			vTaskDelay(pdMS_TO_TICKS(200));
+            menu_init(); // Discard the second long press that opened settings.
 
 			menu_screen();
             dd_request_release();

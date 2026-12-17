@@ -52,6 +52,12 @@ with tempfile.TemporaryDirectory() as tmp:
             '-fsanitize=address,undefined','-fno-sanitize-recover=all',
             '-I',str(wd),'-I',str(root/'main'),str(root/'tests/mouse.c'),'-o','mouse')
         print(run('./mouse'))
+        station=text('main/wifi_handles.c')
+        (wd/'station.inc').write_text(station[station.index('typedef enum { USE_SETUP'):station.index('static void wifi_init_softap')])
+        run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-variable',
+            '-fsanitize=address,undefined','-fno-sanitize-recover=all',
+            '-I',str(wd),'-I',str(root/'main'),str(root/'tests/networks.c'),'-o','networks')
+        print(run('./networks').splitlines()[-1])
         run('gcc','-std=c11','-fanalyzer','-Wall','-Werror','-Wno-unused-function',
             '-I',str(wd),'-I',str(root/'main'),'-c',str(root/'tests/unit.c'),'-o','analysis.o')
         run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',

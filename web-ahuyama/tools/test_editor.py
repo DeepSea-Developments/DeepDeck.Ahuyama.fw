@@ -101,6 +101,8 @@ def hotspot_test(browser):
     # Intercept the entire origin, including navigation. Never send a real credential.
     origin='http://ahuyama.invalid/'
     saved=[]
+    hotspot=True
+    info=dict(current='AHUYAMA',saved=[],hostname='deepdeck',effective='',limit=4,nearby=[],scanning=False)
     p=browser.new_page(viewport={'width':320,'height':700},service_workers='block')
     p.set_default_timeout(5000)
     def route(r):
@@ -108,7 +110,17 @@ def hotspot_test(browser):
         if not req.url.startswith(origin):return r.abort()
         path=req.url[len(origin):]
         if path=='':return r.fulfill(path=ROOT/'dist/deepdeck.html',content_type='text/html')
-        if path=='api/health':return r.fulfill(json=dict(status,hotspot=True,ip='192.168.4.1',unlocked=True,rssi=None))
+        if path=='api/health':return r.fulfill(json=dict(status,hotspot=hotspot,wifiNetworks=True,
+            ip='192.168.4.1' if hotspot else '192.168.2.2',unlocked=True,rssi=None))
+        if path=='api/networks':
+            if req.method=='GET':return r.fulfill(json=info)
+            body=req.post_data_json
+            if body['action']=='scan':info.update(nearby=[dict(ssid='Studio 2.4',rssi=-44)])
+            if body['action']=='rename':info.update(hostname=body['hostname'],effective=body['hostname']+'-2')
+            if body['action']=='forget':
+                assert body['confirm']
+                info['saved'].remove(body['ssid'])
+            return r.fulfill(json={'ok':True})
         if path=='api/layers/layer_names':return r.fulfill(json=dict(data=[{'uuid':u} for u in layers]))
         if path.startswith('api/layers?uuid='):return r.fulfill(json=layers[path.split('=')[1]])
         if path=='api/macros':return r.fulfill(json={'macros':macros})
@@ -116,7 +128,7 @@ def hotspot_test(browser):
         if path=='api/proximity':return r.fulfill(json=dict(wake,timeoutEditable=False))
         if path=='api/connect' and req.method=='POST':
             saved.append(req.post_data_json)
-            return r.fulfill(json={'saved':True})
+            return r.fulfill(json={'testing':True})
         return r.abort()
     p.route('**/*',route)
     p.goto(origin)
@@ -134,12 +146,40 @@ def hotspot_test(browser):
     click('Cancel')
     assert not saved
     click('Connect to Wi-Fi')
-    click('Save & restart')
-    p.get_by_text('Network saved').wait_for()
+    click('Test & connect')
+    p.get_by_text('Checking Wi-Fi').wait_for()
     assert saved==[{'ssid':'Mock network','pass':'example-only'}]
     assert not p.evaluate('Object.keys(localStorage).length')
+    hotspot=False
+    info.update(current='Studio Wi-Fi',saved=['Studio Wi-Fi','Work','Older'],effective='deepdeck',result='rejected')
+    p.reload()
+    click('Device')
+    p.get_by_text('The last network test failed.',exact=False).wait_for()
+    p.locator('summary').filter(has_text='Local address').click()
+    host=p.get_by_label('Hostname',exact=True)
+    host.fill('Upper.case')
+    assert p.get_by_role('button',name='Save hostname').is_disabled()
+    host.fill('deepdeck-office')
+    click('Save hostname')
+    p.get_by_role('link',name='deepdeck-office-2.local').wait_for()
+    p.locator('summary').filter(has_text='Manage networks').click()
+    click('Scan nearby networks')
+    p.get_by_text('-44 dBm').click()
+    assert name.input_value()=='Studio 2.4' and not password.input_value()
+    click('Forget Studio Wi-Fi')
+    p.get_by_text('The deck will disconnect and try',exact=False).wait_for()
+    click('Cancel')
+    click('Forget Older')
+    click('Forget')
+    p.get_by_text('Manage networks · 2/4',exact=False).wait_for()
+    assert info['saved']==['Studio Wi-Fi','Work']
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+    click('Connect')
+    click('Test & connect')
+    p.get_by_text('Checking Wi-Fi').wait_for()
+    assert saved[-1]=={'ssid':'Work'}
     p.close()
-    print('PASS simulated hotspot, UTF-8 byte limit, cancel and explicit restart, old timer fallback')
+    print('PASS setup, byte limits, scan, .local rename, duplicate name, forget and saved switch')
 
 def test():
     layers['aa0001']['name']='12345678901234'

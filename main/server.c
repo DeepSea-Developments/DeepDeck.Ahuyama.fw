@@ -23,7 +23,8 @@
 #include "key_definitions.h"
 #include "nvs_funcs.h"
 #include "gesture_handles.h"
-// #include "mdns.h"
+#include "wifi_handles.h"
+#include "network_store.h"
 #include "server_nvs.h"
 
 #include "keypress_handles.h"
@@ -46,54 +47,8 @@ extern SemaphoreHandle_t Wifi_initSemaphore;
 		}                                                                              \
 	} while (0)
 
-esp_err_t connect_url_handler(httpd_req_t *req)
-{
-    // Do not accept network changes from other clients on the home LAN.
-    if (!wifi_ap_mode)
-        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Use setup mode");
-    char buffer[384];
-    if (!req->content_len || req->content_len >= sizeof(buffer))
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid length");
-    size_t used = 0;
-    while (used < req->content_len)
-    {
-        int n = httpd_req_recv(req, buffer + used, req->content_len - used);
-        if (n <= 0)
-            return ESP_FAIL;
-        used += (size_t)n;
-    }
-    buffer[used] = 0;
-    cJSON *payload = cJSON_Parse(buffer);
-    cJSON *ssid = cJSON_GetObjectItemCaseSensitive(payload, "ssid");
-    cJSON *pass = cJSON_GetObjectItemCaseSensitive(payload, "pass");
-    if (!cJSON_IsString(ssid) || !cJSON_IsString(pass) ||
-        !strlen(ssid->valuestring) || strlen(ssid->valuestring) >= 32 ||
-        strlen(pass->valuestring) < 8 || strlen(pass->valuestring) >= 64)
-    {
-        cJSON_Delete(payload);
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Check network settings");
-    }
-    nvs_handle_t nvs;
-    esp_err_t ret = nvs_open("wifiCreds", NVS_READWRITE, &nvs);
-    if (ret == ESP_OK)
-    {
-        ret = nvs_set_str(nvs, "ssid", ssid->valuestring);
-        if (ret == ESP_OK)
-            ret = nvs_set_str(nvs, "pass", pass->valuestring);
-        if (ret == ESP_OK)
-            ret = nvs_commit(nvs);
-        nvs_close(nvs);
-    }
-    cJSON_Delete(payload);
-    if (ret != ESP_OK)
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings failed");
-    httpd_resp_set_type(req, "application/json");
-    ret = httpd_resp_sendstr(req, "{\"saved\":true}");
-    xSemaphoreGive(Wifi_initSemaphore);
-    return ret;
-}
-
 #include "beta_api.inc"
+#include "networks_api.inc"
 static esp_err_t config_url_handler(httpd_req_t *req)
 {
     cJSON *o=cJSON_CreateObject();
@@ -419,6 +374,8 @@ httpd_handle_t start_webserver(void)
         {.uri="/index.html", .method=HTTP_GET, .handler=editor_get},
         {.uri="/ahuyama.html", .method=HTTP_GET, .handler=editor_get},
         {.uri="/api/connect", .method=HTTP_POST, .handler=connect_url_handler},
+        {.uri="/api/networks", .method=HTTP_GET, .handler=networks_api},
+        {.uri="/api/networks", .method=HTTP_POST, .handler=networks_api},
         {.uri="/api/config", .method=HTTP_GET, .handler=config_url_handler},
         {.uri="/api/health", .method=HTTP_GET, .handler=health_api},
         {.uri="/api/pair", .method=HTTP_POST, .handler=pair_api},

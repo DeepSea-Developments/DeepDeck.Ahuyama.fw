@@ -25,16 +25,8 @@
             char ssid[32] = {0}, pass[64] = {0};
             memcpy(ssid, packet + 4, a);
             memcpy(pass, packet + 4 + a, b);
-            nvs_handle_t h;
-            esp_err_t result = nvs_open("wifiCreds", NVS_READWRITE, &h);
-            if (result == ESP_OK)
-            {
-                result = nvs_set_str(h, "ssid", ssid);
-                if (result == ESP_OK) result = nvs_set_str(h, "pass", pass);
-                if (result == ESP_OK) result = nvs_commit(h);
-                nvs_close(h);
-            }
-            printf("DD USB stored %d\n", result);
+            bool staged = dd_wifi_stage_usb(ssid, pass);
+            printf("DD USB staged %d\n", staged);
             memset(pass, 0, sizeof(pass));
             break;
         }

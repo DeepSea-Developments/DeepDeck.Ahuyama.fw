@@ -10,7 +10,7 @@ export type Health = {
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
   uptime?:number,reset?:number,freeHeap?:number,lowHeap?:number,largest?:number,recovery?:boolean,
   testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean, gestureBlocked?:boolean,
-  wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
+  wifiSetupMenu?:boolean, wifiNetworks?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
   behaviors?:boolean
   mouseV2?:boolean
   lightingShortcuts?:boolean
@@ -239,13 +239,6 @@ export function wifiValid(ssid:string,pass:string){
   return !ssid.includes('\0')&&!pass.includes('\0')&&bytes(ssid)>=1&&bytes(ssid)<=31&&
     bytes(pass)>=8&&bytes(pass)<=63&&bytes(JSON.stringify({ssid,pass}))<384
 }
-export async function join(ssid:string,pass:string){
-  if(!wifiValid(ssid,pass))throw Error('Check the network name and password.')
-  if(!(await health()).hotspot)throw Error('Connect to the deck’s setup hotspot first.')
-  const result=await request<{saved:boolean}>('connect','POST',{ssid,pass})
-  if(!result.saved)throw Error('Network settings were not confirmed.')
-}
-
 export async function downloadBackup(size:number){
   const res=await fetch('/api/profile',{cache:'no-store',mode:'same-origin',redirect:'error'})
   if(res.status===403)throw new Locked('Approval expired. Sign in again.')

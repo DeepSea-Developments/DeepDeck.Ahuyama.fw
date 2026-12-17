@@ -94,6 +94,7 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
+    cJSON_AddBoolToObject(o,"wifiNetworks",true);
     cJSON_AddBoolToObject(o,"mouseV2",true);
     cJSON_AddBoolToObject(o,"behaviors",true);
     cJSON_AddBoolToObject(o,"lightingShortcuts",rgb_shortcuts_available());
