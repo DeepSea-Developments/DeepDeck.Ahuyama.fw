@@ -27,7 +27,7 @@ export function macroData({macros,limits=defaults}:MacroList){
       !Array.isArray(key)||catalog.some(a=>a.code===keycode))throw Error(invalid)
     if(key.at(-1)===0)key.pop() // Legacy terminator
     if(key.length>limits.keys||!key.every(validKey))throw Error(invalid)
-    catalog.push({name:name||'Macro '+keycode,code:keycode,group:'Shortcuts',chord:key})
+    catalog.push({name:name||'Macro '+keycode,code:keycode,group:'Macros',chord:key})
   }
   return {macros,limits,catalog}
 }

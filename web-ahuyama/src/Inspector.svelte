@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp } from '@lucide/svelte'
+  import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp, CircleDot, RotateCw, RotateCcw, Timer, Copy, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Shrink, Expand } from '@lucide/svelte'
   import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
   import {keys,encoder} from './deck'
   import {chordName} from './macros'
@@ -26,6 +26,8 @@
     for(const dir of waves)note('Wave '+directions[dir],label(before.gesture_map[dir]),label(after.gesture_map[dir]))
     return changed
   })
+  const turnIcons={single_press:CircleDot,cw:RotateCw,ccw:RotateCcw,long_press:Timer,double_press:Copy}
+  const waveIcons={up:ArrowUp,down:ArrowDown,left:ArrowLeft,right:ArrowRight,near:Shrink,far:Expand}
   let list:HTMLElement
   function step(delta:number){
     if(e.selection.kind==='key')e.select({kind:'key',index:(e.selection.index+16+delta)%16})
@@ -34,14 +36,15 @@
 </script>
 <div class="inspector">
   <button class="back small" onclick={back}><ChevronsUp size={16}/>Back to deck</button>
-  <details class="waves">
-    <summary>Gestures · {e.layer.name}</summary>
+  {#if e.selection.kind==='gesture'}
+    <div class="waves" role="group" aria-label="Gestures">
     <div class="wave-grid">
       {#each waves as direction,i}
+        {@const Icon=waveIcons[direction]}
         {@const inactive=e.health.gestures?.compound&&(direction==='near'||direction==='far')}
         <button disabled={inactive||e.health.gestureOnline===false} aria-label={'Wave '+directions[direction]} aria-pressed={e.selection.kind==='gesture'&&e.selection.direction===direction}
           onclick={()=>e.select({kind:'gesture',direction})}>
-          <strong>{directions[direction]}</strong>
+          <Icon size={18}/><strong>{directions[direction]}</strong>
           <small>{action(e.layer.gesture_map[direction],e.catalog).name}</small>
           {#if e.health.gestures?.compound}<small>{inactive?'Inactive':'Return '+directions[waves[i^1]]}</small>{/if}
         </button>
@@ -50,7 +53,20 @@
     <p>{e.health.gestures?.compound?'Compound · Swipe in this direction and back. Near and Far are inactive.':'One gesture triggers one action.'} Choose Unassigned to disable it. Wake on approach is separate.</p>
     {#if e.health.gestureOnline===false}<p>Gesture sensor offline.</p>
     {:else if e.health.gestures}<p>Change mode and test gestures in Device.</p>{/if}
-  </details>
+    </div>
+  {:else if e.selection.kind==='knob'}
+    {@const side=e.selection.side}
+    <div class="motions" role="group" aria-label="Knob action">
+      {#each motions as m}
+        {@const Icon=turnIcons[m]}
+        {@const name=action(encoder(e.layer,side)[m],e.catalog).name}
+        <button data-motion={m} aria-label={knobActions[m]} aria-pressed={e.selection.kind==='knob'&&e.selection.motion===m}
+          title={knobActions[m]+' · '+name} onclick={()=>setMotion(m)}>
+          <Icon size={19}/><b>{knobActions[m]}</b><small>{name}</small>
+        </button>
+      {/each}
+    </div>
+  {/if}
   <div class="selection">
     <div class="spread">
       <span class="kicker">{named(e.selection)} · {e.layer.name}</span>
@@ -66,10 +82,6 @@
       </div>
       {#if e.key}
         <label>Key label<input aria-label="Key label" maxlength="6" value={e.key.name} oninput={ev=>{if(e.key)e.key.name=ev.currentTarget.value=trimLabel(ev.currentTarget.value)}}/></label>
-      {:else if e.selection.kind==='knob'}
-        <select aria-label="Knob action" value={e.selection.motion} onchange={event=>setMotion(event.currentTarget.value as Motion)}>
-          {#each motions as motion}<option value={motion}>{knobActions[motion]}</option>{/each}
-        </select>
       {/if}
     </div>
   </div>
@@ -82,7 +94,7 @@
   </div>
   <label class="search"><Search size={17}/><input aria-label="Search actions" type="search" placeholder="Search actions or key codes" bind:value={e.query} oninput={()=>list.scrollTop=0}/></label>
   <div class="categories">
-    {#each groups as group}<button aria-pressed={group===e.category} onclick={()=>{e.category=group;list.scrollTop=0}}>{group}</button>{/each}
+    {#each groups as group}<button aria-label={group==='Macros'?'Filter macros':undefined} aria-pressed={group===e.category} onclick={()=>{e.category=group;list.scrollTop=0}}>{group}</button>{/each}
   </div>
   {#if e.category==='Mouse'||e.current.group==='Mouse'}
     <small>{e.health.mouseV2
@@ -92,7 +104,7 @@
   {#if e.category==='Lights'||e.current.group==='Lights'}
     <small>{e.health.lightingShortcuts
       ?'Toggle returns to the last effect. Brightness changes by 5%. Speed applies to animated effects only.'
-      :'Update the deck firmware to assign lighting shortcuts.'}</small>
+      :'Update the deck firmware to assign lighting controls.'}</small>
   {/if}
   <div class="actions" bind:this={list}>
     {#each results as a (a.code)}
@@ -135,6 +147,14 @@
   .review p{margin-top:8px;overflow-wrap:anywhere}
   .review b{display:block;color:var(--accent)}
   p {font-size:13px;line-height:1.5}
+  .motions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  .motions button{flex-direction:column;align-items:center;justify-content:flex-start;padding:10px 3px;gap:5px;border-radius:10px;border:1px solid var(--edge);background:var(--card);font-size:12px;overflow-wrap:anywhere}
+  .motions button:is(:hover,[aria-pressed=true]){color:var(--accent);background:var(--selected);border-color:var(--accent)}
+  .motions b,.motions small{max-width:100%}
+  .motions small{font-size:11px}
+  .current>div{min-width:0;overflow-wrap:anywhere}
+  .actions button:has(.shortcut){grid-column:1/-1;padding:5px 10px;justify-content:space-between}
+  @container design (max-width:430px){.motions{grid-template-columns:repeat(3,minmax(0,1fr))}}
   .shortcut{display:grid;text-align:left;min-width:0;padding-block:5px}
-  .shortcut small{font-size:11px;overflow-wrap:anywhere}
+  .shortcut small{font-size:13px;line-height:1.5;overflow-wrap:anywhere;white-space:normal}
 </style>

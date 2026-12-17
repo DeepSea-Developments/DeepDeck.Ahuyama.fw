@@ -69,7 +69,8 @@
   .m8{border-radius:4px;background:conic-gradient(#ffde77 25%,#87ffbb 25% 50%,#8f91ff 50% 75%,#40d9ff 75%)}
   .m9{border-radius:4px;background:linear-gradient(#85deff 45%,transparent 45% 55%,#4689bd 55%)}
   .hint,.tuning{color:var(--hint);font-size:14px}
-  .tuning{display:grid;gap:8px}
+  .tuning{display:grid;align-content:start;min-height:132px;gap:8px}
+  .hint{min-height:2.8em}
   .swatches{display:flex;gap:7px;flex-wrap:wrap}
   .swatches button{height:24px;width:24px;border-radius:50%;color:#081424}
   .palette-link{justify-self:start;color:var(--accent)}

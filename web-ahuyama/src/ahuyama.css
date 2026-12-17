@@ -1,7 +1,7 @@
 .ocean{--bg:#081424;--ink:#f1f7ff;--hint:#9fb3cc;--card:#101f34;--edge:#26394f;--accent:#71dbfa;--selected:#11384c;--on:#031d2e;--live:#54e4b4;color-scheme:dark}
 .ocean{background:radial-gradient(ellipse at 16% 44%,#123d5c77,transparent 55%),var(--bg)}
-.ocean main{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);width:91%;max-width:1150px;gap:clamp(32px,6cqw,80px);margin:auto;padding:clamp(20px,calc(4 * var(--vh)),50px) 0}
-.bay{position:relative;isolation:isolate;overflow:hidden;border:1px solid #234661;border-radius:22px;padding:17px 22px;background:radial-gradient(ellipse at 50% 45%,#28608b77,transparent 69%),radial-gradient(#7dbeff1c .8px,transparent 1px) 0 0 / 16px 16px,#0c2137;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:16px}
+.ocean main{display:grid;align-items:start;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);width:91%;max-width:1150px;gap:clamp(32px,6cqw,80px);margin:auto;padding:clamp(20px,calc(4 * var(--vh)),50px) 0}
+.bay{position:relative;align-self:start;isolation:isolate;overflow:hidden;border:1px solid #234661;border-radius:22px;padding:17px 22px;background:radial-gradient(ellipse at 50% 45%,#28608b77,transparent 69%),radial-gradient(#7dbeff1c .8px,transparent 1px) 0 0 / 16px 16px,#0c2137;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:16px}
 .bay:before,.bay:after{content:'';position:absolute;width:135%;height:100%;top:38%;left:-46%;border-radius:48%;transform:rotate(-37deg);z-index:-1;background:repeating-radial-gradient(ellipse,#50a4d625 0 1px,transparent 1.5px 12px);mask-image:radial-gradient(ellipse,#0005 8%,black 61%,transparent 71%)}
 .bay:after{top:-35%;left:19%;transform:rotate(32deg)}
 .bay .spread{width:100%}
@@ -12,7 +12,7 @@
 .toggle[aria-pressed=true] i{background:var(--accent)}
 .toggle[aria-pressed=true] i:after{left:14px;background:#0a233b}
 .hardware{width:min(90%,calc(52 * var(--vh)),398px);margin:3px 0}
-.side{display:flex;flex-direction:column;justify-content:center;gap:var(--h)}
+.side{display:flex;flex-direction:column;justify-content:flex-start;min-width:0;gap:var(--h)}
 .side>div>.kicker{color:var(--accent);margin-bottom:7px}
 .ocean .statuses{padding:18px 0;background:var(--card);border:1px solid var(--edge);border-radius:var(--r)}
 .ocean .statuses span{padding:0 clamp(10px,1.5cqw,21px);display:grid;grid-template-columns:18px 1fr;flex:1}

@@ -51,7 +51,7 @@ def test(host):
             page.locator('.pcb .key').first.click()
             page.get_by_label('Key color').wait_for()
             btn('right knob').click()
-            assert page.get_by_label('Knob action').locator('option').count()==5
+            assert page.get_by_label('Knob action').locator('button').count()==5
             print('PASS real layers, 16 keys, key colors and knob inspector',flush=True)
             nav('Device')
             page.get_by_label('Sleep after').wait_for()

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import {Bluetooth, Wifi} from '@lucide/svelte'
   import { keys, type Slot } from './deck'
   import {num, type Editor} from './state.svelte'
   import {sample} from './lighting'
@@ -46,13 +45,24 @@
   {/each}
   <div class="antenna"></div><div class="usb"></div>
   <div class="ink"><Mark/><em>DeepDeck</em><small>Ahuyama</small></div>
-  <div class="sensor"><i></i><b></b><i></i></div>
+  <button class="sensor" class:selected={e.edit&&e.selection.kind==='gesture'}
+    aria-label="Gesture sensor" title="Edit gestures" onclick={()=>pick({kind:'gesture',direction:'up'})}><i></i><b></b><i></i></button>
   <div class="screen">
     <div class="pins"><i></i><i></i><i></i><i></i></div>
     <div class="glass">
-      <div class="hud"><span>Ahuyama</span><span><Wifi/>{#if e.health.bluetooth}<Bluetooth/>{/if}</span></div>
-      <strong>{e.layer.name}</strong>
-      <div class="mini">{#each cells as k}<span>{k.name}</span>{/each}</div>
+      <svg viewBox="0 0 128 64" role="img" aria-label={'OLED · '+e.layer.name}>
+        <g fill="#ffe36a" font-size="8">
+          <text x="0" y="10">{e.health.bluetooth?'BT on':'BT off'}</text>
+          <text x="35" y="10">{e.health.hotspot?'AP ':''}{e.health.ip||'Wi-Fi offline'}</text>
+          <path d="M0 14h128" stroke="#ffe36a"/>
+        </g>
+        <g fill="#64dfff">
+          <text class="layer-title" x="0" y="26" font-size="11.5" font-weight="bold">{e.layer.name}</text>
+          {#each cells as k,i}
+            <text x={32*(i%4)} y={35+9*Math.floor(i/4)} font-size="8">{k.name}</text>
+          {/each}
+        </g>
+      </svg>
     </div>
   </div>
   {#each ['left','right'] as side,i}
@@ -97,13 +107,11 @@
 .screen:before{top:3%}.screen:after{bottom:3%}
 .pins{display:flex;justify-content:center;gap:1cqw;padding-top:.8cqw}
 .pins i{position:static;width:1.7cqw;background:#bfb5a4;box-shadow:inset .2cqw -.4cqw #756752}
-.glass{position:absolute;inset:16% -1% 15%;display:grid;align-content:center;background:#020a13;border:.45cqw solid #252e3c;color:#5de3ff;font:600 1.47cqw/1.1 monospace;padding:0 1cqw;text-shadow:0 0 .8cqw #1bc6ff88}
+.glass{position:absolute;inset:16% -1% 15%;display:grid;align-content:center;background:#020a13;border:.45cqw solid #252e3c;color:#5de3ff;font:600 1.47cqw/1.1 monospace;padding:0 .4cqw;text-shadow:0 0 .8cqw #1bc6ff88}
 .glass:after{content:'';position:absolute;top:100%;left:26%;width:48%;height:4.3cqw;background:linear-gradient(90deg,#a77435 4%,#121822 4% 96%,#ab7239 96%)}
-.glass strong{font:bold 5.3cqw/1.2 Consolas,monospace;letter-spacing:.25cqw;text-transform:uppercase}
-.hud{display:flex;justify-content:space-between}
-.hud :global(svg){width:1.8cqw;height:1.8cqw}
-.mini{display:grid;grid-template-columns:repeat(4,1fr);font-size:1.32cqw}
-.mini span{white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:6cqw}
+.glass svg{width:100%;font-family:Consolas,monospace;text-shadow:none}
+.sensor{padding:0;gap:0;border:0}
+.sensor:hover,.knob:hover{outline:.65cqw solid var(--accent);outline-offset:.45cqw}
 .encoder{position:absolute;top:13%;width:19.2%;left:-2.3%;aspect-ratio:1;background:linear-gradient(90deg,transparent 13%,#8a959b 13% 87%,transparent 87%);border-radius:12%;box-shadow:0 1.3cqw 1cqw #021a2a}
 .encoder.right{left:auto;right:-2.3%}
 .led{width:19%;top:-31%;left:40.5%;border-radius:.5cqw;background:#99ffee;box-shadow:0 0 3cqw #49eacf,inset 0 0 .8cqw #6dcbb8}

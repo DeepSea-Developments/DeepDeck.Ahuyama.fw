@@ -75,13 +75,13 @@
   {#if e.health.oledOnline===false}<p role="alert">Display offline. Retrying automatically.</p>{/if}
   {#if e.health.gestureOnline===false}<p role="alert">Gesture sensor offline. Retrying automatically.</p>{/if}
   {#if e.health.gestureBlocked}<p role="status">Clear the space above the gesture sensor to resume swipes.</p>{/if}
-  <p>Release all keys and knobs first. Testing pauses shortcuts for up to 60 seconds.</p>
+  <p>Release all keys and knobs first. Testing pauses actions for up to 60 seconds.</p>
   <button class="neutral" disabled={pending||e.dirty||e.stale} onclick={()=>toggle(true)}>Test controls</button>
 </div>
 <dialog bind:this={modal} aria-label="Control test" oncancel={ev=>{ev.preventDefault();close()}}>
   <div class="tools">
     <div class="spread"><h2>Control test</h2><strong>{count} / 32</strong></div>
-    <p>{pending?'Contacting deck…':running?'Shortcuts paused · '+seconds+' s remaining':'Test ended · Shortcuts active'}</p>
+    <p>{pending?'Contacting deck…':running?'Actions paused · '+seconds+' s remaining':'Test ended · Actions active'}</p>
     {#if warning}<p role="alert">{warning}</p>{/if}
     <strong aria-live="polite">{latest?labels[latest-1]:'Waiting for input'}</strong>
     {#if history.length}

@@ -33,7 +33,7 @@
     <button class="neutral" disabled={!e.canCreate||!!draft&&!e.savedMacro} onclick={()=>e.chooseMacro()}><Plus size={16}/>New macro</button>
   </div>
   <section aria-label="Saved macros">
-    <label class="search"><Search size={16}/><input aria-label="Search macros" type="search" placeholder="Find a name or shortcut" bind:value={search}/></label>
+    <label class="search"><Search size={16}/><input aria-label="Search macros" type="search" placeholder="Find a macro or key" bind:value={search}/></label>
     {#if !e.canCreate}<small>All slots are in use. Edit a saved macro to reuse it.</small>{/if}
     <div class="library">
       {#each slots as m (m.keycode)}

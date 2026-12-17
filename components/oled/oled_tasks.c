@@ -96,21 +96,21 @@ void oled_dashboard(bool connected,bool force)
 
     dd_layer selected;
     profile_current(&selected);
-    // 128 x 64 pixels. Status allows 18 network characters after the BT label.
+    // Two-color 128 x 64 display. Status stays in rows 0–15, title and grid in 16–63.
     u8g2_ClearBuffer(&u8g2);
     u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
-    u8g2_DrawStr(&u8g2,0,7,connected?"BT on":"BT off");
-    u8g2_DrawStr(&u8g2,35,7,status);
-    u8g2_DrawHLine(&u8g2,0,10,128);
+    u8g2_DrawStr(&u8g2,0,10,connected?"BT on":"BT off");
+    u8g2_DrawStr(&u8g2,35,10,status);
+    u8g2_DrawHLine(&u8g2,0,14,128);
     if(feedback[0]){
-        u8g2_DrawStr(&u8g2,0,22,feedback);
+        u8g2_DrawStr(&u8g2,0,25,feedback);
     }else{
         u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
-        u8g2_DrawUTF8(&u8g2,0,23,selected.name);
+        u8g2_DrawUTF8(&u8g2,0,26,selected.name);
         u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
-        if(locks&1)u8g2_DrawStr(&u8g2,108,22,"N");
-        if(locks&2)u8g2_DrawStr(&u8g2,115,22,"C");
-        if(locks&4)u8g2_DrawStr(&u8g2,122,22,"S");
+        if(locks&1)u8g2_DrawStr(&u8g2,108,25,"N");
+        if(locks&2)u8g2_DrawStr(&u8g2,115,25,"C");
+        if(locks&4)u8g2_DrawStr(&u8g2,122,25,"S");
     }
     // At most six UTF-8 bytes per label. Each row has a 32 x 9 cell.
     for(int r=0;r<MATRIX_ROWS;r++)for(int c=0;c<MATRIX_COLS;c++)

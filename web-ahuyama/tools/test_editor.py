@@ -174,6 +174,18 @@ def test():
             assert not writes
             assert p.locator('.layers button').nth(1).get_attribute('aria-pressed')=='true'
             scan('home')
+            def position():
+                return p.locator('.pcb').bounding_box()
+            anchor=position()
+            click('Keymap')
+            assert position()==anchor
+            click('Gesture sensor')
+            assert p.locator('.wave-grid button').count()==6 and position()==anchor
+            click('left knob')
+            assert p.locator('.motions button').count()==5 and position()==anchor
+            click('Home')
+            assert position()==anchor
+            print('PASS anchored illustration across Home, Keymap, sensor and knobs')
             p.locator('.layers button').first.click()
             status['revision']+=1
             p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
@@ -218,7 +230,7 @@ def test():
             assert label.input_value()=='ééé'
             label.fill('New')
             click('right knob')
-            p.get_by_label('Knob action').select_option('long_press')
+            p.locator("button[data-motion=long_press]").click()
             click('Volume up')
             click('Mouse')
             assert p.locator('.actions button').count()==16
@@ -226,9 +238,9 @@ def test():
             click('Mouse')
             click('Fast pointer')
             click('left knob')
-            p.get_by_label('Knob action').select_option('cw')
+            p.locator("button[data-motion=cw]").click()
             click('Scroll right')
-            p.get_by_label('Knob action').select_option('ccw')
+            p.locator("button[data-motion=ccw]").click()
             click('Scroll left')
             p.locator('.key').nth(2).click()
             click('Lights')
@@ -236,7 +248,7 @@ def test():
             click('Next effect')
             click('right knob')
             for motion,action in [('cw','Brightness up'),('ccw','Brightness down'),('single_press','Toggle lights')]:
-                p.get_by_label('Knob action').select_option(motion)
+                p.locator(f"button[data-motion={motion}]").click()
                 click(action)
             click('Home')
             click('Cancel')
@@ -261,12 +273,12 @@ def test():
             p.locator('.key').nth(1).click()
             assert label.input_value()=='Fast'
             click('left knob')
-            p.get_by_label('Knob action').select_option('ccw')
+            p.locator("button[data-motion=ccw]").click()
             p.locator('.current').get_by_text('Scroll left',exact=True).wait_for()
             p.locator('.key').nth(2).click()
             assert label.input_value()=='NextFX'
             click('right knob')
-            p.get_by_label('Knob action').select_option('cw')
+            p.locator("button[data-motion=cw]").click()
             p.locator('.current').get_by_text('Brightness up',exact=True).wait_for()
             print('PASS seven light shortcuts, capability gate, next effect and knob bindings after reload',flush=True)
             p.locator('.key').first.click()
@@ -296,7 +308,11 @@ def test():
             assert previews[-1]==dict(mode=3,S=38,speed=1,brightness=68)
             assert writes[-1]==previews[-1]
             scan('lighting')
+            modes=p.locator('.modes').bounding_box()
+            anchor=position()
             click('Solid')
+            assert p.locator('.modes').bounding_box()==modes and position()==anchor
+            print('PASS effect grid position unchanged between Rainbow and Solid')
             p.get_by_label('Effect color').fill('#123456')
             synced()
             assert writes[-1]==dict(mode=4,color='#123456',brightness=68)
@@ -377,7 +393,7 @@ def test():
                 p.locator('.shell:not([inert])').wait_for()
                 assert writes[-1][0]==path
             click('Keymap')
-            p.locator('summary').filter(has_text='Gestures').click()
+            p.get_by_role('button',name='Gesture sensor').click()
             click('Wave Up')
             click('Unassigned')
             click('Save edits')

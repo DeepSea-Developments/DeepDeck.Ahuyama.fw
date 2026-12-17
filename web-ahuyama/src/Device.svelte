@@ -154,7 +154,7 @@
   </section>
   <section>
     <h2><ShieldCheck size={21}/>Profile backup</h2>
-    <p>{e.health.layers} layers · {e.health.macros} shortcuts · Revision {e.health.revision}</p>
+    <p>{e.health.layers} layers · {e.health.macros} macros · Revision {e.health.revision}</p>
     <p>Keep .ddp files private. They include mappings, macros, lighting and wake settings. Wi-Fi, Bluetooth bonds, approved browsers, Tap Dance, Mod-Tap and Leader Key definitions stay on the deck.</p>
     <div class="backup">
       <button class="neutral" disabled={!e.health.profileBytes||blocked} onclick={()=>e.run(()=>downloadBackup(e.health.profileBytes))}><Download size={16}/>Download backup</button>

@@ -5,7 +5,7 @@ import {
  Maximize, Camera, Layers, Command, Home,
 } from '@lucide/svelte'
 
-export const groups = ['All', 'Shortcuts', 'Media', 'Keyboard', 'Function', 'Layers', 'Mouse', 'Lights'] as const
+export const groups = ['All', 'Macros', 'Media', 'Keyboard', 'Function', 'Layers', 'Mouse', 'Lights'] as const
 type Category = typeof groups[number]
 export type Action = {code:number, name:string, group:Category, icon?:typeof Copy, chord?:number[]}
 const actions: Action[] = []

@@ -1,4 +1,5 @@
 *{box-sizing:border-box}
+html{scrollbar-gutter:stable}
 body,h1,h2,p{margin:0}
 body{font:15px/1.4 "Segoe UI",system-ui,sans-serif;background:#101115;color:#f6f7fa}
 input,select,button{color:inherit;font:inherit;min-width:0}
@@ -72,8 +73,8 @@ small,.muted{font-size:13px;color:var(--hint)}
 .search:focus-within{border-color:var(--accent)}
 .categories{gap:4px;flex-wrap:wrap}
 .categories button{font-size:13px;color:var(--hint);font-weight:550;padding:6px 9px;border-radius:8px}
-.actions{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));align-content:start;gap:7px;height:clamp(155px,calc(27 * var(--vh)),290px);overflow:auto;padding:3px;scrollbar-color:var(--edge) transparent;scrollbar-width:thin}
-.actions button{font-size:13px;min-height:40px;padding:0 9px;gap:6px;background:var(--card);border:1px solid var(--edge);border-radius:min(var(--r),9px);justify-content:flex-start}
+.actions{display:grid;grid-auto-rows:max-content;overflow-anchor:none;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));align-content:start;gap:7px;height:clamp(155px,calc(27 * var(--vh)),290px);overflow:auto;padding:3px;scrollbar-color:var(--edge) transparent;scrollbar-width:thin}
+.actions button{height:auto;min-width:0;overflow-wrap:anywhere;font-size:13px;min-height:40px;padding:0 9px;gap:6px;background:var(--card);border:1px solid var(--edge);border-radius:min(var(--r),9px);justify-content:flex-start}
 .actions button[aria-pressed=true] svg:last-child{margin-left:auto}
 .empty{grid-column:1/-1;color:var(--hint);padding:15px}
 .save{justify-content:flex-end;border-top:1px solid var(--edge);padding-top:14px}

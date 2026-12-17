@@ -24,7 +24,6 @@
     e.select(s)
     await tick()
     if(root.clientWidth<780)inspector?.scrollIntoView({block:'start'})
-    else if(root.getBoundingClientRect().top<0)window.scrollTo(0,0)
   }
   function back(){controls?.scrollIntoView({block:'start'})}
   function nav(page:Page){e.go(page)}
@@ -96,7 +95,7 @@
         <button class="toggle" aria-pressed={e.legends} onclick={()=>e.legends=!e.legends}><Tag size={14}/>Labels<i></i></button>
       </div>
       <div class="hardware"><Hardware editor={e} {pick}/></div>
-      <small>{e.page==='Lighting'?'Illustration · Select a key to edit its color in Keymap':'Select a key or knob to edit its assignment'}</small>
+      <small>{e.page==='Lighting'?'Illustration · Select a key to edit its color in Keymap':'Select a key, knob or gesture sensor'}</small>
     </section>
     <section class="side">
       {#if e.page==='Lighting'}
@@ -110,7 +109,7 @@
         {@render status()}
         <LayerList {e}/>
         <div class="home-levels">{@render levels()}
-          {#if e.lightState!=='idle'}{@render syncStatus()}{/if}
+          {@render syncStatus()}
         </div>
         <button class="cta launch" onclick={()=>nav('Keymap')}><PencilLine size={17}/>Edit keymap<ArrowRight size={18}/></button>
       {/if}

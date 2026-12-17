@@ -39,9 +39,10 @@ static void mark(int x,int y,int w,int h){
 }
 static void u8g2_DrawHLine(unsigned *g,int x,int y,int w){mark(x,y,w,1);}
 static void u8g2_DrawStr(unsigned *g,int x,int y,const char *s){
-    if(y==7)strcpy(x?link:bt,s);
+    if(y==10)strcpy(x?link:bt,s);
     else if(y>30)labels++;
     else if(x==0)strcpy(middle,s);
+    if(y!=10)assert(y-(width==7?10:6)>=16);
     mark(x,y-(width==7?10:6),width*strlen(s),width==7?13:8);
 }
 #define u8g2_DrawUTF8 u8g2_DrawStr

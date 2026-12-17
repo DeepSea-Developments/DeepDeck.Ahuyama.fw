@@ -80,7 +80,7 @@ def test():
             click('Stop test')
             assert not state['testing']
             click('Keymap')
-            p.locator('summary').filter(has_text='Gestures').click()
+            p.get_by_role('button',name='Gesture sensor').click()
             assert button('Wave Near').is_disabled() and button('Wave Far').is_disabled()
             assert 'Return Right' in button('Wave Left').inner_text()
             width()
