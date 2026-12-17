@@ -27,8 +27,8 @@
     file=source
     if(op!=='Restore backup'){confirm.showModal();return}
     if(!source)return
-    if(![4228,4368,e.health.profileBytes].includes(source.size)){
-      problem='Unexpected backup size. Choose a DeepDeck v1, v2 or v3 .ddp file.'
+    if(![4228,4368,7520,e.health.profileBytes].includes(source.size)){
+      problem='Unexpected backup size. Choose a DeepDeck v1, v2, v3 or v4 .ddp file.'
       return
     }
     void e.run(async()=>{
@@ -197,7 +197,7 @@
       <b>{file?.name}</b>
       <p>DeepDeck v{preview.version??(file?.size===4228?1:2)} · {preview.layers} layers · {preview.macros} macros · {preview.brightness}% brightness</p>
       <p>{preview.names.join(' · ')}</p>
-      <p>This replaces your layers, macros, advanced actions, colors, gestures and wake settings. Older backups use this deck’s original advanced actions. Firmware without v3 support needs an older backup.</p>
+      <p>This replaces your layers, macros, advanced actions, colors, gestures, display and power settings. Startup artwork stays on the deck. Missing settings use defaults. Keep your older backup for downgrades.</p>
     {/if}
     <div class="spread"><button class="neutral" onclick={()=>confirm.close()}>Cancel</button>
       <button class="cta" disabled={blocked} onclick={apply}>{operation}</button>

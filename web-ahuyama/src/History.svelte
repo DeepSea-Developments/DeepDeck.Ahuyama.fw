@@ -19,7 +19,7 @@
     const view=new DataView(item.bytes)
     const n=view.byteLength
     const word=(i:number)=>view.getUint32(i,true)
-    if((n!==4228&&n!==4368&&n!==7520)||word(0)!==0x31445044||word(4)!==(n===4228?1:n===4368?2:3)||
+    if((n!==4228&&n!==4368&&n!==7520&&n!==7584)||word(0)!==0x31445044||word(4)!==(n===4228?1:n===4368?2:n===7520?3:4)||
       word(8)!==n||word(12)!==item.revision||view.getUint8(16)!==item.layers||
       item.layers<1||item.layers>10)return false
     let crc=-1

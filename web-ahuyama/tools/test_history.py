@@ -9,7 +9,7 @@ from test_editor import ROOT, layers, status, effects, wake, macros
 
 def profile(revision,version=2):
     # Minimal envelope. Firmware tests cover semantic validation of the inner data.
-    size={1:4228,2:4368,3:7520}[version]
+    size={1:4228,2:4368,3:7520,4:7584}[version]
     b=bytearray(size)
     struct.pack_into('<4I2B',b,0,0x31445044,version,size,revision,len(layers),len(macros))
     struct.pack_into('<I',b,size-4,zlib.crc32(b[:-4]))
@@ -40,7 +40,7 @@ def test():
             if path=='led':return self.reply(dict(effects[8],effects=list(effects.values())))
             if path=='proximity':return self.reply(wake)
             if path=='profile':
-                blob=profile(state['revision'],{4228:1,4368:2,7520:3}[state['profileBytes']])
+                blob=profile(state['revision'],{4228:1,4368:2,7520:3,7584:4}[state['profileBytes']])
                 if Mock.corrupt:blob=blob[:-1]+bytes([blob[-1]^1])
                 return self.reply(blob,kind='application/octet-stream')
             return self.reply({},404)
@@ -73,7 +73,7 @@ def test():
             rows.first.get_by_text(f"Revision {state['revision']} ·",exact=False).wait_for()
         try:
             for revision in range(1,7):
-                state.update(revision=revision,profileBytes=4228 if revision==2 else 4368 if revision<5 else 7520)
+                state.update(revision=revision,profileBytes=4228 if revision==2 else 4368 if revision<5 else 7520 if revision==5 else 7584)
                 open_history()
                 save()
             open_history()

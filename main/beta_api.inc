@@ -62,6 +62,7 @@ static esp_err_t profile_write(httpd_req_t *req,dd_profile *p)
 }
 #include "owner.inc"
 #include "mapping_api.inc"
+#include "energy_api.inc"
 #include "behavior_api.inc"
 
 static bool merge_led(cJSON *obj, rgb_mode_t *led)

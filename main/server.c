@@ -48,6 +48,7 @@ extern SemaphoreHandle_t Wifi_initSemaphore;
 	} while (0)
 
 #include "beta_api.inc"
+#include "display_api.inc"
 #include "networks_api.inc"
 static esp_err_t config_url_handler(httpd_req_t *req)
 {
@@ -108,6 +109,10 @@ httpd_handle_t start_webserver(void)
         {.uri="/api/profile", .method=HTTP_PUT, .handler=profile_api},
         {.uri="/api/undo", .method=HTTP_POST, .handler=profile_api},
         {.uri="/api/layers/restore", .method=HTTP_PUT, .handler=profile_api},
+        {.uri="/api/display", .method=HTTP_GET, .handler=display_api},
+        {.uri="/api/display", .method=HTTP_POST, .handler=display_api},
+        {.uri="/api/energy", .method=HTTP_GET, .handler=energy_api},
+        {.uri="/api/energy", .method=HTTP_POST, .handler=energy_api},
         {.uri="/api/led", .method=HTTP_GET, .handler=led_api},
         {.uri="/api/led", .method=HTTP_POST, .handler=led_api},
         {.uri="/api/led/preview", .method=HTTP_POST, .handler=led_api},

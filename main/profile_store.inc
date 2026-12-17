@@ -229,6 +229,7 @@ esp_err_t profile_undo(void){return profile_undo_at(profile_revision());}
 void profile_defaults(dd_profile *p)
 {
     memset(&p->programs,0,sizeof p->programs);
+    memset(p->display.icons,0,sizeof p->display.icons);
     memset(p->behaviors,0,sizeof p->behaviors);
     memset(p->macro,0,sizeof p->macro);
     memset(p->layer,0,sizeof p->layer);

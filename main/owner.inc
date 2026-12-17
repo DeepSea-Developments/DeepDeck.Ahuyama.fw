@@ -70,6 +70,7 @@ bool dd_input_test(unsigned id)
 bool dd_testing(void){return dd_input_test(0);}
 unsigned dd_test_event(void){return dd_testing()?last_input:0;}
 
+static void display_health(cJSON *o);
 static esp_err_t health_api(httpd_req_t *req)
 {
     int access=browser_access(req);
@@ -81,6 +82,8 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddBoolToObject(o,"loginRequired",true);
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
     if(!allowed)return respond_json(req,o);
+    display_health(o);
+    cJSON_AddBoolToObject(o,"energySettings",true);
     cJSON_AddBoolToObject(o,"oledOnline",oled_online());
     cJSON_AddBoolToObject(o,"gestureOnline",gesture_online());
     cJSON_AddBoolToObject(o,"gestureBlocked",gesture_blocked());
@@ -183,6 +186,7 @@ static esp_err_t apply_result(httpd_req_t *req,esp_err_t e,const char *uuid)
     if(e==ESP_ERR_INVALID_ARG || e==ESP_ERR_NOT_FOUND)
         return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid mapping, missing undo or no active layer");
     if(e!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Profile not saved. Reload and check storage.");
+    oled_contrast_preview(0);
     keyboard_config();
     if(layer_recieve_q)xQueueSend(layer_recieve_q,&current_layout,0);
     rgb_mode_t mode;
@@ -222,7 +226,7 @@ static esp_err_t profile_api(httpd_req_t *req)
     if(req->method==HTTP_GET){
         httpd_resp_set_type(req,"application/octet-stream");
         httpd_resp_set_hdr(req,"Cache-Control","no-store");
-        httpd_resp_set_hdr(req,"Content-Disposition","attachment; filename=DeepDeck-v3.ddp");
+        httpd_resp_set_hdr(req,"Content-Disposition","attachment; filename=DeepDeck-v4.ddp");
         char chunk[1024];
         uint32_t generation=profile_revision();
         for(size_t off=0;off<sizeof(dd_profile);off+=sizeof chunk){
@@ -242,7 +246,7 @@ static esp_err_t profile_api(httpd_req_t *req)
         if(!confirm)goto invalid;
         profile_defaults(p);
     }else{
-        if(req->content_len!=sizeof *p && req->content_len!=DD_V2_BYTES && req->content_len!=DD_V1_BYTES)goto invalid;
+        if(req->content_len!=sizeof *p && req->content_len!=DD_V3_BYTES && req->content_len!=DD_V2_BYTES && req->content_len!=DD_V1_BYTES)goto invalid;
         uint32_t revision=p->generation;
         size_t n=0;
         while(n<req->content_len){
@@ -253,7 +257,7 @@ static esp_err_t profile_api(httpd_req_t *req)
         if(!dd_decode(p,n))goto invalid;
         if(req->method==HTTP_POST){
             cJSON *o=cJSON_CreateObject();
-            cJSON_AddNumberToObject(o,"version",n==DD_V1_BYTES?1:n==DD_V2_BYTES?2:3);
+            cJSON_AddNumberToObject(o,"version",n==DD_V1_BYTES?1:n==DD_V2_BYTES?2:n==DD_V3_BYTES?3:4);
             cJSON_AddNumberToObject(o,"revision",p->generation);
             cJSON_AddNumberToObject(o,"layers",p->count);
             cJSON_AddNumberToObject(o,"macros",p->macros);

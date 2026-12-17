@@ -1,5 +1,5 @@
 #pragma once
-// Pointer-free, fixed-width little-endian Ahuyama profile. Version 3 is
+// Pointer-free, fixed-width little-endian Ahuyama profile. Version 4 is
 // deliberately independent of credentials, radio bonds and diagnostic state.
 #include <stddef.h>
 #include <stdint.h>
@@ -12,6 +12,9 @@
 #define DD_EFFECTS 15
 #define DD_V1_BYTES 4228
 #define DD_V2_BYTES 4368
+#define DD_V3_BYTES 7520
+#include "display_prefs.h"
+#include "energy_prefs.h"
 #include "program_bank.h"
 static inline bool dd_mode(unsigned id) { return id<DD_EFFECTS && id!=6 && id!=7; }
 typedef struct {
@@ -32,11 +35,14 @@ typedef struct {
     rgb_mode_t effects[DD_EFFECTS];
     dd_program_bank programs;
     uint8_t behaviors[1024];
+    dd_display_settings display;
+    dd_energy_settings energy;
     uint32_t crc;
 } dd_profile;
 _Static_assert(offsetof(dd_profile,effects)==DD_V1_BYTES, "Keep v1 byte layout");
 _Static_assert(offsetof(dd_profile,programs)==DD_V2_BYTES-4,"Keep v2 byte layout");
-_Static_assert(sizeof(dd_profile)==7520, "Update schema and migration");
+_Static_assert(offsetof(dd_profile,display)==DD_V3_BYTES-4,"Keep v3 byte layout");
+_Static_assert(sizeof(dd_profile)==7584, "Update schema and migration");
 static inline unsigned dd_program_size(const dd_profile *p,unsigned i)
 {
     return p->programs.length[i];
@@ -54,7 +60,7 @@ static inline uint32_t dd_crc(const dd_profile *p, size_t bytes)
 static inline void dd_seal(dd_profile *p, uint32_t generation)
 {
     p->magic=DD_MAGIC;
-    p->version=3;
+    p->version=4;
     p->bytes=sizeof(*p);
     p->generation=generation;
     if (dd_mode(p->led.mode)) p->effects[p->led.mode]=p->led;
@@ -121,7 +127,8 @@ static bool dd_behavior_links(const dd_profile *p)
 }
 static inline bool dd_valid(const dd_profile *p)
 {
-    if (!dd_wave_valid(p->gestures) || p->magic!=DD_MAGIC || p->version!=3 || p->bytes!=sizeof(*p) ||
+    if (!dd_display_valid(&p->display) || !dd_energy_valid(&p->energy) ||
+        !dd_wave_valid(p->gestures) || p->magic!=DD_MAGIC || p->version!=4 || p->bytes!=sizeof(*p) ||
         p->crc!=dd_crc(p,offsetof(dd_profile,crc)) || !p->count || p->count>MAX_LAYER ||
         p->macros>DD_LIMIT_MACRO || p->enabled>1 || p->threshold<5 ||
         p->threshold>40 || !dd_mode(p->led.mode) ||
@@ -193,10 +200,10 @@ static inline bool dd_decode(dd_profile *p,size_t n)
         if (p->magic!=DD_MAGIC || p->version!=1 || p->bytes!=n ||
             p->old_crc!=dd_crc(p,offsetof(dd_profile,old_crc)) || !dd_seed_effects(p)) return false;
         dd_seal(p,p->generation);
-    } else if(n==DD_V2_BYTES){
+    } else if(n==DD_V2_BYTES || n==DD_V3_BYTES){
         uint32_t crc;
         memcpy(&crc,(uint8_t*)p+n-4,4);
-        if(p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=n || crc!=dd_crc(p,n-4))return false;
+        if(p->magic!=DD_MAGIC || p->version!=(n==DD_V2_BYTES?2:3) || p->bytes!=n || crc!=dd_crc(p,n-4))return false;
         memset((uint8_t*)p+n-4,0,sizeof *p-n+4);
         dd_seal(p,p->generation);
     } else if (n!=sizeof *p) return false;
@@ -220,6 +227,7 @@ static inline bool dd_edit(dd_profile *p,const dd_layer *l,const dd_palette *col
     if (create) {
         if (i>=0 || p->count>=MAX_LAYER) return false;
         i=p->count++;
+        dd_display_create(&p->display,i,-1);
     } else if (i<0) return false;
     p->layer[i]=*l;
     p->palette[i]=*colors;
@@ -230,6 +238,7 @@ static inline bool dd_move(dd_profile *p,const char *id,int to)
 {
     int from=dd_find(p,id);
     if(from<0 || to<0 || to>=p->count || from==to)return false;
+    dd_display_move(&p->display,from,to);
     dd_layer layer=p->layer[from];
     dd_palette colors=p->palette[from];
     int step=from<to ? 1 : -1;
@@ -245,6 +254,7 @@ static inline bool dd_remove(dd_profile *p,const char *id)
 {
     int i=dd_find(p,id);
     if (i<0 || p->count<=1) return false;
+    dd_display_remove(&p->display,i);
     int tail=--p->count;
     memmove(&p->layer[i],&p->layer[i+1],(tail-i)*sizeof(dd_layer));
     memmove(&p->palette[i],&p->palette[i+1],(tail-i)*sizeof(dd_palette));
