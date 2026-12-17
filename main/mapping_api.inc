@@ -58,6 +58,7 @@ static esp_err_t layer_names(httpd_req_t *req)
     dd_layer_lst_t list=nvs_get_layer_lst();
     cJSON *o=cJSON_CreateObject(),*data=cJSON_AddArrayToObject(o,"data");
     cJSON_AddNumberToObject(o,"limit",MAX_LAYER);
+    cJSON_AddNumberToObject(o,"share",1);
     cJSON_AddNumberToObject(o,"nameBytes",MAX_LAYOUT_NAME_LENGTH-1);
     for(size_t i=0;i<list.size;i++){
         dd_layer *l=list.item+i;

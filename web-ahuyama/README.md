@@ -29,6 +29,14 @@ On **Home**, select a layer to view or edit it. **Switch on deck** separately ac
 
 Open **Manage layers** to create a blank layer, duplicate one, rename, enable, disable or delete it. Drag a row onto its destination or use the selected layer’s up and down buttons. The device keeps 10 slots, requires at least one enabled layer and accepts up to 14 UTF-8 bytes per name. Reordering preserves the active layer by ID. Disabling or deleting it selects the first enabled layer. An older firmware without management support still allows browsing.
 
+## Share one layer
+
+On **Home → Manage layers**, choose **Export layer**, inspect the 32 assignments and macro chords, then choose **Download layer**. Review custom labels and shortcuts before sharing. Use **Import layer** on the receiving deck to inspect the file locally. Resolve any blockers, choose a unique name and confirm **Add layer**. It occupies a free slot with a new ID and keeps the source layer’s enabled state. Existing layers and macros stay intact. Cancel the preview to make no change, or use one-step undo immediately after import to remove the new layer.
+
+A `.ddlayer` file is UTF-8 JSON, up to 8 KiB. Version 1 uses `format: "deepdeck-layer"`, `version: 1`, `layer` and `macros`. The layer contains the same fields as the layer API’s GET response, without a UUID. Each referenced macro has an ID (`id`), `name` and ordered HID usages (`key`). The importer matches the exact chord, preferring the same name when multiple slots match. If there is no unique match, create or rename a macro on the receiving deck before trying again. The device validates the resolved references against its saved chords during import.
+
+Device-specific advanced actions and text sequences cannot be shared in this format. Unsupported bindings block transfer and identify the control to change. No network credentials, Bluetooth bonds, browser approvals or unrelated layers are included.
+
 ## Test
 
 Use Python 3.11, Playwright for Python and Chrome. Run from this directory after building the page.

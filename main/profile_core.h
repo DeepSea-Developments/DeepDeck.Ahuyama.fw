@@ -71,6 +71,29 @@ static inline bool dd_known(const dd_profile *p,uint16_t k)
     for (int i=0;i<p->macros;i++) if (k==p->macro[i].keycode) return true;
     return false;
 }
+// A portable layer only refers to known built-ins or locally verified chords.
+// Device-specific sequences and legacy advanced actions cannot be resolved by ID alone.
+static inline bool dd_share_code(const dd_profile *p,uint16_t code,bool needed[DD_LIMIT_MACRO])
+{
+    if(!code || dd_usage(code) || (code>=168 && code<=174) ||
+       (code>=240 && code<=250) || (code>=400 && code<=402))return true;
+    for(int i=0;i<p->macros;i++)if(code==p->macro[i].keycode){
+        needed[i]=true;
+        return true;
+    }
+    return false;
+}
+static inline bool dd_share_dependencies(const dd_profile *p,const dd_layer *l,bool needed[DD_LIMIT_MACRO])
+{
+    for(int i=0;i<p->count;i++)if(!strcmp(l->name,p->layer[i].name))return false;
+    for(int i=0;i<MATRIX_ROWS;i++)for(int j=0;j<MATRIX_COLS;j++)
+        if(!dd_share_code(p,l->key_map[i][j],needed))return false;
+    for(int i=0;i<ENCODER_SIZE;i++)
+        if(!dd_share_code(p,l->left_encoder_map[i],needed) ||
+           !dd_share_code(p,l->right_encoder_map[i],needed))return false;
+    for(int i=0;i<GESTURE_SIZE;i++)if(!dd_share_code(p,l->gesture_map[i],needed))return false;
+    return true;
+}
 static inline bool dd_valid(const dd_profile *p)
 {
     if (p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=sizeof(*p) ||

@@ -237,6 +237,34 @@ static bool parse_layer(cJSON *obj, dd_layer *l, bool create)
         && parse_vector(cJSON_GetObjectItem(obj,"gesture_map"),l->gesture_map,GESTURE_SIZE);
 }
 
+// Resolve every imported macro against this exact profile snapshot. A later
+// change to the macro bank invalidates the revision at commit time.
+static bool check_shared_layer(cJSON *obj,const dd_profile *p,const dd_layer *l)
+{
+    cJSON *uuid=cJSON_GetObjectItem(obj,"uuid");
+    cJSON *deps=cJSON_GetObjectItem(obj,"dependencies");
+    bool needed[DD_LIMIT_MACRO]={0};
+    if(!in_range(cJSON_GetObjectItem(obj,"share"),1,1) ||
+       !cJSON_IsString(uuid) || *uuid->valuestring || !cJSON_IsArray(deps) ||
+       !dd_share_dependencies(p,l,needed))return false;
+    cJSON *dep;
+    cJSON_ArrayForEach(dep,deps){
+        cJSON *id=cJSON_GetObjectItem(dep,"id");
+        cJSON *keys=cJSON_GetObjectItem(dep,"key");
+        if(!in_range(id,MACRO_BASE_VAL,MACRO_HOLD_MAX_VAL) || !cJSON_IsArray(keys))return false;
+        int i=0;
+        while(i<p->macros && p->macro[i].keycode!=id->valueint)i++;
+        if(i==p->macros || !needed[i] || cJSON_GetArraySize(keys)!=p->macro[i].length)return false;
+        needed[i]=false;
+        for(int j=0;j<p->macro[i].length;j++){
+            int usage=p->macro[i].key[j];
+            if(!in_range(cJSON_GetArrayItem(keys,j),usage,usage))return false;
+        }
+    }
+    for(int i=0;i<p->macros;i++)if(needed[i])return false;
+    return true;
+}
+
 static esp_err_t save_layer_api(httpd_req_t *req)
 {
     if(req->method!=HTTP_GET && !approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing");
@@ -251,20 +279,23 @@ static esp_err_t save_layer_api(httpd_req_t *req)
     palette_load(l.uuid_str,&p);
     cJSON *color=cJSON_GetObjectItem(obj,"layer_color");
     dd_key_color_t check;
-    bool valid=!color||(cJSON_IsString(color)&&hex_to_color(color->valuestring,&check));
+    bool shared=cJSON_HasObjectItem(obj,"share");
+    bool valid=(!color&&!shared)||(cJSON_IsString(color)&&hex_to_color(color->valuestring,&check));
     for(int r=0;r<ROWS;r++){
         char field[]="row0";field[3]+=r;
         cJSON *key;
         cJSON_ArrayForEach(key,cJSON_GetObjectItem(obj,field)){
             color=cJSON_GetObjectItem(key,"color");
-            if(color && (!cJSON_IsString(color)||!hex_to_color(color->valuestring,&check)))valid=false;
+            if((shared||color) && (!cJSON_IsString(color)||!hex_to_color(color->valuestring,&check)))valid=false;
         }
     }
     if(!valid){cJSON_Delete(obj);return bad_input(req);}
     fill_layer_colors(obj,&p);
-    cJSON_Delete(obj);
     dd_profile *data=profile_copy();
-    if(!data)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
+    if(!data){cJSON_Delete(obj);return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");}
+    valid=!shared || (create && check_shared_layer(obj,data,&l));
+    cJSON_Delete(obj);
+    if(!valid){free(data);return bad_input(req);}
     esp_err_t result=dd_edit(data,&l,&p,create)?profile_write(req,data):ESP_ERR_INVALID_ARG;
     free(data);
     return apply_result(req,result,l.uuid_str);

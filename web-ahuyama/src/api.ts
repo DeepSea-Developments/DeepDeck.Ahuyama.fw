@@ -1,4 +1,5 @@
 import {currentEffect,payload,type Effect,type Bank,type Wake} from './lighting'
+import type {ResolvedLayer} from './share'
 import {waves, rows, knobActions, type Layer} from './deck'
 import {macroData, sameMacro, type MacroList, type Macro} from './macros'
 
@@ -63,7 +64,7 @@ async function readLayer(uuid:string){
 export async function load():Promise<Snapshot>{
   const first=await health()
   const names=await request<LayerIndex>('layers/layer_names')
-  const management=names.limit&&names.nameBytes?{limit:names.limit,nameBytes:names.nameBytes}:undefined
+  const management=names.limit&&names.nameBytes?{limit:names.limit,nameBytes:names.nameBytes,share:names.share}:undefined
   if(names.data.length!==first.layers||new Set(names.data.map(l=>l.uuid)).size!==first.layers)throw Error(stale)
   const layers:Layer[]=[]
   for(const {uuid} of names.data)layers.push(await readLayer(uuid))
@@ -105,9 +106,9 @@ export async function saveLayer(next:Layer, previous:Layer, revision:number){
   return health()
 }
 
-type Management = {limit:number,nameBytes:number}
+type Management = {limit:number,nameBytes:number,share?:number}
 type LayerIndex = Partial<Management>&{data:{uuid:string}[]}
-export type LayerOp = 'switch'|'move'|'delete'|'rename'|'enable'|'disable'|'duplicate'|'new'
+export type LayerOp = 'switch'|'move'|'delete'|'rename'|'enable'|'disable'|'duplicate'|'new'|'import'
 
 function makeLayer(source:Layer, name:string, blank:boolean){
   const layer=structuredClone(source)
@@ -125,20 +126,22 @@ function makeLayer(source:Layer, name:string, blank:boolean){
 }
 
 // Reads use the saved IDs even when a physical control changed the active index.
-export async function manageLayer(snapshot:Snapshot, selected:number, op:LayerOp, name='', to?:number){
+export async function manageLayer(snapshot:Snapshot, selected:number, op:LayerOp, name='', to?:number, shared?:ResolvedLayer){
   const {management,health:{revision}}=snapshot
   const layers=snapshot.layers.slice()
   const source=layers[selected]
   const uuid=source.uuid
   const enabled=layers.filter(l=>l.active).length
-  if(!management||((op==='new'||op==='duplicate')&&layers.length>=management.limit)||
+  if(!management||((op==='new'||op==='duplicate'||op==='import')&&layers.length>=management.limit)||
     (op==='switch'&&!source.active)||((op==='delete'||op==='disable')&&source.active&&enabled===1))
     throw Error('Check the available and enabled layers.')
   await checkRevision(revision)
   let active=selected
-  if(op==='new'||op==='duplicate'){
-    const layer=makeLayer(source,name,op==='new')
-    const result=await request<{saved:boolean,uuid:string}>('layers','POST',layer,revision)
+  if(op==='new'||op==='duplicate'||op==='import'){
+    if(op==='import'&&(!shared||management.share!==1))throw Error('Layer sharing is unavailable.')
+    const layer=shared?{...shared.layer,name}:makeLayer(source,name,op==='new')
+    const body=shared?{...layer,share:1,dependencies:shared.dependencies}:layer
+    const result=await request<{saved:boolean,uuid:string}>('layers','POST',body,revision)
     if(!result.saved||!result.uuid||layers.some(l=>l.uuid===result.uuid))throw Error(stale)
     const saved=await readLayer(result.uuid)
     if(!sameLayer({...layer,uuid:result.uuid},saved))throw Error(stale)

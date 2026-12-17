@@ -1,10 +1,13 @@
 """Exercise the packaged Svelte layer controls against an isolated fake deck."""
 import copy
+import json
 from playwright.sync_api import sync_playwright
 from test_editor import ROOT, layers, status, effects, wake, macros
 
 def test():
     device=copy.deepcopy(layers)
+    device['aa0000']['gesture_map']=dict(device['aa0000']['gesture_map'],up=500)
+    bank=copy.deepcopy(macros)
     state=dict(status,unlocked=True)
     origin='http://layers.invalid/'
     writes=[]
@@ -17,9 +20,9 @@ def test():
         if path=='':return r.fulfill(path=ROOT/'dist/deepdeck.html',content_type='text/html')
         if path=='api/health':return r.fulfill(json=state)
         if path=='api/layers/layer_names':
-            return r.fulfill(json=dict(data=[{'uuid':u} for u in device],limit=10,nameBytes=14))
+            return r.fulfill(json=dict(data=[{'uuid':u} for u in device],limit=10,nameBytes=14,share=1))
         if path.startswith('api/layers?uuid='):return r.fulfill(json=device[path.split('=')[1]])
-        if path=='api/macros':return r.fulfill(json={'macros':macros})
+        if path=='api/macros':return r.fulfill(json={'macros':bank})
         if path=='api/led':return r.fulfill(json=dict(effects[8],effects=list(effects.values())))
         if path=='api/proximity':return r.fulfill(json=wake)
         assert req.method in ('POST','PUT') and path in ('api/layers','api/layers/manage'),(path,req.method)
@@ -45,6 +48,11 @@ def test():
         else:
             if req.method=='POST':
                 assert not uuid and len(device)<10
+                if 'share' in data:
+                    assert data.pop('share')==1
+                    chords={dep['id']:dep['key'] for dep in data.pop('dependencies')}
+                    assert set(chords)==set(range(501,508))|{550}
+                    assert all(chords[m['keycode']]==[k for k in m['key'] if k] for m in bank[:-1])
                 uuid=f"{state['revision']:06x}"
             else:assert uuid in device
             device[uuid]=data
@@ -126,6 +134,82 @@ def test():
             click('Confirm delete')
             assert duplicate not in device and state['layer']==1
             print('PASS switch, copy, validation, retry, reorder, physical layer change, delete')
+            # Export only the selected layer, including macros referenced by knobs and gestures.
+            row('Studio').click()
+            click('Export layer')
+            with p.expect_download() as dl:click('Download layer')
+            file=json.loads(dl.value.path().read_bytes())
+            assert set(file)=={'format','version','layer','macros'}
+            assert file['layer']==device['aa0000'] and 'uuid' not in file['layer']
+            assert {m['id'] for m in file['macros']}==set(range(500,508))
+            assert all(m['name']!='CustomMacro' for m in file['macros'])
+            # A recipient uses a different macro slot for the same chord.
+            bank[0]['keycode']=550
+            for item in device.values():
+                for i in range(4):
+                    for key in item['row'+str(i)]:
+                        if key['key_code']==500:key['key_code']=550
+                for field in ['left_encoder_map','right_encoder_map','gesture_map']:
+                    for control,code in item[field].items():
+                        if code==500:item[field][control]=550
+            state['revision']+=1
+            p.reload()
+            click('Manage layers')
+            def upload(value):
+                p.get_by_label('Layer file').set_input_files(dict(name='test.ddlayer',mimeType='application/json',
+                    buffer=json.dumps(value).encode()))
+                ready()
+            before=copy.deepcopy(device)
+            count=len(writes)
+            upload(dict(file,version=2))
+            p.locator('.banner').filter(has_text='version 1').wait_for()
+            click('Dismiss')
+            invalid=copy.deepcopy(file)
+            invalid['layer']['row2'][2]['color']='blue'
+            upload(invalid)
+            p.locator('.banner').filter(has_text='Invalid layer').wait_for()
+            click('Dismiss')
+            blocked=copy.deepcopy(file)
+            blocked['layer']['row2'][2]['key_code']=601
+            blocked['macros'][0]['key']=[229,16]
+            upload(blocked)
+            p.get_by_text('Unsupported action 601',exact=False).wait_for()
+            p.get_by_text('Create this macro first.',exact=False).wait_for()
+            name.fill('Other')
+            assert button('Add layer').is_disabled()
+            click('Cancel')
+            upload(file)
+            assert button('Add layer').is_disabled()
+            p.get_by_text('Review 32 controls').click()
+            p.get_by_text('Gesture up · Copy').wait_for()
+            p.get_by_text('Left knob Long press · Copy').wait_for()
+            p.get_by_text('Copy (550)',exact=False).wait_for()
+            p.set_viewport_size(dict(width=320,height=640))
+            width()
+            name.fill('Received')
+            click('Cancel')
+            assert len(writes)==count and before==device
+            upload(file)
+            name.fill('Received')
+            fail.append(500)
+            click('Add layer')
+            assert before==device and name.input_value()=='Received'
+            click('Dismiss')
+            click('Add layer')
+            imported=list(device)[-1]
+            expected=copy.deepcopy(file['layer'])
+            expected['name']='Received'
+            expected['row0'][0]['key_code']=550
+            for field in ['left_encoder_map','right_encoder_map']:
+                expected[field]['long_press']=550
+            expected['gesture_map']['up']=550
+            assert device[imported]==expected
+            for uuid,layer in before.items():assert device[uuid]==layer
+            assert bank[0]['keycode']==550
+            click('Delete')
+            click('Confirm delete')
+            assert before==device
+            print('PASS single-layer transfer, controls, ID remap, dependency blockers, cancel and retry')
             p.set_viewport_size(dict(width=320,height=640))
             width()
             for layer in ('Editing video','Numpad'):

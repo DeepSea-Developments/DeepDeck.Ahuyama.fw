@@ -200,6 +200,20 @@ static void exercise_layers(void)
     strcpy(copy.key_map_names[2][1],"Shift");
     strcpy(copy.uuid_str,"dup");
     assert(dd_edit(&layout,&copy,&colors,true));
+    bool needed[DD_LIMIT_MACRO]={0};
+    assert(!dd_share_dependencies(&layout,&copy,needed)); // A name collision.
+    strcpy(copy.name,"Layout");
+    assert(dd_share_dependencies(&layout,&copy,needed) && needed[0]);
+    copy.left_encoder_map[0]=601;
+    assert(!dd_share_dependencies(&layout,&copy,needed));
+    copy.left_encoder_map[0]=240;
+    copy.gesture_map[5]=599;
+    assert(!dd_share_dependencies(&layout,&copy,needed));
+    copy.gesture_map[5]=402;
+    copy.key_map[3][3]=65535;
+    assert(!dd_share_dependencies(&layout,&copy,needed));
+    copy.key_map[3][3]=174;
+    assert(dd_share_dependencies(&layout,&copy,needed));
     copy.active=false;
     for(unsigned i=2;i<MAX_LAYER;i++){
         snprintf(copy.uuid_str,sizeof copy.uuid_str,"id%u",i);
