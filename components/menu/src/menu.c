@@ -106,7 +106,8 @@ static menu_ret menu_disconnect_ble(void)
     disconnect_ble();
     return mret_exit;
 }
-char menu_main_description[6][MENU_CHAR_NUM] =
+static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
+char menu_main_description[7][MENU_CHAR_NUM] =
     {
         //"Bluetooth",
         "LED configuration",
@@ -115,11 +116,12 @@ char menu_main_description[6][MENU_CHAR_NUM] =
         "DancingBerlin",
         //"Go to Sleep",
         "Exit",
-        "Disconnect BLE"};
+        "Disconnect BLE", "Edit code"};
 menu_item_t m_main_array[] =
     {
         // Descripción                 //Acción             //Siguiente menu      ó     //Función
         //  {menu_main_description[0],    MA_MENU,                BLUETOOTH_MENU,             0},
+        {menu_main_description[6], MA_FUNCTION, NONE, &menu_pair},
         {menu_main_description[0], MA_MENU, LED_MODE_MENU, 0},
         {menu_main_description[1], MA_MENU, LED_BRIGHTNESS_MENU, 0},
 #ifdef SCREENSAVER_MENU_ENABLED
@@ -715,7 +717,7 @@ menu_ret menu_send_rgb_mode(uint8_t mode)
 
   led_mode.mode = mode;
 
-  nvs_save_led_mode(led_mode);
+  if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
   xQueueSend(keyled_q, &led_mode, 0);
 
   return mret_none;
@@ -753,7 +755,7 @@ static menu_ret menu_set_brightness(uint8_t percent)
 
   led_mode.brightness = percent;
 
-  nvs_save_led_mode(led_mode);
+  if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
   xQueueSend(keyled_q, &led_mode, 0);
 
   ESP_LOGI("MENU_LED", "brightness set to %d%%", percent);

@@ -260,9 +260,9 @@ void read_gesture()
 			ESP_LOGD("Gesture", "_NEAR");
 		}
 
-		dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
-		gesture_command(gesture,
-						dd_layer_lst.item[current_layout].gesture_map);
+		dd_layer selected; profile_current(&selected);
+		if (!dd_input_test(26+gesture)) gesture_command(gesture,
+						selected.gesture_map);
 	}
 	else
 	{

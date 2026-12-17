@@ -37,6 +37,9 @@ static bool in_range(cJSON *v, int min, int max)
     return cJSON_IsNumber(v) && v->valueint>=min && v->valueint<=max && v->valuedouble==v->valueint;
 }
 
+#include "owner.inc"
+#include "mapping_api.inc"
+
 static bool merge_led(cJSON *obj, rgb_mode_t *led)
 {
     if (!obj || !obj->child) return false;
@@ -66,18 +69,21 @@ static bool merge_led(cJSON *obj, rgb_mode_t *led)
 
 static esp_err_t led_api(httpd_req_t *req)
 {
-    httpd_resp_set_hdr(req,"Access-Control-Allow-Origin","*");
+    if(req->method!=HTTP_GET && !approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing");
     rgb_mode_t led;
     if (nvs_load_led_mode(&led)!=ESP_OK) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED read failed");
+    bool queued=true;
     if (req->method == HTTP_POST) {
         cJSON *obj=read_object(req,512);
         bool ok=merge_led(obj,&led);
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid LED settings");
-        if (nvs_save_led_mode(led)!=ESP_OK || !keyled_q || !xQueueSend(keyled_q,&led,pdMS_TO_TICKS(80)))
-            return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED apply failed");
+        if (nvs_save_led_mode(led)!=ESP_OK)
+            return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED save failed");
+        queued=keyled_q && xQueueOverwrite(keyled_q,&led);
     }
     cJSON *o=cJSON_CreateObject();
+    if(req->method==HTTP_POST)cJSON_AddBoolToObject(o,"lightingQueued",queued);
     cJSON_AddNumberToObject(o,"mode",led.mode);
     cJSON_AddNumberToObject(o,"brightness",led.brightness);
     cJSON_AddNumberToObject(o,"H",led.H);
@@ -94,7 +100,7 @@ static esp_err_t led_api(httpd_req_t *req)
 
 static esp_err_t proximity_api(httpd_req_t *req)
 {
-    httpd_resp_set_hdr(req,"Access-Control-Allow-Origin","*");
+    if(req->method!=HTTP_GET && !approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing");
     bool enabled;
     uint8_t threshold;
     proximity_wake_get(&enabled,&threshold);
@@ -148,6 +154,7 @@ static bool parse_layer(cJSON *obj, dd_layer *l, bool create)
         if (!cJSON_IsString(uuid)||!uuid->valuestring[0]||strlen(uuid->valuestring)>=sizeof(l->uuid_str)) return false;
         strcpy(l->uuid_str,uuid->valuestring);
     }
+    if(!cJSON_IsBool(cJSON_GetObjectItem(obj,"active")))return false;
     l->active=cJSON_IsTrue(cJSON_GetObjectItem(obj,"active"));
     for(int r=0;r<ROWS;++r) {
         char field[]="row0"; field[3]+=r;
@@ -168,7 +175,7 @@ static bool parse_layer(cJSON *obj, dd_layer *l, bool create)
 
 static esp_err_t save_layer_api(httpd_req_t *req)
 {
-    httpd_resp_set_hdr(req,"Access-Control-Allow-Origin","*");
+    if(req->method!=HTTP_GET && !approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing");
     cJSON *obj=read_object(req,8192);
     bool create=req->method==HTTP_POST;
     dd_layer l={0};
@@ -178,20 +185,23 @@ static esp_err_t save_layer_api(httpd_req_t *req)
     }
     dd_palette p;
     palette_load(l.uuid_str,&p);
-    dd_palette previous=p;
+    cJSON *color=cJSON_GetObjectItem(obj,"layer_color");
+    dd_key_color_t check;
+    bool valid=!color||(cJSON_IsString(color)&&hex_to_color(color->valuestring,&check));
+    for(int r=0;r<ROWS;r++){
+        char field[]="row0";field[3]+=r;
+        cJSON *key;
+        cJSON_ArrayForEach(key,cJSON_GetObjectItem(obj,field)){
+            color=cJSON_GetObjectItem(key,"color");
+            if(color && (!cJSON_IsString(color)||!hex_to_color(color->valuestring,&check)))valid=false;
+        }
+    }
+    if(!valid){cJSON_Delete(obj);return bad_input(req);}
     fill_layer_colors(obj,&p);
     cJSON_Delete(obj);
-    esp_err_t result=create?nvs_create_layer(l):nvs_update_layer(l);
-    if(result!=ESP_OK) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Layer save failed");
-    if(memcmp(&p,&previous,sizeof(p)) && palette_save(l.uuid_str,&p)!=ESP_OK)
-        return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Layer saved but colors failed");
-    palette_refresh();
-    rgb_mode_t mode;
-    nvs_load_led_mode(&mode);
-    xQueueSend(keyled_q,&mode,pdMS_TO_TICKS(80));
-    xQueueSend(layer_recieve_q,&current_layout,0);
-    cJSON *o=cJSON_CreateObject();
-    cJSON_AddStringToObject(o,"uuid",l.uuid_str);
-    cJSON_AddBoolToObject(o,"saved",true);
-    return respond_json(req,o);
+    dd_profile *data=profile_copy();
+    if(!data)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
+    esp_err_t result=dd_edit(data,&l,&p,create)?profile_commit(data):ESP_ERR_INVALID_ARG;
+    free(data);
+    return apply_result(req,result,l.uuid_str);
 }

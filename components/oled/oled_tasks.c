@@ -87,8 +87,8 @@ void update_oled(void)
 		erase_area(0, 13, 128, 22);
 		u8g2_SetFont(&u8g2, u8g2_font_courB18_tf);
 
-		dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
-		u8g2_DrawStr(&u8g2, 0, 33, dd_layer_lst.item[curr_layout].name);
+		dd_layer selected; profile_current(&selected);
+		u8g2_DrawStr(&u8g2, 0, 33, selected.name);
 
 		erase_area(0, 35, 128, 29);
 		u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
@@ -96,7 +96,7 @@ void update_oled(void)
 		{
 			for (int j = 0; j < MATRIX_ROWS; j++)
 			{
-				u8g2_DrawStr(&u8g2, j * 32, 42 + i * 7, dd_layer_lst.item[curr_layout].key_map_names[i][j]);
+				u8g2_DrawStr(&u8g2, j * 32, 42 + i * 7, selected.key_map_names[i][j]);
 			}
 		}
 
@@ -164,7 +164,7 @@ void update_oled(void)
 void ble_connected_oled(void)
 {
 
-	dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
+	dd_layer selected; profile_current(&selected);
 	u8g2_ClearBuffer(&u8g2);
 	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
 	u8g2_DrawStr(&u8g2, 0, 6, GATTS_TAG);
@@ -179,14 +179,14 @@ void ble_connected_oled(void)
 	u8g2_DrawStr(&u8g2, 40 + offset_x_batt, 8 + offset_y_batt, current_ip);
 
 	u8g2_SetFont(&u8g2, u8g2_font_courB18_tf);
-	u8g2_DrawStr(&u8g2, 0, 33, dd_layer_lst.item[curr_layout].name);
+	u8g2_DrawStr(&u8g2, 0, 33, selected.name);
 
 	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
 	for (int i = 0; i < MATRIX_COLS; i++)
 	{
 		for (int j = 0; j < MATRIX_ROWS; j++)
 		{
-			u8g2_DrawStr(&u8g2, j * 32, 42 + i * 7, dd_layer_lst.item[curr_layout].key_map_names[i][j]);
+			u8g2_DrawStr(&u8g2, j * 32, 42 + i * 7, selected.key_map_names[i][j]);
 		}
 	}
 

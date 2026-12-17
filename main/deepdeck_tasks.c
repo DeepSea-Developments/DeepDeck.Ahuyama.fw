@@ -135,7 +135,19 @@ void oled_task(void *pvParameters)
 		switch (deepdeck_status)
 		{
 		case S_NORMAL: // Normal mode, showing the keys
-			if (halBLEIsConnected() == 0)
+			if (dd_pair_code() || dd_testing()) {
+                char message[24];
+                if(dd_testing())snprintf(message,sizeof message,"Input %02u",dd_test_event()&63u);
+                else snprintf(message,sizeof message,"%06u",dd_pair_code());
+                u8g2_ClearBuffer(&u8g2);
+                u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
+                u8g2_DrawStr(&u8g2,1,10,dd_testing()?"Testing / HID paused":"DeepDeck edit code");
+                u8g2_SetFont(&u8g2,u8g2_font_courB18_tf);
+                u8g2_DrawStr(&u8g2,1,42,message);
+                u8g2_SendBuffer(&u8g2);
+                CON_LOG_FLAG=true;
+            }
+            else if (halBLEIsConnected() == 0)
 			{
 				if (CON_LOG_FLAG == false)
 				{
@@ -275,14 +287,27 @@ void main_task(void *pvParameters)
 	ESP_LOGI("MAIN_TASK", "INTO MAIN TASK");
 	while (1)
 	{
-		// Check if there are things in the key queue, if not, continue polling.
+        if (dd_take_release()) {
+            uint8_t neutral[REPORT_LEN]={0};
+            _lock_acquire(&held_lock);
+            memset(&active_keys,0,sizeof active_keys);
+            if (keyboard_q) {
+                xQueueReset(keyboard_q);
+                xQueueSend(keyboard_q,neutral,0);
+            }
+            _lock_release(&held_lock);
+            if (media_q) {xQueueReset(media_q);xQueueSend(media_q,neutral,0);}
+            if (mouse_q) {xQueueReset(mouse_q);xQueueSend(mouse_q,neutral,0);}
+        }
+        // Check if there are things in the key queue, if not, continue polling.
 		if (keys_q)
 		{
 			if (xQueueReceive(keys_q, &key_event, 0))
 			{
 				if (key_event.event == KEY_PRESSED) screensaver_wake();
-				dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
-				keys_get_report_from_event(&dd_layer_lst.item[current_layout], key_event, report_state);
+				dd_layer selected; profile_current(&selected);
+				if (!dd_input_test(key_event.event==KEY_PRESSED ? key_event.key_pos+1 : 0))
+                    keys_get_report_from_event(&selected, key_event, report_state);
 			}
 		}
 
@@ -294,7 +319,11 @@ void rgb_leds_task(void *pvParameters)
 {
 
 	rgb_key_led_init();
-	rgb_notification_led_init();
+    rgb_notification_led_init();
+    rgb_mode_t initial;
+    nvs_load_led_mode(&initial);
+    if (!keyled_q) { ESP_LOGE("LED","No queue"); vTaskDelete(NULL); return; }
+    xQueueOverwrite(keyled_q,&initial);
 	while (1)
 	{
 		key_led_modes();
@@ -350,9 +379,12 @@ void encoder_report(void *pvParameters)
 			// EEP_SLEEP = false;
 			//  Check if both encoder are pushed, to enter settings mode.
 
-			if (deepdeck_status == S_SETTINGS)
-			{
-				menu_command((encoder_state_t)encoder1_status);
+			if (encoder1_status && dd_input_test(16+encoder1_status)) {
+                // Identification mode never dispatches the mapped action.
+            }
+            else if (deepdeck_status == S_SETTINGS)
+            {
+                menu_command((encoder_state_t)encoder1_status);
 			}
 			else if (encoder1_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_b))
 			{
@@ -362,9 +394,9 @@ void encoder_report(void *pvParameters)
 			}
 			else
 			{
-				dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
+				dd_layer selected; profile_current(&selected);
 				encoder_command(encoder1_status,
-								dd_layer_lst.item[current_layout].left_encoder_map);
+								selected.left_encoder_map);
 			}
 			past_encoder1_state = encoder1_status;
 		}
@@ -384,7 +416,8 @@ void encoder_report(void *pvParameters)
 			DEEP_SLEEP = false;
 
 			// Check if both encoder are pushed, to enter settings mode.
-			if (encoder2_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_a))
+			if (encoder2_status && dd_input_test(21+encoder2_status)) {}
+            else if (encoder2_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_a))
 			{
 				// Enter Setting mode.
 				deepdeck_status = S_SETTINGS;
@@ -392,9 +425,9 @@ void encoder_report(void *pvParameters)
 			}
 			else
 			{
-				dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
+				dd_layer selected; profile_current(&selected);
 				encoder_command(encoder2_status,
-								dd_layer_lst.item[current_layout].right_encoder_map);
+								selected.right_encoder_map);
 			}
 
 			past_encoder2_state = encoder2_status;

@@ -1,0 +1,150 @@
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#define SHORT_UUID_STR_LEN 7
+#define DEFAULT_LAYERS 1
+#define MACROS_DEFAULT_NUM 1
+#include "model.h"
+typedef struct {dd_macros *item;size_t size;} dd_macros_lst_t;
+typedef struct {dd_layer *item;size_t size;} dd_layer_lst_t;
+#include "profile_core.h"
+#include "macro_lookup.h"
+#include "report.h"
+
+typedef int nvs_handle_t;
+typedef int esp_err_t;
+enum {ESP_OK,ESP_ERR_NVS_NOT_FOUND,ESP_ERR_INVALID_CRC,ESP_ERR_NO_MEM,
+      ESP_ERR_NOT_FOUND,ESP_ERR_INVALID_ARG,ESP_ERR_INVALID_STATE,NVS_READONLY,NVS_READWRITE};
+static dd_profile disk[2], pending;
+static int pending_id,fail;
+static dd_layer_lst_t dd_layer_list;
+static dd_macros_lst_t dd_macros_list;
+static uint8_t current_layout;
+static const dd_layer default_layer[]={{.uuid_str="aaa",.name="Main",.active=true}};
+static const dd_macros_static default_macros[]={{.keycode=500,.name="Copy",.key={224,6}}};
+static void nvs_load_layer(void){
+    dd_layer_list.item=malloc(sizeof(dd_layer));dd_layer_list.size=1;
+    assert(dd_layer_list.item);
+    *dd_layer_list.item=default_layer[0];
+}
+static void nvs_load_macros(void){
+    dd_macros_list.item=calloc(1,sizeof(dd_macros));dd_macros_list.size=1;
+    assert(dd_macros_list.item);
+    dd_macros_list.item->keycode=500;dd_macros_list.item->key_len=2;
+    dd_macros_list.item->key=malloc(4);assert(dd_macros_list.item->key);memcpy(dd_macros_list.item->key,default_macros[0].key,4);
+}
+static void legacy_palette(const char *s,dd_palette *p){memset(p,0,sizeof *p);}
+static void legacy_proximity(bool *e,uint8_t *t){}
+static void legacy_timeout(uint16_t *s){}
+static void rgb_mode_defaults(rgb_mode_t *v){*v=(rgb_mode_t){.speed=50,.brightness=50};}
+#define legacy_led rgb_mode_defaults
+static int nvs_open(const char *ns,int mode,int *h){*h=1;return 0;}
+static void nvs_close(int h){}
+static int nvs_get_blob(int h,const char *key,void *p,size_t *n){
+    dd_profile *d=&disk[*key-'a'];
+    if(!d->generation)return ESP_ERR_NVS_NOT_FOUND;
+    memcpy(p,d,*n);return 0;
+}
+static int nvs_set_blob(int h,const char *key,const void *p,size_t n){
+    pending_id=*key-'a';memcpy(&pending,p,n);return fail==1?ESP_ERR_NO_MEM:0;
+}
+static int nvs_commit(int h){
+    if(fail==2)return ESP_ERR_NO_MEM;
+    disk[pending_id]=pending;return 0;
+}
+#include "profile_store.inc"
+
+static void reboot(void){
+    free(live);live=NULL;current_layout=0;recovery=false;
+    assert(profile_init()==ESP_OK && dd_valid(live));
+}
+static void exercise_reports(void){
+    uint8_t out[REPORT_LEN];dd_held held={0};
+    dd_macros_lst_t table=dd_macros_list;
+    assert(!dd_resolve(560,table).length && !dd_resolve(0,table).length);
+    assert(!dd_resolve(500,(dd_macros_lst_t){0}).length);
+    for(int i=0;i<32;i++){
+        dd_chord tap=dd_resolve(i+4,table);
+        assert(dd_compose(&held,&tap,out) && out[2]==i+4);
+        assert(dd_compose(&held,NULL,out)&&!out[2]);
+    }
+    held.slot[0]=dd_resolve(500,table);
+    held.slot[1]=dd_resolve(224,table);
+    held.slot[2]=dd_resolve(6,table);
+    dd_chord overlay={{20,0,21},3};
+    assert(dd_compose(&held,&overlay,out)&&out[0]==1&&out[2]==6&&out[3]==20&&!out[4]);
+    held.slot[0]=(dd_chord){0};
+    assert(dd_compose(&held,NULL,out)&&out[0]==1&&out[2]==6);
+    assert(!dd_compose(&held,&(dd_chord){{3,165},2},out));
+    for(int i=0;i<16;i++)held.slot[i]=dd_resolve(4+i,table);
+    assert(!dd_compose(&held,&(dd_chord){{20,21,22},3},out));
+    dd_macros m={.keycode=500,.key_len=13,.key=(uint16_t[]){4}};
+    assert(!dd_resolve(500,(dd_macros_lst_t){&m,1}).length);
+    m.key=NULL;assert(!dd_resolve(500,(dd_macros_lst_t){&m,1}).length);
+}
+int main(void){
+    reboot();assert(!recovery && profile_revision()==1);
+    exercise_reports();
+    dd_layer temp={.uuid_str="bbb",.name="Temporary",.active=true};
+    dd_palette colors={.layer_color={10,20,30}};
+    for(int i=0;i<1000;i++){
+        dd_profile *p=profile_copy();assert(p);
+        assert(!dd_remove(p,"aaa") && !dd_edit(p,&temp,&colors,false));
+        assert(dd_edit(p,&temp,&colors,true) && !dd_edit(p,&temp,&colors,true));
+        assert(profile_commit(p)==0 && dd_valid(live));
+        profile_step(1);assert(current_layout==1);
+        dd_layer current;profile_current(&current);
+        assert(!strcmp(current.uuid_str,"bbb"));
+        p->macro[0].key[1]=7;
+        assert(dd_edit(p,&temp,&colors,false) && !profile_commit(p));
+        assert(dd_resolve(500,dd_macros_list).code[1]==7);
+        assert(dd_remove(p,"bbb") && !profile_commit(p) && current_layout==0);
+        free(p);
+        reboot();assert(live->count==1 && current_layout==0);
+    }
+    puts("PASS 1000 create, select, update, delete, reload cycles");
+    unsigned before=profile_revision();
+    for(fail=1;fail<=2;fail++){
+        assert(nvs_save_screensaver_secs(30)!=ESP_OK);
+        reboot();assert(profile_revision()==before && live->timeout==60);
+    }
+    fail=0;
+    assert(profile_failures()==2);
+    assert(!nvs_save_screensaver_secs(30));assert(!profile_undo() && live->timeout==60);
+    disk[slot].crc^=1;reboot();assert(profile_recovered()&&live->timeout==30);
+    disk[slot].crc^=1;reboot();assert(profile_recovered());
+    puts("PASS storage write and commit failure, undo and corrupt-slot recovery");
+    dd_palette palette;
+    palette_load("aaa",&palette);palette_load("new",&palette);palette_for_index(255,&palette);
+    profile_step(0);profile_step(-1);profile_read_begin();profile_read_end();
+    bool en;uint8_t threshold;uint16_t seconds;
+    rgb_mode_t led;
+    assert(!nvs_load_led_mode(&led));led.brightness=0;
+    assert(!nvs_save_led_mode(led));assert(!nvs_load_led_mode(&led)&&!led.brightness);
+    assert(!nvs_save_proximity_wake(false,15));
+    assert(!nvs_load_proximity_wake(&en,&threshold)&&!en&&threshold==15);
+    assert(!nvs_load_screensaver_secs(&seconds));
+    dd_profile *stale=profile_copy();
+    assert(!nvs_save_screensaver_secs(60));
+    assert(profile_commit(stale)==ESP_ERR_INVALID_STATE);free(stale);
+    dd_profile *p=profile_copy();assert(p);profile_defaults(p);
+    assert(dd_known(p,500)&&!dd_known(p,501));
+    p->layer[0].active=false;assert(dd_pick(p,"")==-1);
+    assert(profile_commit(p)!=0);
+    profile_defaults(p);
+    p->layer[0].key_map[0][0]=501;assert(profile_commit(p)!=0);
+    profile_defaults(p);p->macro[0].key[0]=250;assert(profile_commit(p)!=0);
+    profile_defaults(p);p->layer[0].uuid_str[1]='?';assert(profile_commit(p)!=0);
+    profile_defaults(p);p->macros=2;p->macro[1]=p->macro[0];assert(profile_commit(p)!=0);
+    profile_defaults(p);p->layer[0].left_encoder_map[0]=555;assert(profile_commit(p)!=0);
+    profile_defaults(p);p->layer[0].gesture_map[0]=555;assert(profile_commit(p)!=0);
+    profile_defaults(p);p->led.mode=6;assert(profile_commit(p)!=0);
+    profile_defaults(p);p->macro[0].length=13;assert(profile_commit(p)!=0);
+    profile_defaults(p);p->macros=0;p->layer[0].key_map[0][0]=500;assert(profile_commit(p)!=0);
+    assert(profile_commit(NULL)==ESP_ERR_NO_MEM);
+    free(p);free(live);
+    puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
+}

@@ -30,3 +30,8 @@ idf_component_register(SRCS  "spiffs.c" "main.c"
                     spiffs_create_partition_image(www_0 ../spiffs_image FLASH_IN_PROJECT)
 
 set(COMPONENT_REQUIRES driver bootloader_support)
+
+option(DEEPDECK_BENCH "Enable temporary USB hardware fixture" OFF)
+if(DEEPDECK_BENCH)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DD_BENCH_USB=1)
+endif()

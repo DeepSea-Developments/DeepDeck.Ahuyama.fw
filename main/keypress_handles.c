@@ -65,7 +65,9 @@ static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t
     if (pos >= MATRIX_ROWS * MATRIX_COLS) return;
     _lock_acquire(&held_lock);
     dd_chord saved = INPUT_STATE->slot[pos];
+    profile_read_begin();
     INPUT_STATE->slot[pos] = down ? dd_resolve(action, nvs_get_macros_lst()) : (dd_chord){0};
+    profile_read_end();
     if (!dd_compose(INPUT_STATE, NULL, report))
     {
         // Never send a partial chord if there is no room.
@@ -79,7 +81,9 @@ static void dd_press_or_release(uint8_t pos, uint16_t action, bool down, uint8_t
 void dd_keyboard_tap(uint16_t action)
 {
     _lock_acquire(&held_lock);
+    profile_read_begin();
     dd_chord extra = dd_resolve(action, nvs_get_macros_lst());
+    profile_read_end();
     uint8_t press[REPORT_LEN], release[REPORT_LEN];
     if (INPUT_QUEUE && extra.length && dd_compose(INPUT_STATE, &extra, press)
         && dd_compose(INPUT_STATE, NULL, release) && memcmp(press, release, REPORT_LEN)
@@ -268,13 +272,14 @@ void keyboard_config(void)
 		.interval_time = INTERVAL_TIMEOUT,
 		.long_time = LONG_PRESS_TIMEOUT};
 
-	dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
+	dd_layer selected;
+    profile_current(&selected);
 
 	for (uint8_t i = 0; i < MATRIX_ROWS; i++)
 	{
 		for (uint8_t j = 0; j < MATRIX_COLS; j++)
 		{
-			uint16_t keycode = dd_layer_lst.item[current_layout].key_map[i][j];
+			uint16_t keycode = selected.key_map[i][j];
 
 			if (keycode >= TAPDANCE_BASE_VAL && keycode < TAPDANCE_MAX_VAL)
 			{
@@ -293,74 +298,13 @@ void keyboard_config(void)
 // adjust current layer
 void layer_adjust(uint16_t keycode)
 {
-
-	dd_layer_lst_t dd_layer_lst = nvs_get_layer_lst();
-	uint8_t layers_num = dd_layer_lst.size;
-
-	if (layer_hold_flag == 0)
-	{
-		switch (keycode)
-		{
-		case DEFAULT:
-			current_layout = 0;
-			break;
-
-		case LOWER:
-			if (current_layout == 0)
-			{
-				for (int m = (layers_num - 1); m > 0; m--)
-				{
-					if (dd_layer_lst.item[m - current_layout].active)
-					{
-						current_layout = m;
-						break;
-					}
-				}
-			}
-			else
-			{
-				current_layout--;
-			}
-
-			break;
-
-		case RAISE:
-
-			if (current_layout == (layers_num - 1))
-			{
-				current_layout = 0;
-				break;
-			}
-			if (current_layout < (layers_num - 1))
-			{
-				if (dd_layer_lst.item[current_layout + 1].active)
-				{
-					current_layout++;
-					break;
-				}
-				else
-				{
-					current_layout = 0;
-					break;
-				}
-			}
-			current_layout++;
-
-			break;
-		}
-#ifdef OLED_ENABLE
-		xQueueSend(layer_recieve_q, &current_layout, (TickType_t)0);
-#endif
-
-#ifdef RGB_LEDS
-		rgb_mode_t led_mode;
-		nvs_load_led_mode(&led_mode);
-		xQueueSend(keyled_q, &led_mode, 0);
-
-#endif
-		ESP_LOGI(TAG, "Layer modified!, Current layer: %d",
-				 current_layout);
-	}
+    if (layer_hold_flag) return;
+    if (keycode!=DEFAULT && keycode!=LOWER && keycode!=RAISE) return;
+    profile_step(keycode==DEFAULT ? 0 : keycode==LOWER ? -1 : 1);
+    if(layer_recieve_q) xQueueSend(layer_recieve_q,&current_layout,0);
+    rgb_mode_t mode;
+    nvs_load_led_mode(&mode);
+    if(keyled_q) xQueueSend(keyled_q,&mode,0);
 }
 
 uint8_t matrix_prev_state[MATRIX_ROWS][MATRIX_COLS] = {0};
@@ -390,8 +334,9 @@ typedef enum
 void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event, uint8_t *report_state)
 {
 	// Send RGB notification on key changed.
-	uint8_t row = key_event.key_pos / MATRIX_ROWS;
-	uint8_t col = key_event.key_pos % MATRIX_ROWS;
+	if (key_event.key_pos >= MATRIX_ROWS*MATRIX_COLS) return;
+    uint8_t row = key_event.key_pos / MATRIX_COLS;
+	uint8_t col = key_event.key_pos % MATRIX_COLS;
 
 	iteration_mode_t iteration_type = NO_ITERATION;
 	uint8_t iteration_times = 1; // Aux variable to iterate several times

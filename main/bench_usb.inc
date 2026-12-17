@@ -39,7 +39,9 @@ static void bench_loop(int id)
     bench_owner=NULL;
     uint8_t report[REPORT_LEN];
     while (xQueueReceive(bench_reports,report,0)) {
-        printf("DD REPORT %02d %u %u %u\n",id,report[0],report[2],report[3]);
+        printf("DD REPORT %02d ",id);
+        for(int i=0;i<REPORT_LEN;i++)printf("%02x",report[i]);
+        printf("\n");
     }
     printf("DD LOOPED %02d\n",id);
 }
@@ -59,6 +61,21 @@ static void bench_task(void *unused)
         }
         line[len]=0;
         if(!strcmp(line,"DD STOP")) break;
+        if(!strcmp(line,"DD PAIR")){
+            dd_pair_start();
+            printf("DD CODE %06u\n",dd_pair_code());
+        }
+        if(!strcmp(line,"DD BLE")){
+            disconnect_ble();printf("DD BLE %d\n",1);
+        }
+        if(strlen(line)==8 && !memcmp(line,"DD ID ",6) && line[6]>='0' && line[6]<='3' && line[7]>='0' && line[7]<='9'){
+            unsigned id=10*(line[6]-'0')+line[7]-'0';
+            if(id>0 && id<=32 && dd_input_test(id))printf("DD ID %u\n",id);
+        }
+        if(!strcmp(line,"DD NEXT")){
+            profile_step(1);
+            printf("DD SELECTED %u\n",current_layout);
+        }
         if(!strcmp(line,"DD LINK") && esp_wifi_disconnect()==ESP_OK) printf("DD LINK REQUEST\n");
         if(!strcmp(line,"DD PING")) printf("DD FIXTURE 1\n");
         if(len==9 && !memcmp(line,"DD SIM ",7) && line[7]>='0' && line[7]<='3' && line[8]>='0' && line[8]<='9') {
@@ -67,7 +84,7 @@ static void bench_task(void *unused)
         }
         if(len==9 && !memcmp(line,"DD RUN ",7) && line[7]>='0' && line[7]<='3' && line[8]>='0' && line[8]<='9') {
             int id=10*(line[7]-'0')+line[8]-'0';
-            if(id<=33 && halBLEIsConnected() && deepdeck_status!=S_SETTINGS) {
+            if(id<=33 && !dd_testing() && halBLEIsConnected() && deepdeck_status!=S_SETTINGS) {
                 bench_run(id);
                 printf("DD DONE %02d\n",id);
             }

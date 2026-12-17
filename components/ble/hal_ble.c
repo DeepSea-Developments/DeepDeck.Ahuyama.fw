@@ -43,7 +43,11 @@ QueueHandle_t media_q;
 static uint16_t hid_conn_id = 0;
 static esp_bd_addr_t bd_addr;
 /** @brief Do we have a secure connection? */
-static bool sec_conn = false;
+static volatile bool sec_conn = false;
+// Request cleanup on the input task rather than blocking the BLE callback.
+static uint32_t input_reset;
+void dd_request_release(void){__atomic_store_n(&input_reset,1,__ATOMIC_RELEASE);}
+bool dd_take_release(void){return __atomic_exchange_n(&input_reset,0,__ATOMIC_ACQ_REL)!=0;}
 /** @brief Callback for HID events. */
 //static void hidd_event_callback(esp_hidd_cb_event_t event, esp_hidd_cb_param_t *param);
 /** @brief Full UUID for the HID service */
@@ -111,6 +115,7 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 	case ESP_HIDD_EVENT_BLE_DISCONNECT:
 		memset(bd_addr,0,sizeof(bd_addr));
 		sec_conn = false;
+        dd_request_release();
 		ESP_LOGI(LOG_TAG, "ESP_HIDD_EVENT_BLE_DISCONNECT");
 		esp_ble_gap_start_advertising(&hidd_adv_params);
 		break;
@@ -140,7 +145,8 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
 		esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
 		break;
 	case ESP_GAP_BLE_AUTH_CMPL_EVT:
-		sec_conn = param->ble_security.auth_cmpl.success;
+		dd_request_release();
+        sec_conn = param->ble_security.auth_cmpl.success;
 		memcpy(bd_addr, param->ble_security.auth_cmpl.bd_addr,
 				sizeof(esp_bd_addr_t));
 		ESP_LOGI(LOG_TAG, "remote BD_ADDR: %08x%04x",

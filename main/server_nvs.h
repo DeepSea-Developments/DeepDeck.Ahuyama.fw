@@ -52,19 +52,9 @@ typedef struct
 } dd_leaderkey_lst_t;
 
 // TODO: Document macro NVS functions
-void nvs_load_macros(void);
 dd_macros_lst_t nvs_get_macros_lst(void);
-esp_err_t nvs_restore_default_macros(void);
-esp_err_t nvs_create_macros(dd_macros macros);
-esp_err_t nvs_update_macros(dd_macros macros);
-esp_err_t nvs_delete_macros(uint16_t keycode);
 
-void nvs_load_layer(void);
-esp_err_t nvs_restore_default_layer();
 dd_layer_lst_t nvs_get_layer_lst(void);
-esp_err_t nvs_create_layer(dd_layer layer);
-esp_err_t nvs_update_layer(dd_layer layer);
-esp_err_t nvs_delete_layer(const char *uuid_str);
 
 void nvs_load_modtap(void);
 dd_modtap_lst_t nvs_get_modtap_lst(void);
@@ -90,10 +80,9 @@ esp_err_t nvs_delete_leaderkey(uint16_t keycode);
 // TODO: Document led functions
 esp_err_t nvs_save_led_mode(rgb_mode_t led_mode);
 esp_err_t nvs_load_led_mode(rgb_mode_t *led_mode);
-esp_err_t nvs_load_rgb_color(rgb_mode_t *led_mode);
 
 esp_err_t nvs_server_prepare(void);
-void nvs_server_init(void);
+esp_err_t nvs_server_init(void);
 
 bool macro_keycode_exist(uint16_t keycode);
 
@@ -107,8 +96,28 @@ typedef struct {
     dd_key_color_t key_map_colors[MATRIX_ROWS][MATRIX_COLS];
     bool key_map[MATRIX_ROWS][MATRIX_COLS]; // derived, never persisted
 } dd_palette;
-void palette_refresh(void);
 void palette_load(const char *uuid, dd_palette *palette);
-esp_err_t palette_save(const char *uuid, const dd_palette *palette);
 void palette_for_index(uint8_t index, dd_palette *palette);
+#include "profile_core.h"
+dd_profile *profile_copy(void);
+esp_err_t profile_commit(dd_profile *);
+esp_err_t profile_undo(void);
+void profile_defaults(dd_profile *);
+void profile_current(dd_layer *);
+void profile_read_begin(void);
+void profile_read_end(void);
+void profile_step(int);
+uint32_t profile_revision(void);
+uint32_t profile_failures(void);
+bool profile_recovered(void);
+void dd_pair_start(void);
+unsigned dd_pair_code(void);
+bool dd_input_test(unsigned id);
+void dd_test_begin(bool active);
+unsigned dd_test_event(void);
+bool dd_testing(void);
+
+void dd_request_release(void);
+bool dd_take_release(void);
+
 #endif

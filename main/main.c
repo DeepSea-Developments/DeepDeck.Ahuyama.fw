@@ -170,8 +170,7 @@ void app_main()
 	esp_log_level_set("*", ESP_LOG_ERROR);
 
 	// Loading layouts from nvs (if found)
-	nvs_server_init();
-	palette_refresh();
+	if (nvs_server_init()!=ESP_OK) { ESP_LOGE("MAIN","Storage unavailable"); return; }
 
 	// activate keyboard BT stack
 	halBLEInit(1, 1, 1, 0);
@@ -227,9 +226,7 @@ void app_main()
 #ifdef RGB_LEDS
 	xTaskCreate(rgb_leds_task, "rgb_leds_task", MEM_LEDS_TASK, NULL, PRIOR_LEDS_TASK, NULL);
 	ESP_LOGI("rgb_leds_task", "initialized");
-	rgb_mode_t mode;
-	nvs_load_led_mode(&mode);
-	xQueueSend(keyled_q, &mode, 0);
+
 
 #endif
 

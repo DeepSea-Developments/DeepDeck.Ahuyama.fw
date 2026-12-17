@@ -1,0 +1,23 @@
+# Phoenix beta 2 development
+
+Build for the original ESP32 Ahuyama with ESP-IDF 5.1.1, the checked-in sdkconfig, dependencies.lock and original single-app partition table. The editor is embedded in the application. No SPIFFS, bootloader or partition update is needed on a compatible beta 1 bench deck.
+
+Run `python3 tests/host.py` with Ubuntu 24.04 and GCC 13. This extracts types and constants from the shipped headers, builds the production report and profile functions with GCC static analysis, and runs gcov, AddressSanitizer and UBSan with an in-memory flash adapter. It covers synthetic storage errors, 1,000 edit cycles, active-ID selection, duplicate actions, held keys and invalid mappings. Hardware scheduling and actual flash power loss require separate tests.
+
+Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` and check it with `python3 tests/image.py beta build/DeepDeck.bin`. Build a temporary fixture separately with `idf.py -B build-test -DDEEPDECK_BENCH=ON build`. Verify with `python3 tests/image.py beta-test build-test/DeepDeck.bin`. Only use that second image on an isolated development board. Its USB testing commands include session approval and synthetic keyboard input. Never distribute it. Release builds contain none of these commands.
+
+## Profile v1
+
+New builds migrate layers, palettes, macros, RGB, proximity and OLED timeout once. The original namespaces are retained. Each profile has two alternating NVS slots, monotonically increasing generations and CRC32. The highest valid generation wins. A prior valid generation enables one-level undo. Restoring an old application shows its legacy settings. A later return to beta 2 resumes the newer slots. Export before downgrading.
+
+The .ddp file is the 4,228-byte, versioned ESP32 profile with no pointers, Wi-Fi credentials or BLE bonds. Treat the file as private. CRC is for corruption detection. Files require matching format, ABI and hardware. Advanced tap dance, mod-tap and leader key data remain in the legacy store with read-only HTTP views. The editor reset affects layers, their colors and macros. Wi-Fi, BLE, display timeout and lighting settings survive a mapping reset.
+
+## Operation
+
+Hold both knobs and choose **Edit code**. The six digits are valid for two minutes and at most five attempts. One browser can edit for 15 minutes. New approval, lock or reset closes the old editing session. Editing uses plain HTTP, so keep the deck on a trusted local network. Status and mapping reads remain public to local clients. Edit approval does not provide transport encryption.
+
+Use **Test controls** with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. The health API returns only the latest event and a sequence counter during an authorized test. Polling can miss closely spaced events. Use paced actions for human tests.
+
+### Bench smoke test
+
+On a single USB-connected development deck with the matching fixture image, install pyserial and run `python3 tests/board.py --port PORT --ip ADDRESS` with its actual serial port and local IP. The fixture listens for 15 minutes from boot. This verifies 68 full report buffers on 32 inputs plus a held-key chord, isolated from BLE. It temporarily sets the OLED timeout to four seconds in RAM. Reboot afterward. For the owner image, the serial fixture commands must be absent. The private Windows hardware suite also checks the BLE Raw Input collection with an isolated foreground receiver.

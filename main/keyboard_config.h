@@ -19,9 +19,9 @@
 #define FIRMWARE_VERSION "0.6.1C"
 #else
 #ifdef DD_BENCH_USB
-#define FIRMWARE_VERSION "0.6.2-b1T"
+#define FIRMWARE_VERSION "0.6.2-b2T"
 #else
-#define FIRMWARE_VERSION "0.6.2-b1"
+#define FIRMWARE_VERSION "0.6.2-b2"
 #endif
 #define SCREENSAVER_SECS 60
 #define PROXIMITY_WAKE

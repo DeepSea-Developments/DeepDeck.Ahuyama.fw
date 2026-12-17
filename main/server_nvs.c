@@ -320,227 +320,34 @@ esp_err_t nvs_macros_list_auto_default(void)
 
     return ret;
 }
-esp_err_t nvs_macros_list_load(dd_macros **list, size_t *list_len)
+// Only used during one-time migration, never for runtime edits.
+static void nvs_load_macros(void)
 {
-    esp_err_t ret = ESP_OK;
-    const char *list_name = MACROS_NAMESPACE;
-    nvs_list_get_len(list_name, list_len);
-
-    // allocate or reallocate space for load list datalist
-    if (*list != NULL)
-    {
-        if (*list_len == 0)
-        {
-            free(*list);
-        }
-        else
-        {
-            *list = (dd_macros *)realloc(*list, sizeof((*list)[0]) * (*list_len));
-        }
+    nvs_macros_list_auto_default();
+    size_t n=0;
+    nvs_list_get_len(MACROS_NAMESPACE,&n);
+    if(!n || n>DD_LIMIT_MACRO)return;
+    dd_macros *rows=calloc(n,sizeof *rows);
+    if(!rows)return;
+    for(size_t i=0;i<n;i++){
+        nvs_dd_macros *item=NULL;
+        size_t bytes=0;
+        if(nvs_list_load_item(MACROS_NAMESPACE,i,(void **)&item,sizeof *item)!=ESP_OK || !item)
+            goto failed;
+        memcpy(rows[i].name,item->name,sizeof item->name);
+        rows[i].keycode=item->keycode;
+        esp_err_t ret=nvs_item_load(MACROS_NAMESPACE,item->key_name,(void **)&rows[i].key,&bytes);
+        free(item);
+        if(ret!=ESP_OK || bytes>MACRO_LEN*sizeof(uint16_t) || bytes%2)goto failed;
+        rows[i].key_len=bytes/2;
     }
-    else
-    {
-        *list = (dd_macros *)malloc(sizeof((*list)[0]) * (*list_len));
-    }
-
-    for (size_t i = 0; i < *list_len; i++)
-    {
-        nvs_dd_macros *nvs_item = NULL;
-        nvs_list_load_item(list_name, i, &nvs_item, sizeof(nvs_item[0]));
-
-        strcpy((*list)[i].name, nvs_item[0].name);
-        (*list)[i].keycode = nvs_item[0].keycode;
-        (*list)[i].key = NULL;
-
-        size_t nvs_key_size = 0;
-        nvs_item_load(list_name, nvs_item[0].key_name, &((*list)[i].key), &nvs_key_size);
-
-        (*list)[i].key_len = nvs_key_size / sizeof((*list)[i].key[0]);
-
-        ////ESP_LOGW(TAG, "key_len %u key_bytes %u", (*list)[i].key_len, nvs_key_size);
-        free(nvs_item);
-        ////ESP_LOG_BUFFER_HEXDUMP(TAG, &((*list)[i]), sizeof(dd_macros_list.item[0]), ESP_LOG_WARN);
-        ////ESP_LOG_BUFFER_HEXDUMP(TAG, (*list)[i].key, nvs_key_size, ESP_LOG_WARN);
-    }
-
-    return ret;
+    dd_macros_list=(dd_macros_lst_t){rows,n};
+    return;
+failed:
+    for(size_t i=0;i<n;i++)free(rows[i].key);
+    free(rows);
 }
-esp_err_t nvs_macros_list_add(dd_macros *macros)
-{
-
-    const char *list_name = MACROS_NAMESPACE;
-
-    nvs_dd_macros *item = (nvs_dd_macros *)malloc(sizeof(item[0]));
-
-    strcpy(item->name, macros->name);
-    item->keycode = macros->keycode;
-
-    // Generate short id
-    uuid_t uu;
-    uuid_generate(uu);
-    short_uuid_unparse(uu, item->key_name);
-    strcat(item->key_name, "key");
-
-    nvs_list_add_item(list_name, (void *)item, sizeof(item[0]));
-    nvs_item_store(list_name, item->key_name, macros->key, macros->key_len * sizeof(macros->key[0]));
-
-    free(item);
-
-    return ESP_OK;
-}
-esp_err_t nvs_macros_list_update(size_t index, dd_macros *macros)
-{
-
-    const char *list_name = MACROS_NAMESPACE;
-
-    nvs_dd_macros *item = (nvs_dd_macros *)malloc(sizeof(item[0]));
-    nvs_list_load_item(list_name, index, &item, sizeof(item[0]));
-
-    strcpy(item->name, macros->name);
-    item->keycode = macros->keycode;
-
-    nvs_list_update(list_name, index, (void *)item, sizeof(item[0]));
-    nvs_item_store(list_name, item->key_name, macros->key, macros->key_len * sizeof(macros->key[0]));
-
-    free(item);
-
-    return ESP_OK;
-}
-esp_err_t nvs_macros_list_delete(size_t index)
-{
-
-    const char *list_name = MACROS_NAMESPACE;
-
-    nvs_dd_macros *nvs_item = NULL;
-    nvs_list_load_item(list_name, index, &nvs_item, sizeof(nvs_item[0]));
-
-    nvs_list_delete_item(list_name, index);
-    nvs_delete_item(list_name, nvs_item->key_name);
-
-    free(nvs_item);
-
-    return ESP_OK;
-}
-
-void nvs_load_macros(void) // TODO: Test
-{
-    esp_err_t ret;
-    ////ESP_LOGI(TAG, "exec %s", __func__);
-
-    ret = nvs_macros_list_auto_default();
-    ret |= nvs_macros_list_load(&dd_macros_list.item, &dd_macros_list.size);
-    ////ESP_LOG_BUFFER_HEXDUMP(TAG, dd_macros_list.item, dd_macros_list.size * sizeof(dd_macros_list.item[0]), ESP_LOG_WARN);
-    nvs_check_memory_status();
-}
-esp_err_t nvs_create_macros(dd_macros macros) // TODO: Check if keycode or name does not repeat.
-{
-    esp_err_t ret;
-    ////ESP_LOGI(TAG, "exec %s", __func__);
-
-    // Iteration to identify the macros based on the keycode
-    uint8_t found = 0;
-    for (size_t index = 0; index < dd_macros_list.size; index++)
-    {
-        if (dd_macros_list.item[index].keycode == macros.keycode)
-        {
-            found = 1;
-            break;
-        }
-    }
-    if (found)
-    {
-        ESP_LOGE(TAG, "item already in the list");
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    ret = nvs_macros_list_add(&macros);
-    ret |= nvs_macros_list_load(&dd_macros_list.item, &dd_macros_list.size);
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-esp_err_t nvs_update_macros(dd_macros macros)
-{
-
-    esp_err_t ret;
-    // ESP_LOGI(TAG, "exec %s", __func__);
-
-    // Iteration to identify the macros based on the keycode
-    uint8_t found = 0;
-    size_t index = 0;
-    for (index = 0; index < dd_macros_list.size; index++)
-    {
-        if (dd_macros_list.item[index].keycode == macros.keycode)
-        {
-            found = 1;
-            break;
-        }
-    }
-    if (!found)
-    {
-        ESP_LOGE(TAG, "item not found");
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    ret = nvs_macros_list_update(index, &macros);
-    ret |= nvs_macros_list_load(&dd_macros_list.item, &dd_macros_list.size);
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-esp_err_t nvs_delete_macros(uint16_t keycode)
-{
-    esp_err_t ret;
-    // ESP_LOGI(TAG, "exec %s", __func__);
-
-    // Iteration to identify the macros based on the keycode
-    uint8_t found = 0;
-    size_t index = 0;
-    for (index = 0; index < dd_macros_list.size; index++)
-    {
-        if (dd_macros_list.item[index].keycode == keycode)
-        {
-            found = 1;
-            break;
-        }
-    }
-    if (!found)
-    {
-        ESP_LOGE(TAG, "item not found");
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    ret = nvs_macros_list_delete(index);
-    ret |= nvs_macros_list_load(&dd_macros_list.item, &dd_macros_list.size);
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-esp_err_t nvs_restore_default_macros(void)
-{
-
-    esp_err_t ret;
-    // ESP_LOGI(TAG, "exec %s", __func__);
-
-    ret = nvs_macros_list_default();
-    ret |= nvs_macros_list_load(&dd_macros_list.item, &dd_macros_list.size);
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-/**********
+ /**********
  * LEADERKEY
  ***********/
 typedef struct
@@ -828,12 +635,7 @@ esp_err_t nvs_restore_default_leaderkey(void)
 /**********
  * LAYER
  ***********/
-bool nvs_organize_selector(const void *item)
-{
-    dd_layer *dd_layer_item = (dd_layer *)item;
-    return dd_layer_item->active;
-}
-void nvs_load_layer(void)
+static void nvs_load_layer(void)
 {
     esp_err_t ret;
     // ESP_LOGI(TAG, "exec %s", __func__);
@@ -841,130 +643,6 @@ void nvs_load_layer(void)
     ret = nvs_list_auto_default(LAYER_NAMESPACE, default_layer, (sizeof(default_layer) / sizeof(default_layer[0])), sizeof(default_layer[0]));
     ret |= nvs_list_load(LAYER_NAMESPACE, &dd_layer_list.item, &dd_layer_list.size, sizeof(dd_layer_list.item[0]));
     nvs_check_memory_status();
-}
-esp_err_t nvs_create_layer(dd_layer layer) // TODO: Check if keycode or name does not repeat.
-{
-    esp_err_t ret;
-    ESP_LOGI(TAG, "exec %s", __func__);
-
-    ESP_LOGI(TAG, "%s", layer.uuid_str);
-
-    // Iteration to identify the layer based on the keycode
-    uint8_t found = 0;
-    for (size_t index = 0; index < dd_layer_list.size; index++)
-    {
-        if (!strcmp(dd_layer_list.item[index].uuid_str, layer.uuid_str))
-        {
-            found = 1;
-            break;
-        }
-    }
-    if (found)
-    {
-        ESP_LOGE(TAG, "item already in the list");
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    ret = nvs_list_add_item(LAYER_NAMESPACE, &layer, sizeof(layer));
-    ret |= nvs_list_organize(LAYER_NAMESPACE, sizeof(dd_layer_list.item[0]), &nvs_organize_selector);
-    ret |= nvs_list_load(LAYER_NAMESPACE, &dd_layer_list.item, &dd_layer_list.size, sizeof(dd_layer_list.item[0]));
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-
-esp_err_t nvs_update_layer(dd_layer layer)
-{
-
-    esp_err_t ret;
-    // ESP_LOGI(TAG, "exec %s", __func__);
-
-    // Iteration to identify the layer based on the keycode
-    uint8_t found = 0;
-    size_t index = 0;
-    for (index = 0; index < dd_layer_list.size; index++)
-    {
-        if (!strcmp(dd_layer_list.item[index].uuid_str, layer.uuid_str))
-        {
-            found = 1;
-            break;
-        }
-    }
-    if (!found)
-    {
-        ESP_LOGE(TAG, "item not found");
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    ret = nvs_list_update(LAYER_NAMESPACE, index, &layer, sizeof(layer));
-    if (ret != ESP_OK) return ret;
-    // A content-only edit does not require reordering or reallocating the
-    // whole list while the input and display tasks are reading it.
-    if (dd_layer_list.item[index].active == layer.active)
-    {
-        dd_layer_list.item[index] = layer;
-        return ESP_OK;
-    }
-    ret |= nvs_list_organize(LAYER_NAMESPACE, sizeof(dd_layer_list.item[0]), &nvs_organize_selector);
-    ret |= nvs_list_load(LAYER_NAMESPACE, &dd_layer_list.item, &dd_layer_list.size, sizeof(dd_layer_list.item[0]));
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-
-esp_err_t nvs_delete_layer(const char *uuid_str)
-{
-    esp_err_t ret;
-    // ESP_LOGI(TAG, "exec %s", __func__);
-
-    // Iteration to identify the layer based on the keycode
-    uint8_t found = 0;
-    size_t index = 0;
-    for (index = 0; index < dd_layer_list.size; index++)
-    {
-        if (!strcmp(dd_layer_list.item[index].uuid_str, uuid_str))
-        {
-            found = 1;
-            break;
-        }
-    }
-    if (!found)
-    {
-        ESP_LOGE(TAG, "item not found");
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    ret = nvs_list_delete_item(LAYER_NAMESPACE, index);
-    ret |= nvs_list_load(LAYER_NAMESPACE, &dd_layer_list.item, &dd_layer_list.size, sizeof(dd_layer_list.item[0]));
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
-}
-
-esp_err_t nvs_restore_default_layer(void)
-{
-
-    esp_err_t ret;
-    // ESP_LOGI(TAG, "exec %s", __func__);
-
-    ret = nvs_list_default(LAYER_NAMESPACE, default_layer, (sizeof(default_layer) / sizeof(default_layer[0])), sizeof(default_layer[0]));
-    ret |= nvs_list_organize(LAYER_NAMESPACE, sizeof(dd_layer_list.item[0]), &nvs_organize_selector);
-    ret |= nvs_list_load(LAYER_NAMESPACE, &dd_layer_list.item, &dd_layer_list.size, sizeof(dd_layer_list.item[0]));
-    nvs_check_memory_status();
-
-    if (ret)
-        return ESP_FAIL;
-    else
-        return ESP_OK;
 }
 /**********
  * TAPDANCE
@@ -1236,24 +914,13 @@ esp_err_t nvs_server_prepare(void)
     nvs_close(handle);
     return ret;
 }
-void nvs_server_init(void)
+static esp_err_t profile_init(void);
+esp_err_t nvs_server_init(void)
 {
-
-    nvs_load_layer();
-    nvs_load_macros();
     nvs_load_tapdance();
     nvs_load_modtap();
     nvs_load_leaderkey();
-}
-
-void nvs_server_test(void)
-{
-
-    nvs_load_layer();
-    nvs_load_macros();
-    nvs_load_tapdance();
-    nvs_load_modtap();
-    nvs_load_leaderkey();
+    return profile_init();
 }
 
 bool macro_keycode_exist(uint16_t keycode)
@@ -1272,37 +939,7 @@ bool macro_keycode_exist(uint16_t keycode)
  * LED
  ***********/
 
-esp_err_t nvs_save_led_mode(rgb_mode_t led_mode)
-{
-    nvs_handle_t nvs_handle;
-    esp_err_t error;
-    error = nvs_open(LEDMODE_NAMESPACE, NVS_READWRITE, &nvs_handle);
-    if (error == ESP_OK)
-    {
-        // //ESP_LOGI("-", "LEDMODE_NAMESPACE OK");
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "bright", led_mode.brightness);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "mode", led_mode.mode);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "hue", led_mode.H);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "saturation", led_mode.S);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "value", led_mode.V);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "speed", led_mode.speed);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "red", led_mode.rgb[0]);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "green", led_mode.rgb[1]);
-        if (error == ESP_OK) error = nvs_set_u8(nvs_handle, "blue", led_mode.rgb[2]);
-        if (error == ESP_OK) error = nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-        return error;
-    }
-    else
-    {
-        ESP_LOGE("-", "Error (%s) opening NVS Namespace!: \n", esp_err_to_name(error));
-        return error;
-    }
-
-    return ESP_OK;
-}
-
-esp_err_t nvs_load_led_mode(rgb_mode_t *led_mode)
+static esp_err_t legacy_led(rgb_mode_t *led_mode)
 {
     rgb_mode_defaults(led_mode);
     nvs_handle_t nvs_handle;
@@ -1331,57 +968,8 @@ esp_err_t nvs_load_led_mode(rgb_mode_t *led_mode)
     return ESP_OK;
 }
 
-esp_err_t nvs_load_rgb_color(rgb_mode_t *led_mode)
-{
-    nvs_handle_t nvs_handle;
-    esp_err_t error;
-    error = nvs_open(LEDMODE_NAMESPACE, NVS_READWRITE, &nvs_handle);
-    if (error == ESP_OK)
-    {
-        // //ESP_LOGI("-", "LEDMODE_NAMESPACE OK");
-        nvs_get_u8(nvs_handle, "red", &led_mode->rgb[0]);
-        nvs_get_u8(nvs_handle, "green", &led_mode->rgb[1]);
-        nvs_get_u8(nvs_handle, "blue", &led_mode->rgb[2]);
-        nvs_close(nvs_handle);
-    }
-    else
-    {
-        ESP_LOGE("-", "Error (%s) opening NVS Namespace!: \n", esp_err_to_name(error));
-        return error;
-    }
-
-    return ESP_OK;
-}
 #define SCREENSAVER_NAMESPACE "screensaver"
-esp_err_t nvs_save_proximity_wake(bool enabled, uint8_t threshold)
-{
-	nvs_handle_t nvs_handle;
-	esp_err_t error;
-
-	/* Shares the screensaver namespace: proximity wake exists only to bring the
-	 * screensaver back, so its settings belong beside the timeout. */
-	error = nvs_open(SCREENSAVER_NAMESPACE, NVS_READWRITE, &nvs_handle);
-	if (error != ESP_OK)
-	{
-		ESP_LOGE(TAG, "Error (%s) opening NVS Namespace!: \n", esp_err_to_name(error));
-		return error;
-	}
-
-	error = nvs_set_u8(nvs_handle, "prox_en", enabled ? 1 : 0);
-	if (error == ESP_OK)
-	{
-		error = nvs_set_u8(nvs_handle, "prox_thr", threshold);
-	}
-	if (error == ESP_OK)
-	{
-		error = nvs_commit(nvs_handle);
-	}
-	nvs_close(nvs_handle);
-
-	return error;
-}
-
-esp_err_t nvs_load_proximity_wake(bool *enabled, uint8_t *threshold)
+static esp_err_t legacy_proximity(bool *enabled, uint8_t *threshold)
 {
 	nvs_handle_t nvs_handle;
 	esp_err_t error;
@@ -1406,28 +994,7 @@ esp_err_t nvs_load_proximity_wake(bool *enabled, uint8_t *threshold)
 	return error;
 }
 
-esp_err_t nvs_save_screensaver_secs(uint16_t seconds)
-{
-	nvs_handle_t nvs_handle;
-	esp_err_t error;
-	error = nvs_open(SCREENSAVER_NAMESPACE, NVS_READWRITE, &nvs_handle);
-	if (error != ESP_OK)
-	{
-		ESP_LOGE(TAG, "Error (%s) opening NVS Namespace!: \n", esp_err_to_name(error));
-		return error;
-	}
-
-	error = nvs_set_u16(nvs_handle, "secs", seconds);
-	if (error == ESP_OK)
-	{
-		error = nvs_commit(nvs_handle);
-	}
-	nvs_close(nvs_handle);
-
-	return error;
-}
-
-esp_err_t nvs_load_screensaver_secs(uint16_t *seconds)
+static esp_err_t legacy_timeout(uint16_t *seconds)
 {
 	nvs_handle_t nvs_handle;
 	esp_err_t error;
@@ -1459,3 +1026,4 @@ esp_err_t nvs_load_screensaver_secs(uint16_t *seconds)
 }
 
 #include "palettes.inc"
+#include "profile_store.inc"
