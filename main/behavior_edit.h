@@ -74,7 +74,7 @@ static bool dd_behavior_edit(dd_profile *p,const dd_behavior_change *v,unsigned 
             s->action=v->action;
             memcpy(s->name,v->name,sizeof s->name);
             for(unsigned i=0;i<v->length;i++){
-                if(v->path[i]>15)return false;
+                if(v->path[i]>15 || (target && v->path[i]==pos))return false;
                 dd_add_step(s,v->path[i]);
             }
         }else if(dd_behavior_assigned(p,code)){

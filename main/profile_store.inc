@@ -137,7 +137,7 @@ esp_err_t profile_commit(dd_profile *p)
     _lock_acquire(&writer_lock);
     esp_err_t e=ESP_ERR_INVALID_STATE;
     if(p->generation==live->generation && p->generation<UINT32_MAX) {
-        if(!p->behaviors[0] && dd_behavior_valid(p->behaviors))seed_behaviors(p);
+        if(dd_empty_behaviors(p->behaviors))seed_behaviors(p);
         dd_seal(p,p->generation+1);
         e=ESP_ERR_INVALID_ARG;
         if(dd_valid(p)){

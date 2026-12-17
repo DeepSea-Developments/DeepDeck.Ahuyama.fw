@@ -111,7 +111,7 @@ static bool dd_behavior_links(const dd_profile *p)
 {
     dd_behavior_bank b;
     memcpy(&b,p->behaviors,sizeof b);
-    if(!b.tag)return dd_behavior_valid(p->behaviors);
+    if(!b.tag)return dd_empty_behaviors(p->behaviors);
     if(!dd_valid_bank(&b))return false;
     for(unsigned i=0;i<DD_TD;i++)if(b.dance[i].id)
         for(unsigned j=0;j<6;j++)if(!dd_known(p,b.dance[i].action[j]))return false;

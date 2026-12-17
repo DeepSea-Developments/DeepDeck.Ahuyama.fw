@@ -261,19 +261,32 @@ static dd_behavior_bank definitions;
 static uint32_t definition_epoch,behavior_input;
 static uint16_t light_held,media_held;
 
+static uint16_t choices;
+static uint8_t next_hint;
+static uint32_t hint_time;
+
+static void show_choices(uint32_t now,unsigned duration)
+{
+    if(!choices){oled_feedback(NULL,0);return;}
+    char message[19]="Leader";
+    unsigned len=6;
+    if(!(choices>>next_hint))next_hint=0;
+    for(;next_hint<16 && len<18;next_hint++){
+        if(!(choices&(1u<<next_hint)))continue;
+        message[len++]=' ';
+        message[len++]='0'+(next_hint+1)/10;
+        message[len++]='0'+(next_hint+1)%10;
+    }
+    oled_feedback(message,duration);
+    hint_time=now;
+}
+
 static void behavior_output(void *arg,dd_behavior_op op,unsigned pos,uint16_t action)
 {
     if(op==BEH_HINT){
-        if(!action){oled_feedback(NULL,0);return;}
-        char message[19]="Leader";
-        unsigned len=6;
-        for(unsigned i=0;i<16;i++)if(action&(1u<<i)){
-            if(len+3>=sizeof message){message[len-1]='+';break;}
-            message[len++]=' ';
-            message[len++]='0'+(i+1)/10;
-            message[len++]='0'+(i+1)%10;
-        }
-        oled_feedback(message,definitions.timeout);
+        choices=action;
+        next_hint=0;
+        show_choices(pending_behavior.leader_at,definitions.timeout);
         return;
     }
     if(dd_testing() || dd_input_epoch()!=behavior_input)return;
@@ -293,6 +306,7 @@ static void behavior_output(void *arg,dd_behavior_op op,unsigned pos,uint16_t ac
 static void behavior_reset(void)
 {
     if(pending_behavior.candidates)oled_feedback(NULL,0);
+    choices=0;
     pending_behavior=(dd_behavior_state){0};
     light_held=media_held=0;
 }
@@ -310,7 +324,12 @@ static void behavior_idle(uint8_t *report)
     if(!pending_behavior.consumed && !pending_behavior.dance_index && !pending_behavior.candidates)return;
     if(dd_testing() || dd_input_epoch()!=behavior_input)return;
     behavior_sync(0,NULL,report);
-    dd_behavior_tick(&pending_behavior,&definitions,behavior_now(),false,behavior_output,report);
+    uint32_t now=behavior_now();
+    dd_behavior_tick(&pending_behavior,&definitions,now,false,behavior_output,report);
+    // The display fits four two-digit positions at a time. Cycle when more
+    // are valid, retaining the original entry deadline.
+    if(pending_behavior.candidates && now-hint_time>=400 && __builtin_popcount(choices)>4)
+        show_choices(now,definitions.timeout-(now-pending_behavior.leader_at));
 }
 
 void keys_get_report_from_event(dd_layer *keymap,keys_event_struct_t e,uint8_t *report)

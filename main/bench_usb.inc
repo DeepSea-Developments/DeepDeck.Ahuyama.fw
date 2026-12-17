@@ -79,6 +79,9 @@ static void bench_run(int id)
     if (id<16 || id==32) {
         int pos = id==32 ? 0 : id;
         fixture.key_map[pos / MATRIX_COLS][pos % MATRIX_COLS] = 4 + pos;
+#ifdef RGB_LEDS
+        rgb_key_led_press(pos / MATRIX_COLS,pos % MATRIX_COLS);
+#endif
         dd_press_or_release(pos,fixture.key_map[pos / MATRIX_COLS][pos % MATRIX_COLS],true,report);
         vTaskDelay(pdMS_TO_TICKS(65));
         if (id==32) {

@@ -289,5 +289,13 @@ int main(void)
     sample(1);sample(0);
     assert(keyboard.count==1);
     assert_neutral();
+    for(unsigned i=0;i<7;i++)bank.leader[i]=(dd_sequence){.len=1,.path={i+5},.action=10+i};
+    profile_epoch++;
+    sample(16);sample(0);
+    assert(!strcmp(notice,"Leader 06 07 08 09"));
+    now+=420000;behavior_idle(report);
+    assert(!strcmp(notice,"Leader 10 11 12"));
+    sample(16);sample(0);
+    assert(!notice[0]);
     puts("PASS physical scan to reports for Tap Dance, Mod-Tap, Leader, distinct Ctrl, test entry and disconnect");
 }

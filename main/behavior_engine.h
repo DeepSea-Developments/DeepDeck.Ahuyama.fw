@@ -70,7 +70,13 @@ static inline void dd_leader_step(dd_behavior_state *s,const dd_behavior_bank *b
                 return;
             }
         }
-        if(dd_step(q,depth)==s->source)continue; // pressing the leader again cancels
+        // The source is reserved for cancel. Exclude the whole path before
+        // suggesting a prefix the owner would never be able to complete.
+        if(start){
+            bool reserved=false;
+            for(unsigned k=0;k<q->len;k++)if(dd_step(q,k)==s->source)reserved=true;
+            if(reserved)continue;
+        }
         choices|=1u<<dd_step(q,depth);
         next|=1u<<i;
     }

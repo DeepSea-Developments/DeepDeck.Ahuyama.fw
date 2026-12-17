@@ -1,12 +1,12 @@
 #include "behavior_edit.h"
 
-static cJSON *behavior_row(cJSON *items,unsigned id,const char *name,unsigned ms)
+static cJSON *behavior_row(cJSON *items,unsigned id,const char *name,unsigned ms,bool legacy)
 {
     cJSON *row=cJSON_CreateObject();
     cJSON_AddItemToArray(items,row);
-    cJSON_AddNumberToObject(row,"id",id);
+    cJSON_AddNumberToObject(row,legacy?"keycode":"id",id);
     cJSON_AddStringToObject(row,"name",name);
-    cJSON_AddNumberToObject(row,"ms",ms);
+    if(!legacy)cJSON_AddNumberToObject(row,"ms",ms);
     return row;
 }
 
@@ -18,32 +18,47 @@ static esp_err_t behavior_list(httpd_req_t *req)
     memcpy(&b,p->behaviors,sizeof b);
     unsigned revision=p->generation;
     free(p);
-    cJSON *o=cJSON_CreateObject(),*items=cJSON_AddArrayToObject(o,"items");
-    cJSON_AddNumberToObject(o,"revision",revision);
-    cJSON_AddNumberToObject(o,"timeout",b.timeout);
-    for(unsigned i=0;i<DD_TD;i++){
+    // The read-only compatibility routes must reflect current definitions,
+    // not the untouched pre-v3 NVS lists used during migration.
+    bool td=!strncmp(req->uri,"/api/tapdance",13);
+    bool mt=!strncmp(req->uri,"/api/modtap",11);
+    bool lk=!strncmp(req->uri,"/api/leaderkey",14);
+    bool legacy=td||mt||lk;
+    const char *key=td?"tapdance":mt?"modtap":lk?"leaderkey":"items";
+    cJSON *o=cJSON_CreateObject(),*items=cJSON_AddArrayToObject(o,key);
+    if(!legacy){
+        cJSON_AddNumberToObject(o,"revision",revision);
+        cJSON_AddNumberToObject(o,"timeout",b.timeout);
+    }
+    for(unsigned i=0;!mt && !lk && i<DD_TD;i++){
         const dd_dance *d=b.dance+i;
         if(!d->id)continue;
-        cJSON *row=behavior_row(items,600+d->id,d->name,d->ms);
-        cJSON *taps=cJSON_AddArrayToObject(row,"taps");
+        cJSON *row=behavior_row(items,600+d->id,d->name,d->ms,legacy);
+        cJSON *taps=cJSON_AddArrayToObject(row,td?"tap_list":"taps");
+        cJSON *actions=td?cJSON_AddArrayToObject(row,"keycode_list"):NULL;
         for(unsigned j=0;j<6;j++)if(d->count[j]){
-            int pair[]={d->count[j],d->action[j]};
-            cJSON_AddItemToArray(taps,cJSON_CreateIntArray(pair,2));
+            if(td){
+                cJSON_AddItemToArray(taps,cJSON_CreateNumber(d->count[j]));
+                cJSON_AddItemToArray(actions,cJSON_CreateNumber(d->action[j]));
+            }else{
+                int pair[]={d->count[j],d->action[j]};
+                cJSON_AddItemToArray(taps,cJSON_CreateIntArray(pair,2));
+            }
         }
     }
-    for(unsigned i=0;i<DD_MT;i++){
+    for(unsigned i=0;!td && !lk && i<DD_MT;i++){
         const dd_dual *m=b.dual+i;
         if(!m->id)continue;
-        cJSON *row=behavior_row(items,650+m->id,m->name,m->ms);
-        cJSON_AddNumberToObject(row,"tap",m->tap);
-        cJSON_AddNumberToObject(row,"hold",m->hold);
+        cJSON *row=behavior_row(items,650+m->id,m->name,m->ms,legacy);
+        cJSON_AddNumberToObject(row,mt?"keycode_short":"tap",m->tap);
+        cJSON_AddNumberToObject(row,mt?"keycode_long":"hold",m->hold);
     }
-    for(unsigned i=0;i<DD_LK;i++){
+    for(unsigned i=0;!td && !mt && i<DD_LK;i++){
         const dd_sequence *s=b.leader+i;
         if(!s->len)continue;
-        cJSON *row=behavior_row(items,DD_LEADER+i,s->name,b.timeout);
-        cJSON_AddNumberToObject(row,"action",s->action);
-        cJSON *path=cJSON_AddArrayToObject(row,"path");
+        cJSON *row=behavior_row(items,lk?s->action:DD_LEADER+i,s->name,b.timeout,legacy);
+        if(!lk)cJSON_AddNumberToObject(row,"action",s->action);
+        cJSON *path=cJSON_AddArrayToObject(row,lk?"sequence":"path");
         for(unsigned j=0;j<s->len;j++)cJSON_AddItemToArray(path,cJSON_CreateNumber(dd_step(s,j)));
     }
     return respond_json(req,o);

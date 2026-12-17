@@ -87,15 +87,16 @@ static inline bool dd_valid_bank(const dd_behavior_bank *b)
     }
     return true;
 }
+static inline bool dd_empty_behaviors(const uint8_t data[1024])
+{
+    for(unsigned i=0;i<1024;i++)if(data[i])return false;
+    return true;
+}
 static inline bool dd_behavior_valid(const uint8_t data[1024])
 {
     dd_behavior_bank b;
     memcpy(&b,data,sizeof b);
-    if(!b.tag){
-        for(unsigned i=0;i<1024;i++)if(data[i])return false;
-        return true; // older profile, seed from the device's existing definitions
-    }
-    return dd_valid_bank(&b);
+    return b.tag ? dd_valid_bank(&b) : dd_empty_behaviors(data);
 }
 static inline bool dd_behavior_uses(const uint8_t data[1024],uint16_t action)
 {
