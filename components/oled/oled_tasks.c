@@ -199,13 +199,6 @@ void init_oled(const u8g2_cb_t *rotation, i2c_bus_handle_t bus)
 	u8g2_esp32_hal.scl = OLED_SCL_PIN;
 	u8g2_esp32_hal_init(u8g2_esp32_hal);
 
-	if ((rotation == DEG90) || rotation == DEG270)
-	{
-
-		offset_x_batt = -85;
-		offset_y_batt = 120;
-	}
-
 	u8g2_Setup_ssd1306_i2c_128x64_noname_f(&u8g2, rotation,
 										   u8g2_esp32_i2c_byte_cb, u8g2_esp32_gpio_and_delay_cb); // init u8g2 structure
 
