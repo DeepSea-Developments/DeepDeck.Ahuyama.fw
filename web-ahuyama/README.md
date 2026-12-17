@@ -85,7 +85,7 @@ Open **Keymap**, select a physical key and choose **Advanced actions**. Choose a
 - **Mod-Tap** supports 15 definitions. A release before the 100–1,500 ms threshold sends the tap once. A second key press starts the keyboard hold immediately for a chord. Releasing the physical key, changing the profile or switching layers ends its hold. A separately held modifier remains active.
 - **Leader Key** supports 15 shared sequences of 1–10 positions. Enter the positions in order, following the numbered OLED hints. Press the leader again to cancel. Sequences using that leader’s own position cannot run from it. Invalid input, a layer switch or 300–5,000 ms of inactivity ends entry. No sequence can duplicate or be the prefix of another. Captured positions stay off the host.
 
-Tap and sequence results can be keyboard keys, media controls or saved macros. Holds use keyboard keys, including modifiers. Names allow 12 UTF-8 bytes. A v3 profile carries the definitions, timing and assignments through backup, restore and undo. Older backups read the deck’s original supported definitions. Unsupported legacy entries remain in the original storage and stay inactive.
+Tap and sequence results can be keyboard keys, media controls or saved macros. Holds use keyboard keys, including modifiers. Names allow 12 UTF-8 bytes. A v4 profile carries the definitions, timing and assignments through backup, restore and undo. Older backups read the deck’s original supported definitions. Unsupported legacy entries remain in the original storage and stay inactive.
 
 ## Gestures
 
@@ -117,7 +117,7 @@ Device-specific advanced actions and text sequences cannot be shared in this for
 
 In **Device → Profile backup → Snapshot history**, choose **Save snapshot** to keep the current saved profile in this browser. No snapshots are created automatically. The list shows the timestamp, firmware version, revision and layer count. **Preview snapshot** asks the connected deck to check the saved file before offering a restore. A confirmed restore creates a new profile revision. **Download** exports the original `.ddp` file. Deleting a snapshot requires confirmation and affects the browser copy only.
 
-The newest five snapshots share a single IndexedDB store per browser profile and site address, including protocol and port. Saving a sixth removes the oldest in the same transaction. A failed save keeps the previous five. One current profile occupies 7,520 bytes, so five require 37,600 bytes plus browser metadata. Saving uses a profile download and consumes no additional ESP32 flash writes. The device keeps its separate one-step undo.
+The newest five snapshots share a single IndexedDB store per browser profile and site address, including protocol and port. Saving a sixth removes the oldest in the same transaction. A failed save keeps the previous five. One current profile occupies 7,584 bytes, so five require 37,920 bytes plus browser metadata. Saving uses a profile download and consumes no additional ESP32 flash writes. The device keeps its separate one-step undo.
 
 Snapshots contain private mappings and macros. Wi-Fi credentials, browser approvals and Bluetooth bonds are excluded. The browser holds these files without extra encryption and keeps them after sign-out or a deck reboot. Avoid saving on shared computers or temporary network addresses that another device might reuse. Changing browser or deck address starts a separate list. Clearing site data, private browsing and storage eviction can erase local copies. Download important backups separately.
 

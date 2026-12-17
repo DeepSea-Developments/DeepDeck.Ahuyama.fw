@@ -1,79 +1,52 @@
 # DeepDeck Ahuyama
 
-To know more visit https://deepdeck.co and https://linktr.ee/deepdeck
+DeepDeck is an open-source 4×4 Bluetooth keyboard built around the original ESP32. It serves the Ahuyama editor over local Wi-Fi. Key mappings, text macros and lighting run on the deck even when the browser is closed.
 
-DeepDeck is an open source 4×4 mechanical keyboard built around an ESP32.
-The firmware serves the [Ahuyama Svelte editor](web-ahuyama/README.md) directly at the deck’s local address.
+![The Ahuyama editor showing a video editing layer, two knobs, gesture sensor, display and brightness controls](docs/ahuyama-home.jpg)
 
-Before building firmware, run `npm ci` and `npm run build` inside `web-ahuyama` with Node.js 24. Then follow the [ESP-IDF build and test instructions](BETA2.md).
+*Example settings in the embedded editor. Use the address on your own display.*
 
-For the beta workflow, see the [migration checklist](web-ahuyama/MIGRATION.md).
+## First connection
 
-## DeepDeck features
+1. **Open the menu** by holding both knobs. Turn the left knob to move, press it to select. The right knob pages through long lists and its press goes back.
+2. **Pair a keyboard** using **Bluetooth → Pair new**. Choose DeepDeck on your computer. Use **Device info** to check the active host and turn a knob for Wi-Fi details.
+3. **Open the editor** on your phone or computer. On an existing network, try [deepdeck.local](http://deepdeck.local/) or type the numeric address from Device info into your browser with `http://`. Both devices must be on the same network.
+4. **For first use**, open **Wi-Fi setup → Start setup** or **Show setup QR**. Scan the OLED code or use the Wi-Fi name and password on the screen. Stay connected when your phone reports no internet. If the setup window doesn't appear, open [192.168.4.1/setup](http://192.168.4.1/setup).
+5. **Approve the browser** by pressing the left knob on the QR screen or selecting **Edit code** in the menu. Enter the six digits within two minutes. Use a trusted network because local HTTP is unencrypted.
+6. **Choose a network** in **Device → Manage networks**. Test a password-protected 2.4 GHz network. Reopen the editor at the new address after the switch. The menu’s **Stop setup** returns to a saved network. A failed test leaves the last working credentials intact.
 
-✅ - Implemented
+## Where to find things
 
-🚧 - In process of improvement
+| Goal | Controls |
+| --- | --- |
+| Edit a key, knob or gesture | Select it in the illustration. In **Keymap** choose an action and save. Search for Command, Option or Windows to find modifiers. |
+| Automate an action | **Macros** supports key combinations, repeated text and pauses. Assign the saved macro in **Keymap**. Open **Advanced actions** for Tap Dance, Mod-Tap and Leader Key. |
+| Check a missed press | Use **Device → Test controls** with all keys released. Mapped actions pause during the test. |
+| Adjust lights | **Lighting** previews changes live and saves after a short pause. Configure the press highlight, fade and independent idle dim and off timers. |
+| Customize the OLED | **Device → Edit dashboard** selects a key grid or compact layout and icons. **Startup logo** accepts a 128 × 64 PNG. In the physical **OLED brightness** menu turn either knob for small or large steps. Left press saves and right cancels. |
+| Switch computers | **Bluetooth** lists saved hosts. Choose one to switch or forget. Only one host receives input at a time. |
 
-📝 - In the roadmap
+## Platforms and testing
 
-💬 - For feature releases/depending on the community votes
+| Platform | Coverage |
+| --- | --- |
+| Original ESP32 Ahuyama | ESP-IDF 5.1.1 with the existing 2 MiB application slot. The single-file Svelte editor needs no CDN or filesystem. |
+| Windows | Bluetooth keyboard and local Chrome testing. When name lookup fails, use the numeric address. |
+| Linux | Chromium layout and simulated API tests. Physical Bluetooth checks remain open. |
+| macOS | Command maps to GUI and Option maps to Alt. Hardware and shortcut behavior need checking with a Mac. |
+| Phones | Responsive layouts tested in narrow browser windows. Captive prompts and optical QR scanning depend on the device. |
 
-### Software Features
+## Upgrade or roll back
 
-- ✅ Keys:
-    - ✅ Single Key (any key as you regular keyboard)
-    - ✅ Media key (like volume up/down, play, pause)
-    - ✅ Macro ( like Ctr+c, Ctrl+alt+supr)
-    - ✅ Mouse control (move x, y, scroll, etc)
-    - 📝 String of characters, like passwords, or fast answers.
-    - ✅ Layer change
-    - ✅ Local lighting shortcuts for effect, speed, brightness and power
-    - 💬 Tap dancing (More info [here](https://github.com/samhocevar-forks/qmk-firmware/blob/master/docs/feature_tap_dance.md) and [here](https://thomasbaart.nl/2018/12/13/qmk-basics-tap-dance/))
-    - 💬Mod - Tap (info [here](https://github.com/qmk/qmk_firmware/blob/master/docs/mod_tap.md))
-    - 💬 Leader Key (info [here](https://github.com/samhocevar-forks/qmk-firmware/blob/master/docs/feature_leader_key.md))
-- ✅ Knobs:
-    - ✅ 5 gestures per knob (Clock-wise rotation, CCW rotation, single push, double push, long push)
-- ✅ APDS-9960 aka Gesture sensor (Like [this](https://www.youtube.com/watch?v=A3QRyixnEl8) or [this](https://www.youtube.com/watch?v=HUOJGhNNV6A))
-    - ✅ Six Simple gestures and four Compound directions with a return swipe
-    - 💬 Color sensor
-- ✅ Layers
-    - ✅ Up to 10 saved layers. Each name can use up to 14 UTF-8 bytes.
-    - ✅ Each layers contains the info of
-        - ✅ The name of the layer
-        - ✅ 16 keys
-        - ✅ 16 labels (up to 6 UTF-8 bytes each)
-        - ✅ 5 actions for each knob and 6 gesture assignments
-- ✅ OLED screen
-    - ✅ DeepDeck Splash screen
-    - ✅ Shows layer name
-    - ✅ Show names of the 16 keys
-    - 🚧 Battery status
-    - ✅ Bluetooth Status
-    - ✅ Wi-Fi status and current local address
-- ✅Embedded OLED menu (hold both knobs down to activate)
-    - ✅ Go to Sleep
-    - 📝 Change sleep settings
-    - ✅ Change LED settings:
-        - ✅ RGB Pattern
-        - ✅ Brightness per effect ([lighting guide](BETA2.md#lighting))
-    - 📝Bluetooth settings
-        - 📝 List of saved devices
-        - 📝 Remove item from saved devices
-        - 📝 Connect to specific device
-    - 📝 WiFi Settings
-        - 📝 Current SSID and IP
-        - 📝 Forget network
-        - 📝 Initialize web portal
-    - 📝 [Pomodoro timer](https://www.toptal.com/project-managers/tomato-timer)
-    - 💬 Pong Game
-    - 💬 Simon Says Game
-    - 📝 Plugins (this will contain connectivity, like API connections, etc)
-- ✅ Local Svelte editor with macros, layers, live lighting, gestures, Wi-Fi setup, diagnostics, profile backups and local history
+1. Download a **Device** profile backup **before** updating. Keep the matching firmware and a copy of custom startup artwork. Profiles include private text snippets. They exclude Wi-Fi credentials, browser approvals, Bluetooth bonds and the startup bitmap.
+2. Follow the [build and installation notes](BETA2.md) for your board. Preserve NVS and the partition table. The current build reads v1–v4 backups and writes v4. Verify the layer names and macro counts before editing.
+3. To go back, reinstall the previous normal application and restore the backup made by that version. Older builds can show stale settings when they encounter newer slots. Avoid saving those settings over your current profile.
 
-### Beta limitations
+## Contributing
 
-The beta targets ESP-IDF 5.1.1 and the original ESP32. Run the [host and board checks](BETA2.md) when changing the radio, LED or input tasks. Battery reporting, Bluetooth host selection and advanced action editors remain open. The OLED shows network status independently of the Bluetooth connection.
+With Node.js 24, run `npm ci`, `npm run check` and `npm run build` in [web-ahuyama](web-ahuyama/README.md) before building firmware. Use [the firmware checks](BETA2.md), [migration checklist](web-ahuyama/MIGRATION.md) and [hardware matrix](TEST-MATRIX.md). Keep bench images private. Include your board revision, operating system and reproducible steps in bug reports. Omit network credentials and profile files.
+
+[Project website](https://deepdeck.co) · [Community](https://linktr.ee/deepdeck)
 
 ### Many thanks to:
 - Gal Zaidenstein, creator of MK32, which this repo was fork from. https://github.com/Galzai/MK32

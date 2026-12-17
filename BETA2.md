@@ -8,11 +8,11 @@ Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` a
 
 See the [verification matrices](TEST-MATRIX.md) for automated results and physical checks.
 
-## Profile v3
+## Profile v4
 
-New builds migrate layers, palettes, macros, RGB, proximity and OLED timeout once. The original namespaces are retained. Each profile has two alternating NVS slots, monotonically increasing generations and CRC32. The highest valid generation wins. A prior valid generation enables one-level undo. Restoring an old application shows its legacy settings. A later return to beta 2 resumes the newer slots. Export before downgrading.
+New builds migrate layers, palettes, macros, RGB, proximity and OLED timeout once. The original namespaces are retained. Each profile has two alternating NVS slots, monotonically increasing generations and CRC32. The highest valid generation wins. A prior valid generation enables one-level undo. Always export a backup with the **old** firmware before upgrading. An older app may see a stale slot or its original legacy settings. Editing on it could overwrite a newer slot.
 
-The 7,520-byte v3 .ddp file includes macros, text, advanced controls and assignments. It contains no pointers, Wi-Fi credentials or BLE bonds. Treat the file as private. CRC detects corruption. The firmware also reads 4,228-byte v1 and 4,368-byte v2 profiles and upgrades them in memory. Keep a backup in the earlier format before upgrading if a downgrade is planned. The mapping reset API affects layers, their colors, macros and advanced controls. Wi-Fi, BLE, display timeout and lighting settings survive a mapping reset.
+The 7,584-byte v4 .ddp includes the v3 data (macros, text, advanced controls and assignments), OLED layout, per-layer icons, contrast, highlights and LED idle timers. Treat backups as private. Wi-Fi credentials, BLE bonds, browser approvals and startup artwork are separate. Versions 1 (4,228 bytes), 2 (4,368 bytes) and 3 (7,520 bytes) are checksum-checked and upgraded in memory. The first edit writes v4 to the alternate slot. New display settings default to the grid and 80% contrast. Idle stages and highlights start disabled. Mapping reset clears layer icons with the layers but keeps global display and lighting preferences.
 
 ### Macro programs
 
@@ -21,8 +21,6 @@ Authenticated `GET /api/macros` returns the saved slots and device limits. Each 
 The main input task queues one character or chord and its release together. Consecutive taps have at least 30 ms spacing. Delays add to that spacing. Playback waits for the keyboard queue to drain before each step and cancels after a 300 ms stall or two minutes overall.
 
 The deck copies the active sequence once and plays it locally. A key press during playback cancels it and consumes that press. A repeated program trigger, diagnostic input capture, menu entry, layer change or Bluetooth interruption also cancels playback. The deck refuses to begin while keys are held. No web request starts playback. The authenticated health field `programEvent` packs an event counter in bits 12–31, the macro ID in 2–11 and the result in bits 0–1 (1 running, 2 completed, 3 cancelled).
-
-Profiles from the previous beta (4,228 bytes) are supported in NVS, restore and undo. The firmware validates the old checksum and version before generating independent effect settings in RAM. The first save writes v2 to the alternate slot. A reboot can choose either valid version by generation. The active version is always exported as v2. Older firmware cannot read v2, so keep a v1 export and an encrypted settings snapshot for rollback.
 
 ## Operation
 
