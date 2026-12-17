@@ -404,7 +404,7 @@ httpd_handle_t start_webserver(void)
 {
 	httpd_handle_t server = NULL;
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-	config.max_uri_handlers = 32;
+	config.max_uri_handlers = 48;
     config.lru_purge_enable=true;
 	config.stack_size = 1024 * 14; // TODO: verify if its the correct size.
 
