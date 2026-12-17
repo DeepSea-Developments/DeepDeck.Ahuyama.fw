@@ -12,6 +12,8 @@ static bool dd_testing(void){return capturing;}
 static bool halBLEIsConnected(void){return online;}
 static void oled_feedback(const char *message,unsigned ms){notice=message;}
 static unsigned uxQueueSpacesAvailable(unsigned q){return free_reports;}
+static unsigned waiting_reports;
+static unsigned uxQueueMessagesWaiting(unsigned q){return waiting_reports;}
 static int emit(unsigned queue,const uint8_t *report,unsigned wait){
     assert(queue==keyboard_q && !wait && sent<32);
     memcpy(reports[sent++],report,REPORT_LEN);
@@ -83,6 +85,14 @@ static void exercise_programs(void){
     assert(!playback.data && sent==12);free_reports=2;
     assert(dd_trigger_program(517));current_layout++;dd_program_tick(0,true);current_layout--;
     assert(!playback.data && sent==12);
+    assert(dd_trigger_program(517));waiting_reports=2;dd_program_tick(0,true);
+    assert(playback.data && !playback.pos && sent==12);
+    dd_program_tick(300000,true);assert(!playback.data && sent==12);
+    waiting_reports=0;
+    assert(dd_trigger_program(517));dd_program_tick(0,true);dd_program_tick(120000000,true);
+    assert(!playback.data && sent==14 && (program_event&3)==DD_CANCELLED);
+    assert(dd_trigger_program(517));capturing=true;dd_program_tick(0,true);capturing=false;
+    assert(!playback.data && sent==14);
     active_keys.slot[0]=dd_resolve(224,dd_macros_list);
     assert(dd_trigger_program(517) && !playback.data && active_keys.slot[0].length==1);
     puts("PASS shared macro compaction, delays, text, releases, layers, cancellation and reconnect");

@@ -7,7 +7,7 @@ typedef struct {
     uint32_t epoch;
     uint16_t id;
     uint8_t layer;
-    int64_t due;
+    int64_t due,expires;
 } dd_player;
 static dd_player playback;
 enum {DD_RUNNING=1, DD_COMPLETED, DD_CANCELLED};
@@ -77,7 +77,7 @@ static bool dd_trigger_program(uint16_t action)
     }else{
         playback=(dd_player){.data=data,.size=size,.epoch=epoch,.layer=layer,.id=action};
         dd_emit_program(action,DD_RUNNING);
-        oled_feedback("Macro running",100000);
+        oled_feedback("Macro running",120000);
     }
     return true;
 }
@@ -107,11 +107,21 @@ static inline void dd_program_tick(int64_t now,bool normal)
     _lock_acquire(&held_lock);
     dd_player *s=&playback;
     if(!s->data)goto done;
+    if(!s->expires){
+        s->due=now;
+        s->expires=now+120000000LL;
+    }
     if(!normal || !halBLEIsConnected() || dd_testing() || s->epoch!=dd_input_epoch() ||
-       s->layer!=current_layout)goto cancel;
+       s->layer!=current_layout || now>=s->expires)goto cancel;
     for(unsigned i=0;i<MATRIX_ROWS*MATRIX_COLS;i++)
         if(active_keys.slot[i].length)goto cancel;
     if(now<s->due)goto done;
+    // Let BLE drain the previous press/release before sending anything else.
+    // This bounds outstanding input even if the radio stops consuming reports.
+    if(uxQueueMessagesWaiting(keyboard_q)){
+        if(now-s->due>=300000)goto cancel;
+        goto done;
+    }
     if(s->pos==s->size){
         dd_end_program(true);
         goto done;
