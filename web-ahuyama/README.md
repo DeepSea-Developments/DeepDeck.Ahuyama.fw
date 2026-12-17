@@ -41,6 +41,12 @@ Use **Device → Local address** to choose a short hostname. The initial name is
 
 On Home and Keymap, click the OLED to enlarge its 128 × 64 layout. The first 16 rows are yellow. The layer name and 16 key labels use the blue area below. The diagram previews the selected layer, including unsaved labels. It does not stream temporary messages or lock indicators.
 
+Open **Device → Edit dashboard** to switch between a key grid and a compact layer name and number. Pick a preview layer to assign one of ten icons. Icons follow the layer when you move or duplicate it. Changing the preview layer leaves the active layer on the deck alone. Adjust contrast from 10 to 100% to preview it on the OLED. Cancel restores the saved contrast. If you disconnect, the preview expires after 20 seconds. Save to include the layout, contrast and icons in profile backups. **Restore original dashboard** selects the grid, removes all icons and sets contrast to 80%.
+
+The deck draws these symbols directly on the OLED — ⌘ ⇧ ⌥ ⌃ ♪ ▶ ★ ✎ ⚙ ⌂ ← → ↑ ↓ ↵ ⌫ ⎋. Supported text includes printable ASCII and Latin-1. The preview flags unsupported characters that display as `?`. The preview approximates font shapes and brightness.
+
+Open **Device → Startup logo** to download the current logo or choose a 128 × 64 PNG up to 64 KiB. The browser converts it locally to monochrome against black. Light pixels turn on and transparent pixels stay off. Include both light and dark areas. **Save logo** replaces the startup sequence on the next boot. Choose **Restore built-in** and save to bring both original frames back. The deck stores the 1 KiB bitmap separately from profile backups and undo. Keep a downloaded PNG if you want to move it to another deck.
+
 Click the gesture sensor next to the screen to choose a direction, Near or Far. Click a knob to select its left turn, right turn, press, double press or hold. Select a mapping and save the layer. Use **Device → Test controls** to check the physical input without sending it to your computer.
 
 Hold both knobs to enter settings. Turn the left knob to browse or press it to select. Turn the right knob to page or press it to go back. Open **Device info** for Bluetooth, Wi-Fi and system pages. Use **Bluetooth** to select a saved host, disconnect, pair or forget. Select **Pair new** on the deck before pairing another host and enable Bluetooth on that host. Switching targets a single host for up to 60 seconds. Forgetting a bond may require removing the old DeepDeck entry on the host before pairing again. To leave without changing a selection, go back or wait for the menu timeout.
@@ -123,6 +129,7 @@ Use Python 3.11, Playwright for Python and Chrome. Run from this directory after
 python -m pip install playwright==1.66.0
 python tools/test_editor.py
 python tools/test_energy.py
+python tools/test_display.py
 python tools/test_macros.py
 python tools/test_layers.py
 python tools/test_waves.py

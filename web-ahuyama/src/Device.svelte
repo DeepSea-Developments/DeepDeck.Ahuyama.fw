@@ -2,6 +2,7 @@
   import Wifi from './Wifi.svelte'
   import {Monitor, Download, ShieldCheck, Bluetooth, ChevronDown, Moon, Hand} from '@lucide/svelte'
   import type {Editor} from './state.svelte'
+  import Display from './Display.svelte'
   import Diagnostics from './Diagnostics.svelte'
   import History from './History.svelte'
   import {downloadBackup,request,load} from './api'
@@ -171,6 +172,9 @@
         <button class="cta" disabled={!e.gestureDirty||e.stale} onclick={()=>e.save()}>Save gestures</button>
       </div>
     </section>
+  {/if}
+  {#if e.health.displaySettings&&e.health.display}
+    <section><Display {e}/></section>
   {/if}
   <section>
     <Diagnostics {e}/>

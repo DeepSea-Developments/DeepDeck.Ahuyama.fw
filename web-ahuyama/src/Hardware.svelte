@@ -2,6 +2,8 @@
   import { keys, type Slot } from './deck'
   import {num, type Editor} from './state.svelte'
   import {sample} from './lighting'
+  import Oled from './Oled.svelte'
+  import {unsupported} from './display'
   import Mark from './Mark.svelte'
   let {editor:e,pick}:{editor:Editor,pick:(s:Slot)=>void}=$props()
   const cells=$derived(keys(e.layer))
@@ -11,24 +13,10 @@
   let enlarged=$state(false)
 </script>
 
-{#snippet oled()}
-  <svg viewBox="0 0 128 64" role="img" aria-label={'OLED · '+e.layer.name}>
-        <g fill="#ffe36a" font-size="8">
-          <text x="0" y="10">{e.health.bluetooth?'BT on':'BT off'}</text>
-          <text x="35" y="10">{e.health.hotspot?'AP ':''}{e.health.ip||'Wi-Fi offline'}</text>
-          <path d="M0 14h128" stroke="#ffe36a"/>
-        </g>
-        <g fill="#64dfff">
-          <text class="layer-title" textLength={7*Array.from(e.layer.name).length} lengthAdjust="spacingAndGlyphs" x="0" y="26" font-size="11.5" font-weight="bold">{e.layer.name}</text>
-          {#each cells as k,i}
-            <text textLength={k.name?5*Array.from(k.name).length:undefined} lengthAdjust="spacingAndGlyphs" x={32*(i%4)} y={35+9*Math.floor(i/4)} font-size="8">{k.name}</text>
-          {/each}
-        </g>
-      </svg>
-{/snippet}
 <dialog bind:this={zoom} aria-label="OLED preview" onclose={()=>enlarged=false}>
   <header><strong>OLED · 128 × 64</strong><button class="small" onclick={()=>zoom.close()}>Close</button></header>
-  {#if enlarged}{@render oled()}{/if}
+  {#if enlarged}<Oled health={e.health} layer={e.layer} index={e.active}/>{/if}
+  {#if unsupported(e.layer)}<small>Unsupported symbols show as ? on the deck.</small>{/if}
 </dialog>
 
 <div class="pcb" aria-label="Ahuyama front panel">
@@ -71,7 +59,7 @@
     aria-label="Gesture sensor" title="Edit gestures" onclick={()=>pick({kind:'gesture',direction:'up'})}><i></i><b></b><i></i></button>
   <div class="screen">
     <div class="pins"><i></i><i></i><i></i><i></i></div>
-    <button class="glass" title="Enlarge OLED" aria-label="Enlarge OLED" onclick={()=>{enlarged=true;zoom.showModal()}}>{@render oled()}</button>
+    <button class="glass" title="Enlarge OLED" aria-label="Enlarge OLED" onclick={()=>{enlarged=true;zoom.showModal()}}><Oled health={e.health} layer={e.layer} index={e.active}/></button>
   </div>
   {#each ['left','right'] as side,i}
     <div class="encoder" class:right={i===1}>
@@ -118,7 +106,6 @@
 .glass{position:absolute;inset:16% -1% 15%;display:grid;align-content:center;background:#020a13;border:.45cqw solid #252e3c;color:#5de3ff;font:600 1.47cqw/1.1 monospace;padding:0 .4cqw;text-shadow:0 0 .8cqw #1bc6ff88}
 .glass:after{content:'';position:absolute;top:100%;left:26%;width:48%;height:4.3cqw;background:linear-gradient(90deg,#a77435 4%,#121822 4% 96%,#ab7239 96%)}
 .glass{cursor:zoom-in}
-.glass svg,dialog svg{display:block;width:100%;font:600 8px Consolas,monospace;text-shadow:none;letter-spacing:normal}
 dialog{border:1px solid var(--edge);background:#020a13;color:var(--ink);width:min(92vw,580px);padding:18px;border-radius:16px}
 dialog::backdrop{background:#000a}
 dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}

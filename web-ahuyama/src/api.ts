@@ -5,7 +5,9 @@ import {macroData, macroPayload, sameMacro, type MacroList, type Macro} from './
 
 export type GestureOptions = {compound:boolean, feedback:boolean, sensitivity:number, window:number, cooldown:number}
 export type Energy={highlight:boolean,color:string,fadeMs:number,dimSeconds:number,offSeconds:number,dimPercent:number}
+export type DisplaySettings={contrast:number,compact:boolean,icons:number[]}
 export type Health = {
+  displaySettings?:boolean,display?:DisplaySettings
   gestures?:GestureOptions, waves?:number[]
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
@@ -159,7 +161,8 @@ export async function manageLayer(snapshot:Snapshot, selected:number, op:LayerOp
   if(op==='new'||op==='duplicate'||op==='import'){
     if(op==='import'&&(!shared||management.share!==1))throw Error('Layer sharing is unavailable.')
     const layer=shared?{...shared.layer,name}:makeLayer(source,name,op==='new')
-    const body=shared?{...layer,share:1,dependencies:shared.dependencies}:layer
+    const body=shared?{...layer,share:1,dependencies:shared.dependencies}
+      :op==='duplicate'&&snapshot.health.displaySettings?{...layer,duplicate:source.uuid}:layer
     const result=await request<{saved:boolean,uuid:string}>('layers','POST',body,revision)
     if(!result.saved||!result.uuid||layers.some(l=>l.uuid===result.uuid))throw Error(stale)
     const saved=await readLayer(result.uuid)
