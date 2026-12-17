@@ -390,9 +390,19 @@ void encoder_report(void *pvParameters)
 	// Start encoder
 	ESP_ERROR_CHECK(encoder_b->start(encoder_b));
 
+    bool entering_menu=false;
 	while (1)
 	{
 		encoder1_status = encoder_state(encoder_a);
+        encoder2_status = encoder_state(encoder_b);
+        // Drain both button state machines so a staggered second long press
+        // cannot immediately navigate back out of the newly opened menu.
+        if(entering_menu){
+            if(encoder_a->fsm_state==S_B_IDLE && encoder_b->fsm_state==S_B_IDLE &&
+               !encoder_push_state(encoder_a) && !encoder_push_state(encoder_b))entering_menu=false;
+            vTaskDelay(1);
+            continue;
+        }
 
 		// encoder_state returns a pulse per movement or completed press.
         // Equal non-idle pulses on adjacent polls are separate turns.
@@ -411,7 +421,7 @@ void encoder_report(void *pvParameters)
 			}
 			else if (encoder1_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_b))
 			{
-				// Enter Setting mode.
+                entering_menu=true;
 				deepdeck_status = S_SETTINGS;
                 dd_request_release();
 				ESP_LOGI("Encoder 1", "setting mode");
@@ -424,17 +434,11 @@ void encoder_report(void *pvParameters)
 			}
 		}
 
-		encoder2_status = encoder_state(encoder_b);
-
-		if (encoder2_status != ENC_IDLE)
+		if (!entering_menu && encoder2_status != ENC_IDLE)
 		{
 			gesture_knob();screensaver_wake();rgb_input_activity();
 
-			if (encoder2_status != ENC_IDLE)
-			{
-				ESP_LOGI("Encoder 2", "USED");
-				apds9960_suppress_next_gesture();
-			}
+			apds9960_suppress_next_gesture();
 
 			DEEP_SLEEP = false;
 
@@ -443,7 +447,7 @@ void encoder_report(void *pvParameters)
             else if (deepdeck_status == S_SETTINGS)menu_command((encoder_state_t)encoder2_status,true);
             else if (encoder2_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_a))
 			{
-				// Enter Setting mode.
+                entering_menu=true;
 				deepdeck_status = S_SETTINGS;
                 dd_request_release();
 				ESP_LOGI("Encoder 2", "setting mode");

@@ -144,6 +144,7 @@ char menu_main_description[7][MENU_CHAR_NUM] =
         //"Go to Sleep",
         "Exit",
         "Disconnect BLE", "Edit code"};
+static menu_ret menu_contrast(void);
 menu_item_t m_main_array[] =
     {
         // Descripción                 //Acción             //Siguiente menu      ó     //Función
@@ -151,6 +152,7 @@ menu_item_t m_main_array[] =
         {menu_main_description[6], MA_FUNCTION, NONE, &menu_pair},
         {menu_main_description[0], MA_MENU, LED_MODE_MENU, 0},
         {menu_main_description[1], MA_MENU, LED_BRIGHTNESS_MENU, 0},
+        {"OLED brightness", MA_FUNCTION, NONE, &menu_contrast},
 #ifdef SCREENSAVER_MENU_ENABLED
         {menu_main_description[2], MA_MENU, SCREENSAVER_MENU, 0},
 #endif
@@ -502,10 +504,57 @@ static menu_ret menu_stop_wifi(void)
     return mret_none;
 }
 
+static menu_ret menu_contrast(void)
+{
+    int value=profile_display_contrast();
+    while(!leaving){
+        char label[26];
+        heading("OLED brightness","L save          R cancel");
+        snprintf(label,sizeof label,"%d%%   L +/-5    R +/-20",value);
+        u8g2_DrawStr(&u8g2,3,29,label);
+        u8g2_DrawFrame(&u8g2,3,37,122,10);
+        u8g2_DrawBox(&u8g2,4,38,value*120/100,8);
+        u8g2_SendBuffer(&u8g2);
+        oled_contrast_preview(value);
+        menu_event_t e=MENU_NONE;
+        // Renew the temporary preview only while the user is on this page.
+        for(int j=0;j<250 && e==MENU_NONE;j++)e=next_event();
+        if(e==MENU_HOME)break;
+        if(e==MENU_SELECT){
+            if(profile_display_save_contrast(value)!=ESP_OK){
+                heading("OLED brightness","Press to return");
+                u8g2_DrawStr(&u8g2,3,35,"Could not save");
+                u8g2_SendBuffer(&u8g2);
+                while(next_event()==MENU_NONE){}
+            }
+            break;
+        }
+        if(e!=MENU_NONE)value+=e==MENU_DOWN?5:e==MENU_UP?-5:e==MENU_NEXT?20:-20;
+        if(value<10)value=10;
+        if(value>100)value=100;
+    }
+    oled_contrast_preview(0);
+    return mret_none;
+}
+
+// Keep long names readable on the 25-column display, including the suffix
+// assigned when two decks advertise the same local name.
+static void info_line(char *out,const char *name,unsigned frame)
+{
+    unsigned n=strlen(name),start=0;
+    if(n>25){
+        unsigned pos=(frame*3)%(n-25+9);
+        start=pos>3?pos-3:0;
+        if(start>n-25)start=n-25;
+    }
+    snprintf(out,26,"%.25s",name+start);
+}
+
 static void info_menu(void)
 {
     const char *titles[]={"Bluetooth  1/3","Wi-Fi  2/3","System  3/3"};
     int page=0;
+    unsigned frame=0;
     while(!leaving){
         char first[26],second[26],third[26];
         heading(titles[page],"Turn page    Press back");
@@ -519,10 +568,20 @@ static void info_menu(void)
             extern void dd_wifi_display(char *,char *,char *);
             char name[32],ip[16],local[65];
             dd_wifi_display(name,ip,local);
-            snprintf(first,sizeof first,"%.21s",name);
+            info_line(first,name,frame);
             strcpy(second,ip);
-            if(local[0])snprintf(third,sizeof third,"%.19s.local",local);
-            else strcpy(third,"Use IP address");
+            if(local[0]){
+                char address[72];
+                snprintf(address,sizeof address,"%s.local",local);
+                info_line(third,address,frame);
+            }else strcpy(third,"Use IP address");
+            wifi_ap_record_t ap;
+            if(esp_wifi_sta_get_ap_info(&ap)==ESP_OK){
+                char radio[26];
+                snprintf(radio,sizeof radio,"Wi-Fi %d dBm  Ch %u  2/3",ap.rssi,ap.primary);
+                heading(radio,"Turn page    Press back");
+            }
+            frame++;
         }else{
             snprintf(first,sizeof first,"FW %s",FIRMWARE_VERSION);
             snprintf(second,sizeof second,"Up %lu s",(unsigned long)(esp_timer_get_time()/1000000));
@@ -535,7 +594,7 @@ static void info_menu(void)
         menu_event_t e=MENU_NONE;
         for(int j=0;j<25 && e==MENU_NONE;j++)e=next_event();
         if(e==MENU_SELECT||e==MENU_HOME)return;
-        if(e!=MENU_NONE)page=(page+((e==MENU_UP||e==MENU_PREV)?2:1))%3;
+        if(e!=MENU_NONE){page=(page+((e==MENU_UP||e==MENU_PREV)?2:1))%3;frame=0;}
     }
 }
 

@@ -60,7 +60,7 @@ static bool setup_expired(int64_t now)
 void dd_wifi_display(char *name, char *address, char *local)
 {
     _lock_acquire(&network_lock);
-    strcpy(name, current_ssid[0] ? current_ssid : "Wi-Fi setup");
+    strcpy(name, current_ssid[0] ? current_ssid : "Wi-Fi offline");
     strcpy(address, current_ip[0] ? current_ip : "No address");
     strcpy(local,effective);
     _lock_release(&network_lock);

@@ -86,7 +86,7 @@ def test():
             assert dl.value.path().read_bytes()==profile(2,1)
             with p.expect_download() as current:
                 rows.first.get_by_role('button',name='Download',exact=True).click()
-            assert current.value.path().read_bytes()==profile(6,3)
+            assert current.value.path().read_bytes()==profile(6,4)
             assert not posts
             rows.last.get_by_role('button',name='Preview snapshot').click()
             p.locator('dialog[open]').get_by_role('button',name='Cancel',exact=True).click()

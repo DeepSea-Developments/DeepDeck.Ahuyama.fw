@@ -39,6 +39,9 @@ jobs:
       - run: python tools/test_history.py
       - run: python tools/test_waves.py
       - run: python tools/test_advanced.py
+      - run: python tools/test_energy.py
+      - run: python -m pip install qrcode==8.2 pillow zxing-cpp
+      - run: python ../tests/setup_qr.py
       - name: Record packaged editor
         run: |
           {
