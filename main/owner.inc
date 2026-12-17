@@ -118,7 +118,7 @@ static esp_err_t apply_result(httpd_req_t *req,esp_err_t e,const char *uuid)
     nvs_load_screensaver_secs(&timeout);
     proximity_wake_set(enabled,threshold);
     screensaver_set_timeout_sec(timeout);
-    bool applied=keyled_q && xQueueOverwrite(keyled_q,&mode);
+    bool applied=rgb_publish(&mode,false);
     cJSON *o=cJSON_CreateObject();
     cJSON_AddBoolToObject(o,"saved",true);
     cJSON_AddBoolToObject(o,"lightingQueued",applied);

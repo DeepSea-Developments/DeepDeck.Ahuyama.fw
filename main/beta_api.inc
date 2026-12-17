@@ -78,9 +78,17 @@ static esp_err_t led_api(httpd_req_t *req)
         bool ok=merge_led(obj,&led);
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid LED settings");
-        if (nvs_save_led_mode(led)!=ESP_OK)
+        const bool preview=!strcmp(req->uri,"/api/led/preview");
+        if (preview && led.mode!=RGB_MODE_SOLID)
+            return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Preview requires solid mode");
+        if (!preview && nvs_save_led_mode(led)!=ESP_OK)
             return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED save failed");
-        queued=keyled_q && xQueueOverwrite(keyled_q,&led);
+        queued=rgb_publish(&led,preview);
+        if (preview) {
+            if (!queued) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Lighting busy");
+            httpd_resp_set_type(req,"application/json");
+            return httpd_resp_sendstr(req,"{\"lightingQueued\":true,\"saved\":false}");
+        }
     }
     cJSON *o=cJSON_CreateObject();
     if(req->method==HTTP_POST)cJSON_AddBoolToObject(o,"lightingQueued",queued);

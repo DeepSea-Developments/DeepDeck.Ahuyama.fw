@@ -718,7 +718,7 @@ menu_ret menu_send_rgb_mode(uint8_t mode)
   led_mode.mode = mode;
 
   if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
-  xQueueSend(keyled_q, &led_mode, 0);
+  rgb_publish(&led_mode, false);
 
   return mret_none;
 }
@@ -756,7 +756,7 @@ static menu_ret menu_set_brightness(uint8_t percent)
   led_mode.brightness = percent;
 
   if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
-  xQueueSend(keyled_q, &led_mode, 0);
+  rgb_publish(&led_mode, false);
 
   ESP_LOGI("MENU_LED", "brightness set to %d%%", percent);
 

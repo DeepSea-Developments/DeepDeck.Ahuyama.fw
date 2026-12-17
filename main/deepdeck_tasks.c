@@ -322,8 +322,7 @@ void rgb_leds_task(void *pvParameters)
     rgb_notification_led_init();
     rgb_mode_t initial;
     nvs_load_led_mode(&initial);
-    if (!keyled_q) { ESP_LOGE("LED","No queue"); vTaskDelete(NULL); return; }
-    xQueueOverwrite(keyled_q,&initial);
+    if (!rgb_publish(&initial, false)) { ESP_LOGE("LED","No queue"); vTaskDelete(NULL); return; }
 	while (1)
 	{
 		key_led_modes();

@@ -446,6 +446,7 @@ httpd_handle_t start_webserver(const char *base_path)
         {.uri="/api/layers/restore", .method=HTTP_PUT, .handler=profile_api},
         {.uri="/api/led", .method=HTTP_GET, .handler=led_api},
         {.uri="/api/led", .method=HTTP_POST, .handler=led_api},
+        {.uri="/api/led/preview", .method=HTTP_POST, .handler=led_api},
         {.uri="/api/proximity", .method=HTTP_GET, .handler=proximity_api},
         {.uri="/api/proximity", .method=HTTP_POST, .handler=proximity_api},
         {.uri="/api/layers/layer_names", .method=HTTP_GET, .handler=layer_names},

@@ -212,6 +212,8 @@ esp_err_t nvs_load_led_mode(rgb_mode_t *v)
 esp_err_t nvs_save_led_mode(rgb_mode_t v)
 {
     dd_profile *p=profile_copy();if(!p)return ESP_ERR_NO_MEM;
+    // A repeat save can end a preview without using flash or replacing Undo.
+    if (!memcmp(&p->led, &v, sizeof(v))) {free(p);return ESP_OK;}
     p->led=v;
     esp_err_t e=profile_commit(p);free(p);return e;
 }

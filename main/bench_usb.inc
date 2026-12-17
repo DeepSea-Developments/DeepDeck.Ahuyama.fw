@@ -3,6 +3,26 @@
 // One request per action. Window closes after 15 minutes or DD STOP.
 #include "esp_wifi.h"
 extern void bench_start_hotspot(void);
+// Fixed readback of the 16 LED transmit words on the original ESP32.
+// Each GRB pixel consists of 24 pulses, a one has a longer high interval.
+static void bench_led_frame(void)
+{
+    extern volatile uint32_t RMTMEM[];
+    char data[97];
+    const char *hex="0123456789abcdef";
+    for(int i=0;i<96;i++){
+        unsigned nibble=0;
+        for(int bit=0;bit<4;bit++){
+            unsigned ticks=RMTMEM[4*i+bit]&0x7fff;
+            if(!ticks){printf("DD FRAME invalid\n");return;}
+            nibble=nibble*2+(ticks>22);
+        }
+        data[i]=hex[nibble];
+    }
+    data[96]=0;
+    printf("DD FRAME %s %u\n",data,(unsigned)(RMTMEM[384]&0x7fff));
+}
+
 static void bench_run(int id)
 {
     dd_layer fixture = {0};
@@ -72,6 +92,7 @@ static void bench_task(void *unused)
             dd_pair_start();
             printf("DD CODE %06u\n",dd_pair_code());
         }
+        if(!strcmp(line,"DD FRAME"))bench_led_frame();
         if(!strcmp(line,"DD BLE")){
             disconnect_ble();printf("DD BLE %d\n",1);
         }

@@ -26,7 +26,7 @@
 
 
 #define RMT_TX_CHANNEL_KEYPAD RMT_CHANNEL_0
-#define RMT_TX_CHANNEL_NOTIFICATION RMT_CHANNEL_1
+#define RMT_TX_CHANNEL_NOTIFICATION RMT_CHANNEL_7
 
 #define RGB_LED_REFRESH_SPEED  (20) //default 30
 #define KEYBOARD_RGB_GPIO       17
@@ -60,9 +60,7 @@ enum
     RGB_MODE_LAYER_COLOR = 9,
 };
 
-/** @brief Queue for sending mouse reports
- * @see mouse_command_t */
-extern QueueHandle_t keyled_q;
+
 
 void rgb_notification_led_init(void);
 void rgb_key_led_init(void);
@@ -98,6 +96,9 @@ typedef struct rgb_mode_t {
         uint8_t brightness;     // 0-100, scales the output of every mode
 
     }rgb_mode_t;
+
+// Only the LED task owns the driver. A preview expires if the client goes away.
+bool rgb_publish(const rgb_mode_t *mode, bool preview);
 
 /**
  * @brief Fill led_mode with the compiled in defaults

@@ -13,6 +13,9 @@
 // limitations under the License.
 
 #include "driver/rmt.h"
+#include "soc/soc_caps.h"
+#include "esp_timer.h"
+#include <string.h>
 #include "esp_log.h"
 #include "led_strip.h"
 #include "rgb_led.h"
@@ -27,8 +30,27 @@ led_strip_t *rgb_key;
 led_strip_t *rgb_notif;
 rbg_key rgb_key_status[RGB_LED_KEYBOARD_NUMBER];
 
-/// @brief Input queue for sending mouse reports
-QueueHandle_t keyled_q;
+// 384 data symbols plus a stop symbol must fit before transmission starts.
+// Otherwise delayed Wi-Fi/flash interrupts can starve the refill halfway through.
+#define KEY_BLOCKS 7
+_Static_assert(RGB_LED_KEYBOARD_NUMBER * 24 + 1 <= KEY_BLOCKS * SOC_RMT_MEM_WORDS_PER_CHANNEL, "key frame too long");
+_Static_assert(RMT_TX_CHANNEL_KEYPAD + KEY_BLOCKS <= RMT_TX_CHANNEL_NOTIFICATION, "RMT overlap");
+_Static_assert(RGB_LED_NOTIFICATION_NUMBER * 24 + 1 <= SOC_RMT_MEM_WORDS_PER_CHANNEL, "notification frame too long");
+
+typedef struct {
+    rgb_mode_t mode;
+    int64_t expires;
+} rgb_update_t;
+static QueueHandle_t keyled_q;
+
+bool rgb_publish(const rgb_mode_t *mode, bool preview)
+{
+    const rgb_update_t update = {
+        .mode = *mode,
+        .expires = preview ? esp_timer_get_time() + 2500000LL : 0
+    };
+    return keyled_q && xQueueOverwrite(keyled_q, &update) == pdPASS;
+}
 
 /* Current global brightness, as a percentage. Held here rather than read out of
  * led_mode on every pixel so the animated modes pay for it once. */
@@ -168,6 +190,7 @@ void rgb_notification_led_init(void)
 void rgb_key_led_init(void)
 {
     rmt_config_t config = RMT_DEFAULT_CONFIG_TX(KEYBOARD_RGB_GPIO, RMT_TX_CHANNEL_KEYPAD);
+    config.mem_block_num = KEY_BLOCKS;
 
     // set counter clock to 40MHz
     config.clk_div = 2;
@@ -199,7 +222,7 @@ void rgb_key_led_init(void)
         1,
         /* Size of each item is big enough to hold the
         whole structure. */
-        sizeof(rgb_mode_t));
+        sizeof(rgb_update_t));
 }
 
 void rgb_key_led_press(uint8_t row, uint8_t col)
@@ -307,60 +330,51 @@ void key_led_modes(void)
     uint16_t start_rgb = 0;
 
     rgb_mode_t led_mode;
-    rgb_mode_defaults(&led_mode);
-
-    /* Come up in whatever was last saved, so the mode, colour and brightness
-     * survive a reboot instead of sitting dark until something happens to send
-     * a message on keyled_q. */
-    rgb_mode_defaults(&led_mode);
     nvs_load_led_mode(&led_mode);
-
     uint8_t modes = led_mode.mode;
-    led_brightness = led_mode.brightness > 100 ? 100 : led_mode.brightness;
-
-    /* The layer dependent modes have to repaint when the active layer changes,
-     * not only when a message lands on keyled_q. layer_adjust() does send one,
-     * but the hold-to-use layer path does not, so track what we last painted
-     * and let that catch every route that moves current_layout. */
+    led_brightness = led_mode.brightness;
     uint8_t painted_layout = 0xFF;
     bool repaint = true;
+    int64_t expires = 0;
+    uint8_t target[3] = {0};
+    unsigned fade = 0;
 
     while (true)
     {
-        /* Receive a message from the created queue to hold pointers.  Block for 10
-    ticks if a message is not immediately available.  The value is read into a
-    pointer variable, and as the value received is the address of the xMessage
-    variable, after this call pxRxedPointer will point to xMessage. */
-        if (xQueueReceive(keyled_q, &(led_mode), 0))
-        {
-            ESP_LOGI(TAG, "Received message from Q");
-            ESP_LOGW(TAG, "mode = %d saturation = %d value = %d brightness = %d, rgb[%d, %d, %d]",
-                     led_mode.mode, led_mode.S, led_mode.V, led_mode.brightness,
-                     led_mode.rgb[0], led_mode.rgb[1], led_mode.rgb[2]);
-
-            led_brightness = led_mode.brightness > 100 ? 100 : led_mode.brightness;
-
-            if (led_mode.mode != modes)
-            {
-                ESP_ERROR_CHECK(rgb_key->clear(rgb_key, 100));
-                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
-                modes = led_mode.mode;
-            }
-
-            if (modes == RGB_MODE_OFF)
-            {
-                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
-            }
-
-            /* A brightness or colour change has to redraw the still modes too,
-             * not just a change of mode. */
-            repaint = true;
-
-            vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
+        vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
+        rgb_update_t next;
+        bool changed = xQueueReceive(keyled_q, &next, 0) == pdPASS;
+        if (changed) expires = next.expires;
+        if (expires && esp_timer_get_time() >= expires) {
+            expires = 0;
+            nvs_load_led_mode(&next.mode);
+            changed = true;
         }
-        else
-        {
-            vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
+        if (changed) {
+            // Retarget the current visible color. Never replay missed drag steps.
+            if (modes == RGB_MODE_SOLID && next.mode.mode == RGB_MODE_SOLID &&
+                memcmp(led_mode.rgb, next.mode.rgb, sizeof(target))) {
+                memcpy(target, next.mode.rgb, sizeof(target));
+                memcpy(next.mode.rgb, led_mode.rgb, sizeof(target));
+                fade = 4;
+            } else {
+                fade = 0;
+            }
+            if (next.mode.mode != modes) {
+                if (next.mode.mode == RGB_MODE_OFF || next.mode.mode == RGB_MODE_PULSATING)
+                    ESP_ERROR_CHECK(rgb_key->clear(rgb_key, 100));
+                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
+            }
+            led_mode = next.mode;
+            modes = led_mode.mode;
+            led_brightness = led_mode.brightness > 100 ? 100 : led_mode.brightness;
+            repaint = true;
+        }
+        if (fade) {
+            for (int i = 0; i < 3; i++)
+                led_mode.rgb[i] += ((int)target[i] - led_mode.rgb[i]) / (int)fade;
+            fade--;
+            repaint = true;
         }
 
         if (painted_layout != current_layout)
@@ -444,121 +458,5 @@ void key_led_modes(void)
             }
             start_rgb += 60;
         }
-
-        /*
-
-
-                switch (modes)
-               {
-               case 0: // OFF
-                       // Clear LED strip (turn off all LEDs)
-                   ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
-                   break;
-               case 1: // Pulsating LEDs
-                   hue += 1;
-                   // Check matrix to pulsate the leds
-                   for (uint8_t i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-                   {
-                       rbg_key *rgb = &rgb_key_status[i];
-                       if (rgb->v > 0)
-                       {
-                           rgb->v -= pulse_speed;
-                           if (rgb->v < 0)
-                           {
-                               rgb->v = 0;
-                           }
-
-                           hsv2rgb(hue, rgb->s, rgb->v, &red, &green, &blue);
-                           ESP_ERROR_CHECK(rgb_key->set_pixel(rgb_key, i, red, green, blue));
-                       }
-                   }
-                   ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-                   vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-                   break;
-
-               case 2: // CHANGING COLORS
-                   // Changing colors
-                   hue += 1;
-                   hue2 += 12;
-                   for (int i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-                   {
-
-                       // Build RGB values
-
-                       hsv2rgb(hue, 100, 5, &red, &green, &blue);
-                       hsv2rgb(hue2, 100, 5, &red2, &green2, &blue2);
-                       // Write RGB values to strip driver
-                       ESP_ERROR_CHECK(rgb_key->set_pixel(rgb_key, i, red, green, blue));
-                   }
-                   ESP_ERROR_CHECK(rgb_notif->set_pixel(rgb_notif, 0, red, green, blue));
-                   ESP_ERROR_CHECK(rgb_notif->set_pixel(rgb_notif, 1, red, green, blue));
-
-                   // Flush RGB values to LEDs
-                   ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-                   ESP_ERROR_CHECK(rgb_notif->refresh(rgb_notif, 100));
-                   vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-                   // strip->clear(strip, 50);
-                   // vTaskDelay(pdMS_TO_TICKS(EXAMPLE_CHASE_SPEED_MS));
-                   break;
-
-                   // Changing colors
-                   hue += 1;
-                   hue2 += 12;
-                   for (int i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-                   {
-
-                       // Build RGB values
-
-                       hsv2rgb(hue, 100, 100, &red, &green, &blue);
-                       hsv2rgb(hue2, 100, 100, &red2, &green2, &blue2);
-                       // Write RGB values to strip driver
-                       ESP_ERROR_CHECK(rgb_key->set_pixel(rgb_key, i, red, green, blue));
-                   }
-                   ESP_ERROR_CHECK(rgb_notif->set_pixel(rgb_notif, 0, red, green, blue));
-                   // ESP_ERROR_CHECK(rgb_notif->set_pixel(rgb_notif, 1, red, green, blue));
-
-                   // Flush RGB values to LEDs
-                   ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-                   // ESP_ERROR_CHECK(rgb_notif->refresh(rgb_notif, 100));
-                   vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-                   // strip->clear(strip, 50);
-                   // vTaskDelay(pdMS_TO_TICKS(EXAMPLE_CHASE_SPEED_MS));
-                   break;
-
-               case 3: // Rainbow
-                   for (int i = 0; i < 3; i++)
-                   {
-                       for (int j = i; j < RGB_LED_KEYBOARD_NUMBER; j += 3)
-                       {
-                           // Build RGB values
-                           hue = j * 360 / RGB_LED_KEYBOARD_NUMBER + start_rgb;
-                           hsv2rgb(hue, 100, 100, &red, &green, &blue);
-                           // Write RGB values to strip driver
-                           ESP_ERROR_CHECK(rgb_key->set_pixel(rgb_key, j, red, green, blue));
-                       }
-                       // Flush RGB values to LEDs
-                       ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-                       vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-                       rgb_key->clear(rgb_key, 50);
-                       vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-                   }
-                   start_rgb += 60;
-                   break;
-
-               case 4: // Solid color
-
-                   for (int i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-                   {
-                       // Write RGB values to strip driver
-                       ESP_ERROR_CHECK(rgb_key->set_pixel(rgb_key, i, led_mode.rgb[0], led_mode.rgb[1], led_mode.rgb[2]));
-                       // ESP_ERROR_CHECK(rgb_key->set_pixel(rgb_key, i, 255, 2, 60));
-                   }
-                   // Flush RGB values to LEDs
-                   ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-                   vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-
-                   break;
-               }
-        */
     }
 }

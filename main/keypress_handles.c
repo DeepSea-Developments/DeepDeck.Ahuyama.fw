@@ -302,9 +302,7 @@ void layer_adjust(uint16_t keycode)
     if (keycode!=DEFAULT && keycode!=LOWER && keycode!=RAISE) return;
     profile_step(keycode==DEFAULT ? 0 : keycode==LOWER ? -1 : 1);
     if(layer_recieve_q) xQueueSend(layer_recieve_q,&current_layout,0);
-    rgb_mode_t mode;
-    nvs_load_led_mode(&mode);
-    if(keyled_q) xQueueSend(keyled_q,&mode,0);
+    // The LED task observes layer changes without canceling an active preview.
 }
 
 uint8_t matrix_prev_state[MATRIX_ROWS][MATRIX_COLS] = {0};

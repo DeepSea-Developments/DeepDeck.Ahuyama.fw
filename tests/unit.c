@@ -124,6 +124,8 @@ int main(void){
     rgb_mode_t led;
     assert(!nvs_load_led_mode(&led));led.brightness=0;
     assert(!nvs_save_led_mode(led));assert(!nvs_load_led_mode(&led)&&!led.brightness);
+    unsigned same=profile_revision();
+    assert(!nvs_save_led_mode(led) && profile_revision()==same);
     assert(!nvs_save_proximity_wake(false,15));
     assert(!nvs_load_proximity_wake(&en,&threshold)&&!en&&threshold==15);
     assert(!nvs_load_screensaver_secs(&seconds));

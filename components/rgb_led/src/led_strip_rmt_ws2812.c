@@ -16,6 +16,7 @@
 #include <sys/cdefs.h>
 #include "esp_log.h"
 #include "esp_attr.h"
+#include "esp_rom_sys.h"
 #include "led_strip.h"
 #include "driver/rmt.h"
 
@@ -123,7 +124,9 @@ static esp_err_t ws2812_refresh(led_strip_t *strip, uint32_t timeout_ms)
     ws2812_t *ws2812 = __containerof(strip, ws2812_t, parent);
     STRIP_CHECK(rmt_write_sample(ws2812->rmt_channel, ws2812->buffer, ws2812->strip_len * 3, true) == ESP_OK,
                 "transmit RMT samples failed", err, ESP_FAIL);
-    return rmt_wait_tx_done(ws2812->rmt_channel, pdMS_TO_TICKS(timeout_ms));
+    // write_sample(..., true) has finished. Keep DIN low before any next frame.
+    esp_rom_delay_us(WS2812_RESET_US);
+    return ESP_OK;
 err:
     return ret;
 }
@@ -164,7 +167,10 @@ led_strip_t *led_strip_new_rmt_ws2812(const led_strip_config_t *config)
     ws2812_t1l_ticks = (uint32_t)(ratio * WS2812_T1L_NS);
 
     // set ws2812 to rmt adapter
-    rmt_translator_init((rmt_channel_t)config->dev, ws2812_rmt_adapter);
+    if (rmt_translator_init((rmt_channel_t)config->dev, ws2812_rmt_adapter) != ESP_OK) {
+        free(ws2812);
+        return NULL;
+    }
 
     ws2812->rmt_channel = (rmt_channel_t)config->dev;
     ws2812->strip_len = config->max_leds;
