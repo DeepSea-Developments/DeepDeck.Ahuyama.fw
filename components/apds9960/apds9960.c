@@ -854,7 +854,7 @@ void apds9960_suppress_next_gesture(void)
 	atomic_store(&suppress_gesture, 1);
 }
 
-bool processGestureData(void)
+static bool processGestureAt(int threshold)
 {
 	uint8_t u_first = 1;
 	uint8_t d_first = 1;
@@ -981,11 +981,11 @@ bool processGestureData(void)
 #endif
 
 	/* Determine U/D gesture */
-	if (gesture_ud_delta_ >= GESTURE_SENSITIVITY_1)
+	if (gesture_ud_delta_ >= threshold)
 	{
 		gesture_ud_count_ = 1;
 	}
-	else if (gesture_ud_delta_ <= -GESTURE_SENSITIVITY_1)
+	else if (gesture_ud_delta_ <= -threshold)
 	{
 		gesture_ud_count_ = -1;
 	}
@@ -995,11 +995,11 @@ bool processGestureData(void)
 	}
 
 	/* Determine L/R gesture */
-	if (gesture_lr_delta_ >= GESTURE_SENSITIVITY_1)
+	if (gesture_lr_delta_ >= threshold)
 	{
 		gesture_lr_count_ = 1;
 	}
-	else if (gesture_lr_delta_ <= -GESTURE_SENSITIVITY_1)
+	else if (gesture_lr_delta_ <= -threshold)
 	{
 		gesture_lr_count_ = -1;
 	}
@@ -1216,11 +1216,49 @@ bool apds9960_gesture_valid(apds9960_handle_t sensor)
 	return fifo_valid(sensor, &valid) == ESP_OK && valid;
 }
 
-esp_err_t apds9960_try_gesture(apds9960_handle_t sensor, uint8_t *motion)
+// A continuous reversal may arrive in one FIFO drain. Require two successive
+// samples on each side of the axis and a return through the same axis. The
+// legacy single-stroke decoder still handles gestures in separate bursts.
+typedef struct {
+    uint8_t side, candidate, consecutive, first, second;
+    uint32_t when;
+    uint16_t elapsed;
+} wave_trace;
+static void wave_sample(wave_trace *t,const uint8_t *raw,unsigned threshold,uint32_t now)
+{
+    if(t->second)return;
+    int ud=0,lr=0;
+    if(raw[0]>GESTURE_THRESHOLD_OUT && raw[1]>GESTURE_THRESHOLD_OUT)
+        ud=(raw[0]-raw[1])*100/(raw[0]+raw[1]);
+    if(raw[2]>GESTURE_THRESHOLD_OUT && raw[3]>GESTURE_THRESHOLD_OUT)
+        lr=(raw[2]-raw[3])*100/(raw[2]+raw[3]);
+    int edge=(int)(threshold+1)/2;
+    uint8_t d=0;
+    if(abs(ud)>=edge && abs(ud)>abs(lr))d=ud<0?APDS9960_UP:APDS9960_DOWN;
+    else if(abs(lr)>=edge && abs(lr)>abs(ud))d=lr<0?APDS9960_LEFT:APDS9960_RIGHT;
+    if(!d || d!=t->candidate){t->candidate=d;t->consecutive=1;return;}
+    if(t->consecutive>=2)return;
+    t->consecutive++;
+    if(t->first && d!=t->first){
+        // A sustained movement on the other axis is a wrong return. Do not
+        // keep searching this FIFO for a later pair that happens to match.
+        t->second=d;
+        t->elapsed=(uint16_t)(now-t->when);
+    }else if(t->side && d==(((t->side-1)^1)+1)){
+        t->first=d;
+        t->when=now;
+    }
+    t->side=d;
+}
+
+bool processGestureData(void){return processGestureAt(GESTURE_SENSITIVITY_1);}
+
+esp_err_t apds9960_try_wave(apds9960_handle_t sensor, apds_wave *out, uint8_t threshold, bool compound)
 {
 	apds9960_dev_t *sens = sensor;
-	if (!sens || !motion) return ESP_ERR_INVALID_ARG;
-	*motion = APDS9960_NONE;
+	if (!sens || !out) return ESP_ERR_INVALID_ARG;
+	*out=(apds_wave){0};
+	wave_trace trace={0};
 	resetGestureParameters();
 	uint8_t counts[7] = {0};
 	uint8_t best = APDS9960_NONE;
@@ -1246,13 +1284,15 @@ esp_err_t apds9960_try_gesture(apds9960_handle_t sensor, uint8_t *motion)
 		if (discard) continue;
 
 		for (size_t i = 0; i < level; ++i) {
+			if (compound)wave_sample(&trace,&data[4*i],threshold,
+				(xTaskGetTickCount()-start)*portTICK_PERIOD_MS);
 			gesture_data_.u_data[i] = data[4 * i];
 			gesture_data_.d_data[i] = data[4 * i + 1];
 			gesture_data_.l_data[i] = data[4 * i + 2];
 			gesture_data_.r_data[i] = data[4 * i + 3];
 		}
 		gesture_data_.total_gestures = level;
-		if (processGestureData() && decodeGesture() && gesture_motion_ < sizeof(counts))
+		if (processGestureAt(threshold) && decodeGesture() && gesture_motion_ < sizeof(counts))
 			counts[gesture_motion_]++;
 		gesture_data_.total_gestures = 0;
 	}
@@ -1266,8 +1306,20 @@ esp_err_t apds9960_try_gesture(apds9960_handle_t sensor, uint8_t *motion)
 	resetGestureParameters();
 	// Reporting an action requires a complete read and a working sensor.
 	if (apds9960_gesture_init(sensor) != ESP_OK) return ESP_FAIL;
-	if (!atomic_exchange(&suppress_gesture, 0)) *motion = best;
+	if (!atomic_exchange(&suppress_gesture, 0)) {
+		if (trace.second) *out=(apds_wave){trace.first,trace.second,trace.elapsed};
+		else out->first=best;
+	}
 	return ESP_OK;
+}
+
+esp_err_t apds9960_try_gesture(apds9960_handle_t sensor, uint8_t *motion)
+{
+	if(!motion)return ESP_ERR_INVALID_ARG;
+	apds_wave out={0};
+	esp_err_t result=apds9960_try_wave(sensor,&out,GESTURE_SENSITIVITY_1,false);
+	*motion=out.first;
+	return result;
 }
 
 uint8_t apds9960_read_gesture(apds9960_handle_t sensor)

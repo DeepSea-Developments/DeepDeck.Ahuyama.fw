@@ -105,7 +105,7 @@
             {#if reveal}<EyeOff size={17}/>{:else}<Eye size={17}/>{/if}
           </button>
         </span></label>
-        {#if e.dirty}<p>Save or discard wake settings before connecting.</p>
+        {#if e.dirty}<p>Save or discard device edits before connecting.</p>
         {:else if ssid&&pass&&!wifiValid(ssid,pass)}<p>Use 1–31 bytes for the name and 8–63 bytes for the password.</p>{/if}
         <button class="cta" disabled={!wifiValid(ssid,pass)||e.dirty||e.stale}>Connect to Wi-Fi</button>
       </form>
@@ -123,9 +123,10 @@
   </section>
   <section>
     <h2><Monitor size={21}/>Display & wake</h2>
+    {#if e.gestureDirty}<p>Save or discard gesture edits first.</p>{/if}
     <label class="line"><span><Moon size={17}/>Sleep after</span>
       {#if e.wake.timeoutEditable}
-        <select aria-label="Sleep after" bind:value={e.wake.timeout}>
+        <select aria-label="Sleep after" disabled={e.gestureDirty} bind:value={e.wake.timeout}>
           {#if !times.some(([t])=>t===e.wake.timeout)}<option value={e.wake.timeout}>{duration}</option>{/if}
           {#each times as [seconds,name]}<option value={seconds}>{name}</option>{/each}
         </select>
@@ -133,11 +134,11 @@
     </label>
     {#if !e.wake.timeoutEditable}<p>Change the sleep timer under Screensaver on the deck.</p>{/if}
     {#if e.wake.supported}
-      <label class="line"><span><Hand size={17}/>Wake on approach</span><input type="checkbox" role="switch" bind:checked={e.wake.enabled}/></label>
+      <label class="line"><span><Hand size={17}/>Wake on approach</span><input type="checkbox" role="switch" disabled={e.gestureDirty} bind:checked={e.wake.enabled}/></label>
       <label class="brightness">Threshold
         <input aria-label="Wake threshold" type="range" min={e.wake.min} max={e.wake.max}
           style:--pct={(e.wake.threshold-e.wake.min)/(e.wake.max-e.wake.min)*100+'%'}
-          disabled={!e.wake.enabled} bind:value={e.wake.threshold}/>
+          disabled={!e.wake.enabled||e.gestureDirty} bind:value={e.wake.threshold}/>
         <output>{e.wake.threshold}</output>
       </label>
       <p>Lower thresholds detect a hand farther away. A nearby hand typically reads around {e.wake.hand_near}.</p>
@@ -146,9 +147,9 @@
       {/if}
     {/if}
     <div class="save spread">
-      <small>{e.dirty?'Unsaved edits':'Up to date'}</small>
-      <button class="neutral" disabled={!e.dirty} onclick={()=>e.undo()}>Discard</button>
-      <button disabled={!e.dirty||e.stale} class="cta" onclick={()=>e.save()}>Save wake</button>
+      <small>{e.dirty&&!e.gestureDirty?'Unsaved edits':'Up to date'}</small>
+      <button class="neutral" disabled={!e.dirty||e.gestureDirty} onclick={()=>e.undo()}>Discard</button>
+      <button disabled={!e.dirty||e.stale||e.gestureDirty} class="cta" onclick={()=>e.save()}>Save wake</button>
     </div>
   </section>
   <section>
@@ -168,6 +169,45 @@
       <button class="neutral" disabled={blocked} onclick={()=>begin('Reset mappings')}>Reset mappings</button>
     </div>
   </section>
+  {#if e.gestures&&(e.health.gestureOnline!==false||e.gestureDirty)}
+    {@const blocked=e.dirty&&!e.gestureDirty}
+    <section>
+      <h2><Hand size={21}/>Gestures</h2>
+      <label class="line">Mode
+        <select aria-label="Gesture mode" disabled={blocked} bind:value={e.gestures.compound}>
+          <option value={false}>Simple</option><option value={true}>Compound</option>
+        </select>
+      </label>
+      {#if e.gestures.compound}
+        <p>Swipe out and back to run the first direction’s action. Left then Right triggers Left. Move your hand away to rearm. Near and Far stay saved but inactive.</p>
+        <label class="brightness">Return
+          <input aria-label="Return window" type="range" min="300" max="2000" step="100"
+            style:--pct={(e.gestures.window-300)/17+'%'} disabled={blocked} bind:value={e.gestures.window}/>
+          <output>{e.gestures.window} ms</output>
+        </label>
+        <label class="brightness">Cooldown
+          <input aria-label="Gesture cooldown" type="range" min="100" max="1500" step="100"
+            style:--pct={(e.gestures.cooldown-100)/14+'%'} disabled={blocked} bind:value={e.gestures.cooldown}/>
+          <output>{e.gestures.cooldown} ms</output>
+        </label>
+        <label class="line">Show return prompt on deck<input type="checkbox" role="switch" disabled={blocked} bind:checked={e.gestures.feedback}/></label>
+      {:else}
+        <p>One swipe triggers one action. Use Compound to require a return swipe.</p>
+      {/if}
+      <label class="line">Sensitivity
+        <select disabled={blocked} bind:value={e.gestures.sensitivity}>
+          <option value={0}>Low</option><option value={1}>Normal</option><option value={2}>High</option>
+        </select>
+      </label>
+      <p>Applies to all layers. Assign actions in Keymap. Wake on approach works separately.</p>
+      {#if blocked}<p>Save or discard wake edits first.</p>{/if}
+      <div class="save spread">
+        <small>{e.gestureDirty?'Unsaved edits':'Up to date'}</small>
+        <button class="neutral" aria-label="Discard gesture edits" disabled={!e.gestureDirty} onclick={()=>e.undo()}>Discard</button>
+        <button class="cta" disabled={!e.gestureDirty||e.stale} onclick={()=>e.save()}>Save gestures</button>
+      </div>
+    </section>
+  {/if}
   <section>
     <Diagnostics {e}/>
     <details>

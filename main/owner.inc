@@ -5,6 +5,20 @@ static portMUX_TYPE control_mux=portMUX_INITIALIZER_UNLOCKED;
 static unsigned pair_pin, tries, last_input;
 static uint32_t tested_inputs;
 static int64_t pin_until, test_until;
+static uint16_t wave_events[8];
+static unsigned wave_count;
+void dd_wave_log(unsigned event)
+{
+    portENTER_CRITICAL(&control_mux);
+    if(esp_timer_get_time()<test_until){
+        if(wave_count==8){
+            memmove(wave_events,wave_events+1,7*sizeof *wave_events);
+            wave_count--;
+        }
+        wave_events[wave_count++]=event;
+    }
+    portEXIT_CRITICAL(&control_mux);
+}
 #include "browser_trust.inc"
 
 void dd_pair_start(void)
@@ -30,6 +44,7 @@ void dd_test_begin(bool active)
     portENTER_CRITICAL(&control_mux);
     last_input=0;
     tested_inputs=0;
+    wave_count=0;
     test_until=active?esp_timer_get_time()+60000000LL:0;
     dd_request_release();
     portEXIT_CRITICAL(&control_mux);
@@ -67,6 +82,14 @@ static esp_err_t health_api(httpd_req_t *req)
     if(!allowed)return respond_json(req,o);
     cJSON_AddBoolToObject(o,"oledOnline",oled_online());
     cJSON_AddBoolToObject(o,"gestureOnline",gesture_online());
+    dd_wave_options options;
+    profile_waves(&options);
+    cJSON *gestures=cJSON_AddObjectToObject(o,"gestures");
+    cJSON_AddBoolToObject(gestures,"compound",options.compound);
+    cJSON_AddBoolToObject(gestures,"feedback",options.feedback);
+    cJSON_AddNumberToObject(gestures,"sensitivity",options.sensitivity);
+    cJSON_AddNumberToObject(gestures,"window",options.window);
+    cJSON_AddNumberToObject(gestures,"cooldown",options.cooldown);
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
@@ -102,12 +125,49 @@ static esp_err_t health_api(httpd_req_t *req)
     portENTER_CRITICAL(&control_mux);
     int64_t remaining=test_until-esp_timer_get_time();
     uint32_t event=last_input, seen=tested_inputs;
+    uint16_t events[8];
+    unsigned count=wave_count;
+    memcpy(events,wave_events,count*sizeof *events);
     portEXIT_CRITICAL(&control_mux);
+    if(remaining>0){
+        cJSON *list=cJSON_AddArrayToObject(o,"waves");
+        for(unsigned i=0;i<count;i++)cJSON_AddItemToArray(list,cJSON_CreateNumber(events[i]));
+    }
     cJSON_AddBoolToObject(o,"testing",remaining>0);
     cJSON_AddNumberToObject(o,"event",remaining>0?event:0);
     cJSON_AddNumberToObject(o,"seen",remaining>0?seen:0);
     cJSON_AddNumberToObject(o,"testSeconds",remaining>0?(remaining+999999)/1000000:0);
     return respond_json(req,o);
+}
+static esp_err_t gesture_api(httpd_req_t *req)
+{
+    cJSON *obj=read_object(req,192);
+    cJSON *mode=cJSON_GetObjectItemCaseSensitive(obj,"compound");
+    cJSON *sensitivity=cJSON_GetObjectItemCaseSensitive(obj,"sensitivity");
+    cJSON *window=cJSON_GetObjectItemCaseSensitive(obj,"window");
+    cJSON *cooldown=cJSON_GetObjectItemCaseSensitive(obj,"cooldown");
+    cJSON *feedback=cJSON_GetObjectItemCaseSensitive(obj,"feedback");
+    if(!cJSON_IsBool(mode) || !cJSON_IsBool(feedback) || !in_range(sensitivity,0,2) ||
+       !in_range(window,300,2000) || !in_range(cooldown,100,1500) ||
+       window->valueint%100 || cooldown->valueint%100){
+        cJSON_Delete(obj);
+        return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Check gesture settings");
+    }
+    dd_wave_options v={cJSON_IsTrue(mode),cJSON_IsTrue(feedback),sensitivity->valueint,
+                       window->valueint,cooldown->valueint};
+    cJSON_Delete(obj);
+    dd_profile *p=profile_copy();
+    if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
+    uint32_t value=dd_wave_pack(v);
+    esp_err_t result=ESP_OK;
+    if(p->gestures!=value){
+        p->gestures=value;
+        result=profile_write(req,p);
+    }
+    free(p);
+    if(result==ESP_ERR_INVALID_STATE)return revision_conflict(req);
+    if(result!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Save failed");
+    return health_api(req);
 }
 static esp_err_t apply_result(httpd_req_t *req,esp_err_t e,const char *uuid)
 {

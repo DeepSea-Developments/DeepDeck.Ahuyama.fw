@@ -4,6 +4,9 @@ import {macroProblem,sameMacro,type Macro} from './macros'
 export type Page='Home'|'Keymap'|'Lighting'|'Device'|'Macros'
 import * as api from './api'
 
+function sameGestures(a:api.GestureOptions,b?:api.GestureOptions){
+  return !!b&&a.compound===b.compound&&a.feedback===b.feedback&&a.sensitivity===b.sensitivity&&a.window===b.window&&a.cooldown===b.cooldown
+}
 const PREVIEW_MS=85
 const SAVE_MS=450
 type Change = {effect:Effect, home:boolean, due:number}
@@ -42,6 +45,8 @@ export class Editor {
   edit=$derived(this.page==='Keymap')
   light=$state<Effect>(undefined!)
   wake=$state<Wake>(undefined!)
+  gestures=$state<api.GestureOptions>()
+  gestureDirty=$derived(!!this.gestures&&!sameGestures(this.gestures,this.health?.gestures))
   restarting=$state(false)
   get brightness(){return this.light.brightness}
   lightState=$state<'idle'|'syncing'|'saved'|'failed'>('idle')
@@ -121,7 +126,7 @@ export class Editor {
     (this.page==='Macros'&&this.macro&&(this.savedMacro?!sameMacro(this.macro,this.savedMacro):!!(this.macro.name||this.macro.key.length)))||
     JSON.stringify(this.layer)!==JSON.stringify(this.snapshot.layers[this.active])||
     this.lightState==='syncing'||this.lightState==='failed'||
-    JSON.stringify(this.wake)!==JSON.stringify(this.snapshot.wake)))
+    this.gestureDirty||JSON.stringify(this.wake)!==JSON.stringify(this.snapshot.wake)))
   query=$state('')
   category=$state('All')
   legends=$state(true)
@@ -209,6 +214,11 @@ export class Editor {
       if(this.page==='Macros'){
         const result=await api.saveMacro($state.snapshot(this.macro!),!this.savedMacro,old.health.revision)
         this.snapshot={...old,...result}
+      }else if(this.gestureDirty){
+        const health=await api.request<api.Health>('gestures','POST',this.gestures,old.health.revision)
+        if(health.revision!==old.health.revision+1||!sameGestures(this.gestures!,health.gestures))
+          throw Error(api.stale)
+        this.snapshot={...old,health}
       }else if(this.page==='Device'){
         const result=await api.saveWake(this.wake,old.wake,old.health.revision)
         this.snapshot={...old,...result}
@@ -234,6 +244,7 @@ export class Editor {
     this.layer=structuredClone(this.snapshot.layers[this.active])
     this.light=currentEffect(this.snapshot.led)
     this.wake=structuredClone(this.snapshot.wake)
+    this.gestures=structuredClone(this.health.gestures)
   }
   guard(fn:()=>void){
     if(this.lightState==='syncing'){

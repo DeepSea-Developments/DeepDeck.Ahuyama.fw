@@ -21,7 +21,17 @@ Open the local address shown on the deck. Hold both knobs, choose **Edit code** 
 - **Home** changes brightness for the active mode. **Lighting** applies mode, color, brightness, speed and saturation as you edit them.
 - The first input sends a temporary update to RAM. Subsequent updates are spaced at least 85 ms apart. After 450 ms of inactivity the editor checks the profile revision, saves the latest settings and reads them back. Changing pages flushes the pending save. Wait for **Saved on deck** before disconnecting.
 - A failed save keeps the edited value for retry. If another editor saved first, reload the deck settings before editing again.
-- **Keymap** and wake settings on **Device** still use explicit saves. Wi-Fi setup is available in hotspot mode and requires confirmation before restart. Profile downloads contain private key mappings.
+- **Keymap**, gesture and wake settings on **Device** still use explicit saves. Wi-Fi setup is available in hotspot mode and requires confirmation before restart. Profile downloads contain private key mappings.
+
+## Gestures
+
+Choose **Device → Gestures** to set the mode and sensitivity for all layers. **Keymap → Gestures** holds the six actions for the layer you are editing. **Simple** runs each assigned gesture once. Existing profiles keep Simple on upgrade. Fresh setups start in **Compound**, which waits for the return stroke. Left then Right runs Left. The same pattern works in reverse and up or down. Near and Far assignments stay saved for Simple. Wake on approach remains independent.
+
+Compound starts with an 800 ms return window and 500 ms cooldown. The adjustable ranges are 300–2,000 ms and 100–1,500 ms. Enable the deck prompt for a reminder of the expected return. A wrong return or timeout cancels the action. A knob movement, layer switch, sensor fault, profile update or Bluetooth input reset also cancels a pending stroke. Move the hand away before the next pair. A cleared interrupt and two proximity readings below 12 allow rearming after cooldown.
+
+Use **Device → Test controls** to watch the latest four steps in order. The grid shows raw directions, including inactive gestures. A match means recognition succeeded even if the direction is unassigned. Testing suspends shortcuts until Stop or the 60-second deadline. Settings and mappings travel in the full profile backup. A single layer export carries its six mappings only.
+
+The timing and sensitivity defaults are starting points. Check continuous and separated waves, knob reaches and ordinary typing on the actual sensor before choosing thresholds. The automated tests use simulated sensor readings and browser responses.
 
 ## Layers
 
@@ -53,6 +63,7 @@ Use Python 3.11, Playwright for Python and Chrome. Run from this directory after
 python -m pip install playwright==1.66.0
 python tools/test_editor.py
 python tools/test_layers.py
+python tools/test_waves.py
 python tools/test_history.py
 python tools/check_image.py ../build/DeepDeck.bin
 ```

@@ -106,6 +106,7 @@ static esp_err_t i2c_master_read(command *cmd, uint8_t *buf, size_t n, int ack)
 
 static uint8_t registers[256];
 static unsigned invalid_at, status_reads;
+static bool reverse_wave;
 static int fail_read=-1;
 static esp_err_t i2c_master_cmd_begin(int port, command *cmd, unsigned limit)
 {
@@ -122,6 +123,9 @@ static esp_err_t i2c_master_cmd_begin(int port, command *cmd, unsigned limit)
             const uint8_t wave[]={150,60,80,80, 140,80,80,80, 95,100,80,80, 75,145,80,80, 60,150,80,80};
             assert(cmd->count==sizeof(wave));
             memcpy(cmd->data,wave,sizeof(wave));
+            if(reverse_wave && status_reads+1==invalid_at){
+                for(int i=0;i<5;i++)memcpy(cmd->data+i*4,wave+(4-i)*4,4);
+            }
         } else {
             assert(cmd->count==1);
             *cmd->data=registers[reg];
@@ -147,6 +151,94 @@ static bool pending, irq_low;
 #define gpio_get_level(gpio) (!irq_low)
 #define config_interrupt() true
 #include "sensor.inc"
+
+#include "../main/waves.h"
+#define DD_BENCH_USB 1
+enum { S_SETTINGS=1, GESTURE_SIZE=6, keyboard_q=1, joystick_q=1 };
+typedef struct { uint16_t gesture_map[6]; } dd_layer;
+static int deepdeck_status;
+static unsigned gate, layer_epoch, events[24], num_events, commands, sent;
+static bool testing;
+static dd_wave_options settings;
+static const char *prompt;
+static void oled_feedback(const char *s,unsigned ms){prompt=s;}
+static int64_t esp_timer_get_time(void){return (int64_t)ticks*1000;}
+static void screensaver_wake(void){}
+static void dd_wave_log(unsigned event){assert(testing && num_events<24); events[num_events++]=event;}
+static bool dd_testing(void){return testing;}
+static unsigned dd_input_epoch(void){return gate;}
+static bool dd_input_test(unsigned id){assert(id>26 && id<=32);return testing;}
+static unsigned profile_waves(dd_wave_options *cfg){*cfg=settings;return layer_epoch;}
+static void profile_current(dd_layer *l){*l=(dd_layer){.gesture_map={1,2,3,4,5,6}};}
+static void gesture_command(uint8_t d,uint16_t *map){assert(!testing);commands++;sent=map[d-1];}
+#include "wave_handlers.inc"
+
+static void hand_away(void)
+{
+    irq_low=false;
+    ticks+=settings.cooldown;
+    gesture_tick();
+    ticks+=40;
+    gesture_tick();
+}
+static void check_wave_dispatch(void)
+{
+    // A first pass is followed by a sideways turn and then a reversal.
+    // Stop at the wrong turn even if a valid opposite appears later.
+    const uint8_t path[][4]={{150,60,80,80},{60,150,80,80},{80,80,150,60},{150,60,80,80}};
+    wave_trace trace={0};
+    for(unsigned i=0;i<4;i++)for(unsigned k=0;k<2;k++)wave_sample(&trace,path[i],50,i*30);
+    assert(trace.first==APDS9960_UP && trace.second==APDS9960_RIGHT);
+    irq_low=false;
+    settings=dd_wave_default(true);
+    gesture_tick();
+    registers[APDS9960_GSTATUS]=1;
+    invalid_at=status_reads+4;
+    read_gesture();
+    assert(commands==1 && sent==APDS9960_UP && !prompt);
+    assert(!gesture_simulate(3));
+    for(int i=0;i<3;i++){
+        hand_away();
+        accept_pass(3,ticks,false);
+        assert(prompt && !strcmp(prompt,"Return Right"));
+        if(i==0)layer_epoch++;
+        else if(i==1)gate++;
+        else gesture_knob();
+        gesture_tick();
+        accept_pass(4,ticks,false);
+        assert(!prompt && commands==1);
+    }
+    testing=true;gate++;
+    assert(gesture_simulate(3) && !gesture_simulate(4));
+    gesture_tick();
+    assert(gesture_simulate(4));
+    gesture_tick();
+    assert(commands==1 && num_events==2 && events[0]==130 && events[1]==234);
+    hand_away();
+    assert(gesture_simulate(2));
+    gesture_tick();
+    assert(prompt && gesture_simulate(1));
+    testing=false;gate++;
+    gesture_tick();
+    assert(!prompt && !wave.first && commands==1);
+    accept_pass(1,ticks,false);
+    assert(commands==1);
+    settings.compound=false;
+    layer_epoch++;
+    gesture_tick();
+    // Old IRQ pending at the end of a test must be drained, including in Simple mode.
+    irq_low=true;
+    gate++;
+    gesture_tick();
+    registers[APDS9960_GSTATUS]=1;
+    invalid_at=status_reads+4;
+    read_gesture();
+    assert(commands==1);
+    accept_pass(6,ticks,false);
+    assert(commands==2 && sent==6);
+    puts("PASS wave dispatch, layer, knob and input cancellation, bench capture and expiry");
+}
+
 #define SEND(msg,len,data) u8g2_esp32_i2c_byte_cb(NULL,U8X8_MSG_BYTE_##msg,len,data)
 static void mock_frame(void)
 {
@@ -237,6 +329,18 @@ int main(void)
     invalid_at=status_reads+3;
     assert(apds9960_try_gesture(sensor,&result)==ESP_OK && result==APDS9960_UP);
 
+    registers[APDS9960_GSTATUS]=1;
+    reverse_wave=true;
+    invalid_at=status_reads+4;
+    apds_wave pair;
+    assert(apds9960_try_wave(sensor,&pair,50,true)==ESP_OK);
+    assert(pair.first==APDS9960_UP && pair.second==APDS9960_DOWN && pair.elapsed==30);
+    registers[APDS9960_GSTATUS]=1;
+    invalid_at=status_reads+4;
+    apds9960_suppress_next_gesture();
+    assert(apds9960_try_wave(sensor,&pair,50,true)==ESP_OK && !pair.first && !pair.second);
+    puts("PASS ordered FIFO direction reversal and suppression");
+    check_wave_dispatch();
     assert(apds9960_delete(&sensor)==ESP_OK);
     assert(i2c_bus_device_delete(&panel)==ESP_OK);
     assert(i2c_bus_delete(&panel_bus)==ESP_OK && !held && !live);

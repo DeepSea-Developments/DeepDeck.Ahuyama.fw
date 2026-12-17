@@ -46,6 +46,7 @@ static int gpio_get_level(unsigned row) { return physical >> (row * MATRIX_COLS 
 
 static int64_t now, test_until;
 static uint32_t tested_inputs;
+static unsigned wave_count;
 static unsigned last_input, delivered;
 static int64_t esp_timer_get_time(void) { return now; }
 #define ESP_LOGI(...) ((void)0)

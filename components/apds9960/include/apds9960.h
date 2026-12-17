@@ -484,6 +484,8 @@ bool apds9960_gesture_ready(apds9960_handle_t sensor);
 // Suppress a gesture that overlaps a knob movement or stale interrupt.
 void apds9960_suppress_next_gesture(void);
 esp_err_t apds9960_try_proximity(apds9960_handle_t sensor, uint8_t *value);
+typedef struct { uint8_t first, second; uint16_t elapsed; } apds_wave;
+esp_err_t apds9960_try_wave(apds9960_handle_t sensor, apds_wave *out, uint8_t threshold, bool compound);
 esp_err_t apds9960_try_gesture(apds9960_handle_t sensor, uint8_t *motion);
 
 /**

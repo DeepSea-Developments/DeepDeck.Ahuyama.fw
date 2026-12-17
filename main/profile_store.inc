@@ -8,7 +8,15 @@ static dd_profile *live;
 static dd_macros views[DD_LIMIT_MACRO];
 static int slot=-1;
 static bool recovery;
-static uint32_t save_errors;
+static uint32_t save_errors, wave_epoch;
+uint32_t profile_waves(dd_wave_options *cfg)
+{
+    _lock_acquire(&profile_lock);
+    if(cfg)*cfg=dd_wave_unpack(live->gestures);
+    uint32_t epoch=wave_epoch;
+    _lock_release(&profile_lock);
+    return epoch;
+}
 static const char *keys[]={"a","b"};
 static esp_err_t read_slot(int i,dd_profile *p)
 {
@@ -28,6 +36,7 @@ static void publish(dd_profile *p,int i)
     if(!live) live=p;
     else *live=*p;
     current_layout=(uint8_t)selected;
+    wave_epoch++;
     slot=i;
     dd_layer_list=(dd_layer_lst_t){live->layer,live->count};
     dd_macros_list=(dd_macros_lst_t){views,live->macros};
@@ -62,13 +71,14 @@ bool profile_switch(const char *uuid)
     _lock_acquire(&profile_lock);
     int i=dd_find(live,uuid);
     bool ok=i>=0 && live->layer[i].active;
-    if(ok)current_layout=(uint8_t)i;
+    if(ok && current_layout!=i){current_layout=(uint8_t)i;wave_epoch++;}
     _lock_release(&profile_lock);
     return ok;
 }
 void profile_step(int direction)
 {
     _lock_acquire(&profile_lock);
+    wave_epoch++;
     if (!direction) current_layout=dd_pick(live,"");
     else for(int i=0;i<live->count;i++){
         current_layout=(current_layout+live->count+direction)%live->count;
@@ -158,6 +168,8 @@ static esp_err_t profile_init(void)
     free(b);
     // The old namespaces remain available for an app-only rollback.
     recovery=a_status!=ESP_ERR_NVS_NOT_FOUND || b_status!=ESP_ERR_NVS_NOT_FOUND;
+    // Detect first setup before nvs_load_layer() populates a missing namespace.
+    bool fresh=!recovery && nvs_list_initialized(LAYER_NAMESPACE)==ESP_ERR_NVS_NOT_FOUND;
     nvs_load_layer();
     nvs_load_macros();
     p->enabled=1;p->threshold=10;p->timeout=60;
@@ -184,6 +196,7 @@ static esp_err_t profile_init(void)
         if(m->length)memcpy(m->key,src->key,m->length*sizeof(uint16_t));
     }
     if(!dd_seed_effects(p))goto invalid;
+    if(fresh)p->gestures=dd_wave_pack(dd_wave_default(true));
     dd_seal(p,1);
     if(!dd_valid(p)){
 invalid:

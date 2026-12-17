@@ -28,6 +28,9 @@ static dd_macros_lst_t dd_macros_list;
 static uint8_t current_layout;
 static const dd_layer default_layer[]={{.uuid_str="aaa",.name="Main",.active=true}};
 static const dd_macros_static default_macros[]={{.keycode=500,.name="Copy",.key={224,6}}};
+#define LAYER_NAMESPACE "layer"
+static bool new_deck;
+static int nvs_list_initialized(const char *name){return new_deck?ESP_ERR_NVS_NOT_FOUND:ESP_OK;}
 static void nvs_load_layer(void){
     dd_layer_list.item=malloc(sizeof(dd_layer));dd_layer_list.size=1;
     assert(dd_layer_list.item);
@@ -272,6 +275,67 @@ static void exercise_layers(void)
     reboot();
     puts("PASS active layer by ID, reorder, rollback, capacity, backup, reboot and undo");
 }
+static void exercise_waves(void)
+{
+    dd_wave_options simple=dd_wave_unpack(0), v=dd_wave_default(true);
+    assert(!simple.compound && v.window==800 && v.cooldown==500);
+    assert(dd_wave_valid(0) && dd_wave_valid(dd_wave_pack(v)));
+    assert(!dd_wave_valid(DD_WAVE_TAG) && !dd_wave_valid(UINT32_MAX));
+    assert(!dd_wave_valid(dd_wave_pack(v)|12u));
+    for(uint8_t d=1;d<=6;d++){
+        dd_wave_state s={0};
+        dd_wave_event a=dd_wave_pass(&s,simple,100,d);
+        assert(a.status==WAVE_SIMPLE && a.first==d);
+        a=dd_wave_pass(&s,v,101,d);
+        if(d>4){assert(a.status==WAVE_INACTIVE && !s.first);continue;}
+        assert(a.status==WAVE_FIRST && s.first==d);
+        assert(dd_wave_tick(&s,v,900,false).status==WAVE_IDLE);
+        a=dd_wave_pass(&s,v,900,dd_opposite(d));
+        assert(a.status==WAVE_OK && a.first==d && !s.first);
+        assert(dd_wave_pass(&s,v,901,d).status==WAVE_WAIT);
+        dd_wave_tick(&s,v,1201,true);
+        dd_wave_tick(&s,v,1410,false);
+        assert(dd_wave_pass(&s,v,1411,d).status==WAVE_WAIT);
+        dd_wave_tick(&s,v,1412,true);
+        dd_wave_tick(&s,v,1413,true);
+        assert(dd_wave_pass(&s,v,1414,d).status==WAVE_FIRST);
+        assert(dd_wave_pass(&s,v,1415,d).status==WAVE_WRONG && s.cooling);
+    }
+    dd_wave_state s={0};
+    assert(dd_wave_pass(&s,v,123,3).status==WAVE_FIRST);
+    assert(dd_wave_tick(&s,v,923,false).status==WAVE_TIMEOUT && !s.first);
+    s=(dd_wave_state){0};
+    dd_wave_pass(&s,v,UINT32_MAX-100,4);
+    assert(dd_wave_pass(&s,v,756,3).status==WAVE_TIMEOUT);
+    assert(dd_wave_pass(&s,v,0,0).status==WAVE_IDLE);
+
+    memset(disk,0,sizeof disk);
+    new_deck=true;
+    reboot();
+    assert(live->gestures==dd_wave_pack(v));
+    dd_profile saved=*live;
+    saved.gestures=0;
+    dd_seal(&saved,1);
+    assert(dd_decode(&saved,sizeof saved) && !dd_wave_unpack(saved.gestures).compound);
+    dd_profile edited=*live;
+    v.cooldown=900;v.sensitivity=0;v.feedback=false;
+    edited.gestures=dd_wave_pack(v);
+    edited.layer[0].gesture_map[4]=174;
+    assert(profile_commit(&edited)==ESP_OK);
+    reboot();
+    dd_wave_options check;
+    uint32_t epoch=profile_waves(&check);
+    assert(check.compound && !check.feedback && check.cooldown==900 && check.sensitivity==0);
+    assert(live->layer[0].gesture_map[4]==174);
+    profile_step(1);
+    assert(epoch!=profile_waves(NULL));
+    saved.generation=profile_revision();
+    assert(profile_commit(&saved)==ESP_OK);
+    reboot();
+    assert(!live->gestures && !profile_undo());
+    assert(live->gestures==edited.gestures && live->layer[0].gesture_map[4]==174);
+    puts("PASS simple, compound, wrong return, exact timeout, hand clear, profile defaults, reboot and undo");
+}
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -284,6 +348,7 @@ int main(void){
     prior.old_crc^=1;assert(!dd_decode(&prior,DD_V1_BYTES));prior.old_crc^=1;
     assert(!dd_decode(&prior,DD_V1_BYTES-1));
     assert(dd_decode(&prior,DD_V1_BYTES) && prior.led.brightness==5 && prior.led.V==100);
+    assert(!prior.gestures && !dd_wave_unpack(prior.gestures).compound);
     assert(prior.effects[4].brightness==10 && prior.effects[3].S==80);
     assert(profile_commit(&prior)==ESP_OK);
     rgb_mode_t v;
@@ -361,6 +426,7 @@ int main(void){
     exercise_macro_edits();
     exercise_mouse_mappings();
     exercise_light_shortcuts();
+    exercise_waves();
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
 }

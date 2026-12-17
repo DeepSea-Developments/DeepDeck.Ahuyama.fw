@@ -31,6 +31,9 @@
 #include "macro_lookup.h"
 #include "deepdeck_tasks.h"
 #include "menu.h"
+#include "oled_tasks.h"
+#include "esp_timer.h"
+#include "input_gate.h"
 
 TaskHandle_t xGesture;
 
@@ -227,53 +230,119 @@ void gesture_proximity_wake_check(void)
 }
 #endif /* PROXIMITY_WAKE */
 
-void read_gesture()
+// Only the gesture task owns this state. Other tasks invalidate pending work
+// by advancing an epoch. A reconnect or a layer change away and back counts.
+static dd_wave_state wave;
+static atomic_uint knob_epoch;
+static struct {
+    unsigned input,profile,knob;
+    bool menu,test,online;
+    dd_wave_options options;
+} context;
+
+static uint32_t wave_now(void){return (uint32_t)(esp_timer_get_time()/1000);}
+void gesture_knob(void){atomic_fetch_add(&knob_epoch,1);}
+
+static void report_wave(dd_wave_event event)
 {
-	uint8_t gesture = 0;
+    if(!event.status)return;
+    if(context.test && dd_testing())dd_wave_log(event.status*100+event.first*10+event.last);
+    if(event.status==WAVE_FIRST && context.options.feedback){
+        static const char *const prompt[]={"","Return Up","Return Down","Return Left","Return Right"};
+        oled_feedback(prompt[dd_opposite(event.first)],context.options.window);
+    }else if(event.first && event.status!=WAVE_SIMPLE && context.options.feedback){
+        oled_feedback(NULL,0);
+    }
+}
 
-	if (!gesture_online()) return;
-	bool in_menu = deepdeck_status == S_SETTINGS;
-	if (apds9960_try_gesture(apds9960, &gesture) != ESP_OK) {
-		sensor_offline();
-		return;
-	}
-	if (in_menu || deepdeck_status == S_SETTINGS || !keyboard_q || !joystick_q) return;
-	if (gesture != APDS9960_NONE)
-	{
-		screensaver_wake();
-		if (gesture == APDS9960_DOWN)
-		{
-			ESP_LOGD("Gesture", "_DOWN");
-		}
-		else if (gesture == APDS9960_UP)
-		{
-			ESP_LOGD("Gesture", "_UP");
-		}
-		else if (gesture == APDS9960_LEFT)
-		{
-			ESP_LOGD("Gesture", "_LEFT");
-		}
-		else if (gesture == APDS9960_RIGHT)
-		{
-			ESP_LOGD("Gesture", "_RIGHT");
-		}
-		else if (gesture == APDS9960_FAR)
-		{
-			ESP_LOGD("Gesture", "_FAR");
-		}
-		else if (gesture == APDS9960_NEAR)
-		{
-			ESP_LOGD("Gesture", "_NEAR");
-		}
+static bool sync_context(void)
+{
+    bool test=dd_testing(), menu=deepdeck_status==S_SETTINGS, online=gesture_online();
+    unsigned input=dd_input_epoch(), knob=atomic_load(&knob_epoch);
+    dd_wave_options options;
+    unsigned profile=profile_waves(&options);
+    if(input==context.input && profile==context.profile && knob==context.knob &&
+       menu==context.menu && test==context.test && online==context.online)return true;
+    if(wave.first)report_wave(dd_wave_finish(&wave,wave_now(),WAVE_CANCEL,0));
+    // No return pass can cross a profile, mode, connection or input boundary.
+    if(test!=context.test || !online || !options.compound)wave=(dd_wave_state){0};
+    context.profile=profile;
+    context.options=options;
+    context.input=input;
+    context.knob=knob;
+    context.test=test;
+    context.menu=menu;
+    context.online=online;
+    return false;
+}
 
-		dd_layer selected; profile_current(&selected);
-		if (!dd_input_test(26+gesture)) gesture_command(gesture,
-						selected.gesture_map);
-	}
-	else
-	{
-		// ESP_LOGD("Gesture", "_NONE");
-	}
+static void accept_pass(uint8_t direction,uint32_t now,bool synthetic)
+{
+    if(!direction || direction>GESTURE_SIZE || context.menu)return;
+    bool captured=dd_input_test(26+direction);
+    if(!sync_context() || context.test!=captured || (synthetic&&!captured))return;
+    dd_wave_event event=dd_wave_pass(&wave,context.options,now,direction);
+    report_wave(event);
+    if(synthetic || captured || (event.status!=WAVE_OK && event.status!=WAVE_SIMPLE))return;
+    dd_layer selected;
+    profile_current(&selected);
+    if(sync_context() && !dd_testing() && keyboard_q && joystick_q)
+        gesture_command(event.first,selected.gesture_map);
+}
+
+#ifdef DD_BENCH_USB
+static atomic_uint simulated;
+bool gesture_simulate(unsigned direction)
+{
+    if(!dd_testing() || direction<1 || direction>GESTURE_SIZE)return false;
+    unsigned empty=0;
+    unsigned command=(dd_input_epoch()<<3)|direction;
+    return atomic_compare_exchange_strong(&simulated,&empty,command);
+}
+#endif
+
+void gesture_tick(void)
+{
+    // A queued interrupt can predate an input boundary. Drain its FIFO without
+    // issuing a shortcut even if the diagnostic gate has just closed.
+    if(!sync_context() && context.online && !gpio_get_level(INTERRUPT_GPIO))
+        apds9960_suppress_next_gesture();
+    uint32_t now=wave_now();
+    bool clear=false;
+    if(wave.cooling && context.online){
+        uint8_t proximity;
+        if(apds9960_try_proximity(apds9960,&proximity)!=ESP_OK){
+            sensor_offline();
+            sync_context();
+            return;
+        }
+        // This is deliberately independent of the user's display wake threshold.
+        clear=proximity<12 && gpio_get_level(INTERRUPT_GPIO);
+    }
+    report_wave(dd_wave_tick(&wave,context.options,now,clear));
+#ifdef DD_BENCH_USB
+    unsigned command=atomic_exchange(&simulated,0);
+    if(command && context.test && (command&~7u)==(context.input<<3))
+        accept_pass(command&7,now,true);
+#endif
+}
+
+void read_gesture(void)
+{
+    if(!gesture_online())return;
+    bool unchanged=sync_context();
+    static const uint8_t thresholds[]={65,50,35};
+    apds_wave trace;
+    if(apds9960_try_wave(apds9960,&trace,thresholds[context.options.sensitivity],context.options.compound)!=ESP_OK){
+        sensor_offline();
+        sync_context();
+        return;
+    }
+    if(!sync_context() || !unchanged || context.menu || !trace.first)return;
+    screensaver_wake();
+    uint32_t now=wave_now();
+    accept_pass(trace.first,now-trace.elapsed,false);
+    if(trace.second && sync_context())accept_pass(trace.second,now,false);
 }
 
 // How to process gesture activity

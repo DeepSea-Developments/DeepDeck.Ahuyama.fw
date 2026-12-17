@@ -432,6 +432,7 @@ httpd_handle_t start_webserver(void)
         {.uri="/api/led", .method=HTTP_GET, .handler=led_api},
         {.uri="/api/led", .method=HTTP_POST, .handler=led_api},
         {.uri="/api/led/preview", .method=HTTP_POST, .handler=led_api},
+        {.uri="/api/gestures", .method=HTTP_POST, .handler=gesture_api},
         {.uri="/api/proximity", .method=HTTP_GET, .handler=proximity_api},
         {.uri="/api/proximity", .method=HTTP_POST, .handler=proximity_api},
         {.uri="/api/layers/manage", .method=HTTP_POST, .handler=manage_layer_api},

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include "waves.h"
 #define DD_MAGIC 0x31445044u
 #define DD_LIMIT_MACRO 40
 #define DD_EFFECTS 15
@@ -23,7 +24,8 @@ typedef struct {
     dd_layer layer[MAX_LAYER];
     dd_palette palette[MAX_LAYER];
     dd_saved_macro macro[DD_LIMIT_MACRO];
-    uint32_t old_crc; // v1 ended here
+    // v1 CRC is consumed before migration. v2 originally zeroed these four bytes.
+    union { uint32_t old_crc; uint32_t gestures; };
     rgb_mode_t effects[DD_EFFECTS];
     uint32_t crc;
 } dd_profile;
@@ -96,7 +98,7 @@ static inline bool dd_share_dependencies(const dd_profile *p,const dd_layer *l,b
 }
 static inline bool dd_valid(const dd_profile *p)
 {
-    if (p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=sizeof(*p) ||
+    if (!dd_wave_valid(p->gestures) || p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=sizeof(*p) ||
         p->crc!=dd_crc(p,offsetof(dd_profile,crc)) || !p->count || p->count>MAX_LAYER ||
         p->macros>DD_LIMIT_MACRO || p->enabled>1 || p->threshold<5 ||
         p->threshold>40 || !dd_mode(p->led.mode) ||

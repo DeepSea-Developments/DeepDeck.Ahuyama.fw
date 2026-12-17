@@ -37,14 +37,19 @@
   <details class="waves">
     <summary>Gestures · {e.layer.name}</summary>
     <div class="wave-grid">
-      {#each waves as direction}
-        <button aria-label={'Wave '+directions[direction]} aria-pressed={e.selection.kind==='gesture'&&e.selection.direction===direction}
+      {#each waves as direction,i}
+        {@const inactive=e.health.gestures?.compound&&(direction==='near'||direction==='far')}
+        <button disabled={inactive||e.health.gestureOnline===false} aria-label={'Wave '+directions[direction]} aria-pressed={e.selection.kind==='gesture'&&e.selection.direction===direction}
           onclick={()=>e.select({kind:'gesture',direction})}>
-          <strong>{directions[direction]}</strong><small>{action(e.layer.gesture_map[direction],e.catalog).name}</small>
+          <strong>{directions[direction]}</strong>
+          <small>{action(e.layer.gesture_map[direction],e.catalog).name}</small>
+          {#if e.health.gestures?.compound}<small>{inactive?'Inactive':'Return '+directions[waves[i^1]]}</small>{/if}
         </button>
       {/each}
     </div>
-    <p>One gesture triggers one action. Choose Unassigned to disable it. Wake on approach is separate.</p>
+    <p>{e.health.gestures?.compound?'Compound · Swipe in this direction and back. Near and Far are inactive.':'One gesture triggers one action.'} Choose Unassigned to disable it. Wake on approach is separate.</p>
+    {#if e.health.gestureOnline===false}<p>Gesture sensor offline.</p>
+    {:else if e.health.gestures}<p>Change mode and test gestures in Device.</p>{/if}
   </details>
   <div class="selection">
     <div class="spread">

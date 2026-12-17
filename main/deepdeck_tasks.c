@@ -197,7 +197,9 @@ void gesture_task(void *pvParameters)
 	while (true)
 	{
 
-		if (!gesture_service()) {
+		bool sensor_ok=gesture_service();
+		gesture_tick();
+		if (!sensor_ok) {
 			vTaskDelay(pdMS_TO_TICKS(100));
 			continue;
 		}
@@ -374,7 +376,7 @@ void encoder_report(void *pvParameters)
 
 		if (encoder1_status != past_encoder1_state)
 		{
-			if (encoder1_status != ENC_IDLE) screensaver_wake();
+			if (encoder1_status != ENC_IDLE) {gesture_knob();screensaver_wake();}
 			// EEP_SLEEP = false;
 			//  Check if both encoder are pushed, to enter settings mode.
 
@@ -404,7 +406,7 @@ void encoder_report(void *pvParameters)
 
 		if (encoder2_status != past_encoder2_state)
 		{
-			if (encoder2_status != ENC_IDLE) screensaver_wake();
+			if (encoder2_status != ENC_IDLE) {gesture_knob();screensaver_wake();}
 
 			if (encoder2_status != ENC_IDLE)
 			{

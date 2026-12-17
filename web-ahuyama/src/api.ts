@@ -3,7 +3,9 @@ import type {ResolvedLayer} from './share'
 import {waves, rows, knobActions, type Layer} from './deck'
 import {macroData, sameMacro, type MacroList, type Macro} from './macros'
 
+export type GestureOptions = {compound:boolean, feedback:boolean, sensitivity:number, window:number, cooldown:number}
 export type Health = {
+  gestures?:GestureOptions, waves?:number[]
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
   uptime?:number,reset?:number,freeHeap?:number,lowHeap?:number,largest?:number,recovery?:boolean,

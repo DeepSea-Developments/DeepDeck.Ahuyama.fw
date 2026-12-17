@@ -10,6 +10,15 @@
     ...['Left','Right'].flatMap(side=>['turn right','turn left','press','hold','double press'].map(a=>side+' knob · '+a)),
     ...Object.values(directions).map(d=>'Wave '+d)
   ]
+  let history=$state<number[]>([])
+  function describe(code:number){
+    const names=Object.values(directions), first=Math.floor(code/10)%10-1, last=names[code%10-1]
+    const start=names[first]
+    return ['',
+      start+' · return '+names[first^1],start+' → '+last+' · matched',start+' → '+last+' · wrong return',
+      start+' · timed out',start+' · cancelled',last+' · inactive',last+' · waiting for cooldown and hand clearance',
+      last+' · Simple'][Math.floor(code/100)]
+  }
   let modal:HTMLDialogElement
   let running=$state(false), pending=$state(false), latest=$state(0), mask=$state(0), seconds=$state(0)
   let count=$derived(labels.filter((_,i)=>mask&(1<<i)).length)
@@ -18,6 +27,7 @@
   function record(h:Health){
     running=!!h.testing
     if(!running)return
+    history=h.waves??[]
     latest=(h.event??0)&63
     mask=(h.seen??mask)|(latest?1<<(latest-1):0)
     seconds=h.testSeconds??60
@@ -41,7 +51,7 @@
     clearTimeout(timer)
     pending=true
     warning=''
-    if(start){mask=latest=0;modal.showModal()}
+    if(start){history=[];mask=latest=0;modal.showModal()}
     try{
       const h=await request<Health>('test','POST',{start})
       if(id!==session)return
@@ -73,6 +83,9 @@
     <p>{pending?'Contacting deck…':running?'Shortcuts paused · '+seconds+' s remaining':'Test ended · Shortcuts active'}</p>
     {#if warning}<p role="alert">{warning}</p>{/if}
     <strong aria-live="polite">{latest?labels[latest-1]:'Waiting for input'}</strong>
+    {#if history.length}
+      <div aria-live="polite">{#each history.slice(-4) as code}<p>{describe(code)}</p>{/each}</div>
+    {/if}
     <div class="grid">
       {#each labels as name,i}
         <span class:seen={!!(mask&(1<<i))} class:last={i===latest-1} class:wide={i>=16} title={name}>

@@ -125,6 +125,10 @@ static void bench_task(void *unused)
         }
         line[len]=0;
         if(!strcmp(line,"DD STOP")) break;
+        if(len==9 && !memcmp(line,"DD WAVE ",8) && line[8]>='1' && line[8]<='6'){
+            unsigned d=line[8]-'0';
+            printf("DD WAVE %u\n",gesture_simulate(d)?d:0);
+        }
         if(len==8 && !memcmp(line,"DD I2C ",7) && line[7]>='0' && line[7]<='3'){
             bench_i2c_set(line[7]-'0');
             printf("DD I2C %c\n",line[7]);

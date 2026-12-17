@@ -67,7 +67,7 @@
 {/if}
 <dialog class="ocean" bind:this={confirm} oncancel={ev=>{ev.preventDefault();if(!e.busy)e.pending=null}}>
   <h2>Save changes?</h2>
-  <p>{e.edit?'You edited '+e.layer?.name+'.':e.page==='Macros'?(e.macroError||'You changed a macro.'):e.page==='Device'?'You changed display settings.':'You changed lighting settings.'}</p>
+  <p>{e.edit?'You edited '+e.layer?.name+'.':e.page==='Macros'?(e.macroError||'You changed a macro.'):e.page==='Device'?'You changed device settings.':'You changed lighting settings.'}</p>
   {#if e.error}<p role="alert">{e.error}</p>{/if}
   <div class="decide">
     <button disabled={e.busy} onclick={()=>e.pending=null}>Cancel</button>

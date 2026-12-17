@@ -34,6 +34,12 @@ extern SemaphoreHandle_t xSemaphore;
 bool gesture_online(void);
 bool gesture_service(void);
 void apds9960_init(i2c_bus_handle_t *i2cbus);
+void gesture_tick(void);
+void gesture_knob(void);
+void dd_wave_log(unsigned event);
+#ifdef DD_BENCH_USB
+bool gesture_simulate(unsigned direction);
+#endif
 void read_gesture(void);
 void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE]);
 
