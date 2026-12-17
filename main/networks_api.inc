@@ -15,6 +15,7 @@ static esp_err_t connect_url_handler(httpd_req_t *req)
 
 static esp_err_t networks_api(httpd_req_t *req)
 {
+    dd_setup_activity();
     if (req->method==HTTP_GET) {
         cJSON *o=cJSON_CreateObject();
         dd_wifi_info(o);
@@ -28,6 +29,10 @@ static esp_err_t networks_api(httpd_req_t *req)
     const char *error="Check network settings or retry when idle";
     if (cJSON_IsString(action)) {
         if (!strcmp(action->valuestring,"scan")) ok=dd_wifi_scan();
+        else if (!strcmp(action->valuestring,"active")) ok=dd_setup_active();
+        else if (!strcmp(action->valuestring,"stop") &&
+                 cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(obj,"confirm")))
+            ok=dd_setup_control(false);
         else if (!strcmp(action->valuestring,"forget") && cJSON_IsString(name) &&
                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(obj,"confirm")))
             ok=dd_wifi_forget(name->valuestring,&switching);

@@ -22,7 +22,7 @@
 #define MAX_APs 20
 
 
-extern bool wifi_ap_mode;
+extern _Atomic bool wifi_ap_mode;
 
 
 void stop_webserver(httpd_handle_t server);

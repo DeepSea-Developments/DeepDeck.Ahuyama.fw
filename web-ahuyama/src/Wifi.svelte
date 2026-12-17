@@ -5,9 +5,23 @@
   import type {Editor} from './state.svelte'
   type Networks={
     current:string, saved:string[], limit:number, hostname:string, effective:string,
-    scanning:boolean, scanFailed:boolean, nearby:{ssid:string,rssi:number}[], result:string
+    scanning:boolean, scanFailed:boolean, nearby:{ssid:string,rssi:number}[], result:string, setupControl?:boolean
   }
-  let {e}:{e:Editor}=$props()
+  let {e,onstop}:{e:Editor,onstop?:()=>void}=$props()
+  let cancel:HTMLDialogElement
+  let lastActivity=0
+  function userActivity(){
+    if(!e.health.hotspot||!info?.setupControl||Date.now()-lastActivity<30000)return
+    lastActivity=Date.now()
+    void request('networks','POST',{action:'active'}).catch(()=>{})
+  }
+  function stop(){
+    cancel.close()
+    void e.run(async()=>{
+      const result=await request<{ok:boolean}>('networks','POST',{action:'stop',confirm:true})
+      if(result.ok)onstop?.()
+    })
+  }
   const proxy=['localhost','127.0.0.1'].includes(location.hostname)
   let info=$state<Networks>(), ssid=$state(''), pass=$state(''), reveal=$state(false)
   let host=$state(''), error=$state(''), name=$state('')
@@ -68,12 +82,15 @@
   }
 </script>
   <section>
-    <h2><Wifi size={21}/>Wi-Fi</h2>
+    <h2><Wifi size={21}/>{onstop?'Set up Wi-Fi':'Wi-Fi'}</h2>
     <div class="line"><span>Connection</span><strong><i></i>{e.health.hotspot?'Setup hotspot':'Local network'}</strong></div>
     {#if e.health.network||e.health.hotspot}
       <div class="line"><span>Network</span><b>{e.health.hotspot?'AHUYAMA':e.health.network}</b></div>
     {/if}
-    <div class="line"><span>Address</span><b>{e.health.ip||(proxy?'Local preview':location.hostname)}</b></div>
+    <div class="line"><span>Address</span>
+      {#if e.health.ip&&!proxy}<a href={'http://'+e.health.ip+'/'}>{e.health.ip}</a>
+      {:else}<b>{e.health.ip||(proxy?'Local preview':location.hostname)}</b>{/if}
+    </div>
     {#if e.health.rssi!=null}
       <div class="line"><span>Signal</span><b>{e.health.rssi} dBm · Channel {e.health.channel}</b></div>
     {/if}
@@ -82,6 +99,12 @@
     {/if}
     {#if error}<p class="warn">{error}</p>{/if}
     {#if info}
+      {#if e.health.hotspot&&info.setupControl}
+        <p>Scan for your 2.4 GHz network or type its name.
+          {#if info.saved.length}After three minutes without activity the deck returns to saved Wi-Fi.
+          {:else}Setup stays open until you connect or stop it.{/if}
+        </p>
+      {/if}
       {#if info.result==='rejected'}<p class="warn">The last network test failed. Saved networks are unchanged.</p>
       {:else if info.result==='storage'}<p class="warn">Could not store the new network. The deck restored its previous settings.</p>{/if}
       {#if e.dirty}<p>Save or discard your edits before changing Wi-Fi.</p>{/if}
@@ -96,7 +119,7 @@
             <button disabled={blocked} aria-label={'Forget '+item} onclick={()=>ask('forget',item)}><Trash2 size={16}/></button>
           </div>
         {/each}
-        <form onsubmit={ev=>{ev.preventDefault();ask('try',ssid)}}>
+        <form oninput={userActivity} onsubmit={ev=>{ev.preventDefault();ask('try',ssid)}}>
           <button type="button" class="neutral" disabled={blocked} onclick={()=>change('scan')}>{info.scanning?'Scanning…':'Scan nearby networks'}</button>
           {#if info.scanFailed}<p>Scan unavailable. Enter the name below or try again.</p>{/if}
           {#each info.nearby as network}
@@ -124,15 +147,26 @@
           {#if !validHost}<p>Use 1–16 lowercase letters, digits or internal hyphens. Include a letter.</p>{/if}
           <button class="neutral" disabled={blocked||!validHost||host===info.hostname}>Save hostname</button>
         </form>
-        <p>Open <b>{info.hostname}.local</b> on the same network. Duplicate names get a number. Use the IP shown on the deck if discovery fails. A new address may require a fresh Edit code.</p>
+        <p>Open <b>{info.effective||info.hostname}.local</b> on the same network. Duplicate names get a number. If Windows or your network can’t find it, use the numeric address above. A new address may require a fresh Edit code.</p>
         <button disabled={blocked} onclick={()=>void refresh()}>Refresh address</button>
       </details>
     {/if}
+    {#if onstop&&info?.setupControl}
+      <button class="neutral" disabled={blocked} onclick={()=>cancel.showModal()}>Stop setup</button>
+    {:else}
     <details>
       <summary>Setup hotspot <ChevronDown size={16}/></summary>
-      <p>Choose <b>Wi-Fi setup → Start hotspot</b> on the deck. Join <b>AHUYAMA</b> and open <a href="http://192.168.4.1/">192.168.4.1/</a>. Your saved networks stay on the deck.</p>
+      <p>Choose <b>Wi-Fi setup → Start setup</b> on the deck. Scan the QR or join <b>AHUYAMA</b> with the password on the screen. If the setup prompt doesn’t open, visit <a href="http://192.168.4.1/setup">192.168.4.1/setup</a>.</p>
     </details>
+    {/if}
   </section>
+<dialog bind:this={cancel} aria-label="Confirm stopping setup">
+  <h2>Stop setup?</h2>
+  <p>{info?.saved.length?'The hotspot will close and the deck will try its saved networks.':'Wi-Fi will turn off. Open Wi-Fi setup on the deck or restart to try again.'}</p>
+  <div class="spread"><button class="neutral" onclick={()=>cancel.close()}>Cancel</button>
+    <button class="cta" disabled={blocked} onclick={stop}>Stop setup</button>
+  </div>
+</dialog>
 <dialog bind:this={prompt} aria-label="Confirm network change">
   <h2>{action==='forget'?'Forget network?':'Test connection?'}</h2>
   {#if action==='forget'}

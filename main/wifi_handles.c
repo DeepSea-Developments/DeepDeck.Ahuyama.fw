@@ -46,17 +46,7 @@
 
 
 extern SemaphoreHandle_t Wifi_initSemaphore;
-bool wifi_ap_mode = false;
-
-#include "esp_attr.h"
-// Only a physical menu confirmation requests this one-boot setup window.
-#define DD_SETUP_ONCE 0x57494649u
-static RTC_NOINIT_ATTR uint32_t setup_request;
-void dd_setup_wifi_once(void)
-{
-    setup_request=DD_SETUP_ONCE;
-    esp_restart();
-}
+_Atomic bool wifi_ap_mode;
 
 #ifdef DD_BENCH_USB
 #include "esp_attr.h"
@@ -105,6 +95,10 @@ static void serve_editor(void)
 
 static void on_link(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
+    if (base==WIFI_EVENT && id==WIFI_EVENT_AP_STACONNECTED) {
+        dd_setup_activity();
+        return;
+    }
     link_status status={0};
     if(base==WIFI_EVENT && id==WIFI_EVENT_STA_STOP) {
         xSemaphoreGive(stopped);
@@ -129,8 +123,9 @@ static void on_link(void *arg, esp_event_base_t base, int32_t id, void *data)
 }
 
 #include "networks.inc"
+#include "portal.inc"
 
-typedef enum { USE_SETUP, USE_SAVED, USE_TEST } dd_target;
+typedef enum { USE_SETUP, USE_SAVED, USE_TEST, USE_OFFLINE } dd_target;
 static char preferred[32];
 static esp_netif_t *station;
 
@@ -141,6 +136,9 @@ static dd_target next_target(void)
     if (operation==SWITCH) {
         operation=TESTING;
         next=USE_TEST;
+    } else if (operation==OPEN_SETUP || operation==STOP_SETUP) {
+        next=operation==OPEN_SETUP ? USE_SETUP : saved.count ? USE_SAVED : USE_OFFLINE;
+        operation=IDLE;
     } else if (operation==REJOIN) {
         operation=IDLE;
         preferred[0]=0;
@@ -188,6 +186,13 @@ static dd_target run_station(bool testing)
 {
     wifi_ap_mode=false;
     set_display("","");
+    // Some Windows networks resolve DHCP names but have no working mDNS
+    // client. Also register the requested name with the router on each join.
+    _lock_acquire(&network_lock);
+    char label[DD_HOST_LABEL+1];
+    strcpy(label,hostname);
+    _lock_release(&network_lock);
+    esp_netif_set_hostname(station,label);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     xQueueReset(changes);
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -300,7 +305,10 @@ static void wifi_init_softap(void)
 	ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
 	ESP_ERROR_CHECK(esp_wifi_start());
 
-	wifi_ap_mode = true;
+	_lock_acquire(&network_lock);
+    setup_until=now_ms()+60000;
+    wifi_ap_mode=true;
+    _lock_release(&network_lock);
     set_display(EXAMPLE_ESP_WIFI_SSID,"192.168.4.1");
 	printf("DD WIFI AP\n");
 	wifi_connected_oled("AP 192.168.4.1");
@@ -313,18 +321,23 @@ static dd_target setup_window(bool retry)
     if (!ap) ap=esp_netif_create_default_wifi_ap();
     wifi_init_softap();
     serve_editor();
-    int64_t deadline=now_ms()+60000;
+    int dns=open_portal();
+    int64_t retry_server=0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(350));
+        vTaskDelay(pdMS_TO_TICKS(40));
+        if (dns>=0) poll_portal(dns);
         if (pending_change(false)) break;
-        if (!server) { serve_editor(); continue; }
-        if (!retry || now_ms()<deadline) continue;
-        deadline=now_ms()+60000;
-        wifi_sta_list_t clients;
-        if (esp_wifi_ap_get_sta_list(&clients)!=ESP_OK || clients.num) continue;
-        printf("DD WIFI RESUME\n");
-        break;
+        if ((!server || dns<0) && now_ms()>=retry_server) {
+            retry_server=now_ms()+2000;
+            if (!server) serve_editor();
+            if (dns<0) dns=open_portal();
+        }
+        if (retry && setup_expired(now_ms())) {
+            printf("DD WIFI RESUME\n");
+            break;
+        }
     }
+    if (dns>=0) close(dns);
     wifi_ap_mode=false;
     stop_radio();
     return next_target();
@@ -347,8 +360,6 @@ void wifiInit(void *params)
 
     station=esp_netif_create_default_wifi_sta();
     bool configured=load_saved(&saved,hostname);
-    bool requested=esp_reset_reason()==ESP_RST_SW && setup_request==DD_SETUP_ONCE;
-    setup_request=0;
 #ifdef DD_BENCH_USB
     if(esp_reset_reason()==ESP_RST_SW) {
         if(once_ap==AP_TEST_MAGIC) configured=false;
@@ -358,13 +369,20 @@ void wifiInit(void *params)
     once_ap=0;
 #endif
     printf("DD WIFI CONFIG %d\n",configured);
-    dd_target target=(!configured || requested) ? USE_SETUP : USE_SAVED;
+    dd_target target=configured ? USE_SAVED : USE_SETUP;
 #ifdef DEEPDECK_USB_SETUP
     if (operation==SWITCH) target=next_target();
 #endif
     for (;;) {
         if (target==USE_SETUP) {
             target=setup_window(configured);
+        } else if (target==USE_OFFLINE) {
+            // An explicit stop without a saved network leaves Wi-Fi off.
+            // The physical menu or next boot can always reopen first-use setup.
+            set_display("Wi-Fi off","");
+            wifi_connected_oled("Wi-Fi off");
+            while (!pending_change(false)) vTaskDelay(pdMS_TO_TICKS(200));
+            target=next_target();
         } else {
             target=run_station(target==USE_TEST);
             _lock_acquire(&network_lock);

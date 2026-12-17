@@ -25,6 +25,7 @@
 #include "gesture_handles.h"
 #include "wifi_handles.h"
 #include "network_store.h"
+#include "portal.h"
 #include "server_nvs.h"
 
 #include "keypress_handles.h"
@@ -58,9 +59,42 @@ static esp_err_t config_url_handler(httpd_req_t *req)
     cJSON_AddStringToObject(o,"Mac","MAC");
     return respond_json(req,o);
 }
+// Keep the browser on the AP's numeric origin. Never serve the editor or
+// set an approval cookie on a connectivity check's third-party hostname.
+static esp_err_t portal_redirect(httpd_req_t *req)
+{
+    httpd_resp_set_status(req,"302 Found");
+    httpd_resp_set_hdr(req,"Location","http://192.168.4.1/setup");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    return httpd_resp_send(req,NULL,0);
+}
+
+static bool local_origin(httpd_req_t *req)
+{
+    if (!wifi_ap_mode) return true;
+    char host[32];
+    return httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)==ESP_OK &&
+           (!strcmp(host,"192.168.4.1") || !strcmp(host,"192.168.4.1:80"));
+}
+
+static esp_err_t portal_missing(httpd_req_t *req,httpd_err_code_t code)
+{
+    if (req->method==HTTP_GET && dd_portal_path(wifi_ap_mode,req->uri))
+        return portal_redirect(req);
+    return httpd_resp_send_err(req,HTTPD_404_NOT_FOUND,"Not found");
+}
+
+static esp_err_t owner_pair(httpd_req_t *req)
+{
+    if (!local_origin(req))
+        return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Open the local setup address");
+    return pair_api(req);
+}
+
 // Serve one gzip payload for the root and both existing bookmarks.
 static esp_err_t editor_get(httpd_req_t *req)
 {
+    if (!local_origin(req)) return portal_redirect(req);
     extern const uint8_t page[] asm("_binary_deepdeck_html_gz_start");
     extern const uint8_t end[] asm("_binary_deepdeck_html_gz_end");
     httpd_resp_set_type(req,"text/html; charset=utf-8");
@@ -73,7 +107,7 @@ static esp_err_t private_api(httpd_req_t *req)
 {
     const httpd_uri_t *route=req->user_ctx;
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
-    if(!approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Sign in to the deck");
+    if(!local_origin(req)||!approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Sign in to the deck");
     if(req->method!=HTTP_GET && !matches_revision(req,profile_revision()))return revision_conflict(req);
     return route->handler(req);
 }
@@ -94,6 +128,7 @@ httpd_handle_t start_webserver(void)
 
     static const httpd_uri_t endpoints[]={
         {.uri="/", .method=HTTP_GET, .handler=editor_get},
+        {.uri="/setup", .method=HTTP_GET, .handler=editor_get},
         {.uri="/index.html", .method=HTTP_GET, .handler=editor_get},
         {.uri="/ahuyama.html", .method=HTTP_GET, .handler=editor_get},
         {.uri="/api/connect", .method=HTTP_POST, .handler=connect_url_handler},
@@ -101,7 +136,7 @@ httpd_handle_t start_webserver(void)
         {.uri="/api/networks", .method=HTTP_POST, .handler=networks_api},
         {.uri="/api/config", .method=HTTP_GET, .handler=config_url_handler},
         {.uri="/api/health", .method=HTTP_GET, .handler=health_api},
-        {.uri="/api/pair", .method=HTTP_POST, .handler=pair_api},
+        {.uri="/api/pair", .method=HTTP_POST, .handler=owner_pair},
         {.uri="/api/lock", .method=HTTP_POST, .handler=profile_api},
         {.uri="/api/test", .method=HTTP_POST, .handler=profile_api},
         {.uri="/api/profile", .method=HTTP_GET, .handler=profile_api},
@@ -136,7 +171,7 @@ httpd_handle_t start_webserver(void)
     };
     for(size_t i=0;i<sizeof endpoints/sizeof endpoints[0];i++){
         httpd_uri_t route=endpoints[i];
-        if(route.handler!=editor_get && route.handler!=health_api && route.handler!=pair_api && route.handler!=config_url_handler){
+        if(route.handler!=editor_get && route.handler!=health_api && route.handler!=owner_pair && route.handler!=config_url_handler){
             route.user_ctx=(void *)&endpoints[i];
             route.handler=private_api;
         }
@@ -145,6 +180,7 @@ httpd_handle_t start_webserver(void)
             goto err;
         }
     }
+    httpd_register_err_handler(server,HTTPD_404_NOT_FOUND,portal_missing);
     return server;
 err:
 	return NULL;

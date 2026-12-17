@@ -4,8 +4,12 @@
   import {Editor} from './state.svelte'
   import View from './View.svelte'
   import Mark from './Mark.svelte'
+  import Wifi from './Wifi.svelte'
 
   const e=new Editor()
+  const setupOrigin=location.pathname==='/setup'||location.hostname==='192.168.4.1'
+  let setup=$state(setupOrigin)
+  let stopped=$state(false)
   let pin=$state('')
   let remember=$state(false)
   let confirm:HTMLDialogElement
@@ -26,7 +30,13 @@
 </script>
 <svelte:window onbeforeunload={ev=>{if(e.dirty)ev.preventDefault()}}/>
 <svelte:document onvisibilitychange={()=>document.hidden?e.flushLights():e.poll()}/>
-{#if e.restarting}
+{#if stopped}
+  <main class="gate ocean"><section class="rejoin">
+    <div class="logo"><Mark/>DeepDeck</div>
+    <h1>Setup stopped</h1>
+    <p>Check Device info on the deck for the new address. With no saved networks, Wi-Fi stays off until you start setup again or restart the deck.</p>
+  </section></main>
+{:else if e.restarting}
   <main class="gate ocean"><section class="rejoin">
     <div class="logo"><Mark/>DeepDeck</div>
     {#if e.restarting==='testing'}
@@ -36,7 +46,7 @@
       <h1>Network forgotten</h1>
       <p>The deck will try its remaining networks or open the AHUYAMA hotspot.</p>
     {/if}
-    <p>Join the network shown in Wi-Fi setup on the deck and open its address. A new address may need a fresh Edit code.</p>
+    <p>On the deck, open Device info and turn to Wi-Fi. Join the network shown and open its IP address. A new address may need a fresh Edit code.</p>
     <button class="cta" onclick={()=>location.reload()}>Retry this address</button>
   </section></main>
 {:else if e.locked||!e.snapshot}
@@ -45,13 +55,14 @@
       <div class="logo"><Mark/>DeepDeck</div>
       <div class="kicker">AHUYAMA</div>
       {#if e.locked}
-        <h1>Connect your deck</h1>
-        <p>Choose <strong>Edit code</strong> on your DeepDeck and enter the six digits on its display.</p>
+        <h1>{setupOrigin?'Set up Wi-Fi':'Connect your deck'}</h1>
+        {#if setupOrigin}<p>Stay on AHUYAMA even if your phone says there’s no internet. If this window closes, open 192.168.4.1 in your browser.</p>{/if}
+        <p>Press the left knob on the setup QR screen or choose <strong>Edit code</strong> on the deck. Enter the six digits shown.</p>
         <label class="code">Edit code
           <input type="text" inputmode="numeric" maxlength="6" pattern={"[1-9][0-9]{5}"} autocomplete="one-time-code"
             placeholder="000000" bind:value={pin} required/>
         </label>
-        {#if !['127.0.0.1','localhost'].includes(location.hostname)}
+        {#if !setupOrigin&&!['127.0.0.1','localhost'].includes(location.hostname)}
           <label class="remember"><input type="checkbox" bind:checked={remember}/>Remember this browser</label>
         {/if}
         <button class="cta" disabled={e.busy||pin.length!==6}>{e.busy?'Connecting…':'Connect'}<ArrowRight size={18}/></button>
@@ -61,6 +72,15 @@
       {/if}
       {#if e.error&&!e.error.startsWith('Enter the Edit')}<p role="alert">{e.error}</p>{/if}
     </form>
+  </main>
+{:else if setup&&e.health.hotspot}
+  <main class="gate ocean">
+    <div class="setup">
+      <div class="logo"><Mark/>DeepDeck</div>
+      <Wifi {e} onstop={()=>{stopped=true;e.stale=true}}/>
+      {#if e.error}<p role="alert">{e.error}</p>{/if}
+      <button class="neutral" onclick={()=>setup=false}>Open full editor</button>
+    </div>
   </main>
 {:else}
   <View editor={e}/>
@@ -85,6 +105,7 @@
 <style>
   .gate{min-height:100dvh;display:grid;place-items:center;padding:20px;color:var(--ink);background:radial-gradient(ellipse at 32% 20%,#123957,transparent 60%),var(--bg)}
   .rejoin{display:grid;gap:16px;max-width:400px}
+  .setup{display:grid;gap:16px;width:min(100%,480px);min-width:0;--r:10px}
   form,dialog{padding:clamp(20px,4vw,36px);width:min(100%,430px);border:1px solid var(--edge);border-radius:20px;color:var(--ink);background:var(--card);--r:10px}
   form{display:grid;gap:18px}
   .logo,.remember,.decide{display:flex;align-items:center;gap:10px}

@@ -8,6 +8,7 @@
 #include <string.h>
 #include "network_store.h"
 #include "wifi_retry.h"
+#include "portal.h"
 
 #define ESP_OK 0
 #define ESP_FAIL -1
@@ -118,6 +119,7 @@ typedef struct { link_event type; esp_ip4_addr_t address; } link_status;
 #define WIFI_MODE_STA 1
 #define WIFI_IF_STA 1
 #define esp_wifi_start() ESP_OK
+#define esp_netif_set_hostname(s,label) ((void)0)
 #define stop_radio() ((void)0)
 #define esp_wifi_set_mode(m) ESP_OK
 #define ESP_ERROR_CHECK(e) assert((e)==ESP_OK)
@@ -184,9 +186,46 @@ static void try_network(const char *name, const char *pass, enum scenario result
     assert(operation==IDLE && !candidate.pass[0]);
 }
 
+static void check_portal(void)
+{
+    uint8_t query[]={0xab,0xcd,1,0,0,1,0,0,0,0,0,1,3,'a','p','i',3,'l','a','n',0,0,1,0,1};
+    uint8_t packet[512]={0};
+    for (size_t n=0;n<sizeof query;n++) {
+        memcpy(packet,query,sizeof query);
+        assert(!dd_dns_reply(packet,n,sizeof packet));
+    }
+    memcpy(packet,query,sizeof query);
+    assert(!dd_dns_reply(packet,sizeof query,sizeof query));
+    assert(dd_dns_reply(packet,sizeof query,sizeof packet)==sizeof query+16);
+    assert(packet[0]==0xab && packet[1]==0xcd && packet[2]==0x85 && packet[7]==1 && !packet[11]);
+    assert(!memcmp(packet+sizeof query+12,(uint8_t[]){192,168,4,1},4));
+    memcpy(packet,query,sizeof query);
+    packet[22]=28; // AAAA probes get an empty answer, never an invalid IPv4 record.
+    assert(dd_dns_reply(packet,sizeof query,sizeof packet)==sizeof query && packet[7]==0);
+    memcpy(packet,query,sizeof query);
+    packet[12]=0xc0;
+    assert(!dd_dns_reply(packet,sizeof query,sizeof packet));
+    assert(!dd_portal_path(false,"/generate_204") && !dd_portal_path(true,"/api/unknown"));
+    assert(dd_portal_path(true,"/connecttest.txt") && dd_portal_path(true,"/hotspot-detect.html"));
+    assert(dd_setup_control(true) && !dd_setup_control(true) && next_target()==USE_SETUP);
+    wifi_ap_mode=true;
+    assert(dd_setup_active() && !dd_setup_available() && !setup_expired(500000));
+    assert(dd_setup_control(false) && next_target()==USE_OFFLINE);
+    wifi_ap_mode=false;
+}
+
 int main(void)
 {
+    check_portal();
     assert(load_saved(&saved,hostname) && saved.count==1 && !strcmp(hostname,"deepdeck"));
+    wifi_ap_mode=true;
+    dd_setup_activity();
+    assert(dd_setup_available() && !setup_expired(clock_ms+179999));
+    clock_ms+=20000;
+    dd_setup_activity();
+    assert(!setup_expired(clock_ms+170000));
+    assert(setup_expired(clock_ms+180000) && next_target()==USE_SAVED);
+    wifi_ap_mode=false;
     assert(!strcmp(saved.items[0].name,"First") && !disk.version);
     // Power loss before a verdict leaves the old pair intact.
     assert(dd_wifi_try("Second","samplekey2"));
@@ -243,5 +282,5 @@ int main(void)
     assert(next_target()==USE_TEST);
     scenario=WRONG_KEY;
     assert(run_station(true)==USE_SETUP);
-    puts("PASS legacy Wi-Fi, migration, scan, DHCP, rollback, saved networks, mDNS and recovery");
+    puts("PASS portal DNS, setup timeout, cancellation, migration, scan, DHCP, rollback, saved networks and mDNS");
 }

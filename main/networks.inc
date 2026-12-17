@@ -6,7 +6,7 @@
 
 #define DD_NEARBY 12
 typedef struct { char ssid[32]; int8_t rssi; } dd_nearby;
-typedef enum { IDLE, SWITCH, TESTING, REJOIN } dd_operation;
+typedef enum { IDLE, SWITCH, TESTING, REJOIN, OPEN_SETUP, STOP_SETUP } dd_operation;
 static _lock_t network_lock;
 static dd_saved saved;
 static dd_network candidate;
@@ -17,6 +17,45 @@ static dd_nearby nearby[DD_NEARBY];
 static unsigned found;
 static const char *last_result="";
 static bool discovery;
+static int64_t setup_until;
+
+bool dd_setup_active(void) { return wifi_ap_mode; }
+
+bool dd_setup_available(void)
+{
+    _lock_acquire(&network_lock);
+    bool known=saved.count!=0;
+    _lock_release(&network_lock);
+    return known;
+}
+
+// Idle setup returns to saved Wi-Fi after one minute. Give a user configuring
+// the device a fresh three minutes on each interaction. Passive link status,
+// OS connectivity probes and periodic health checks don't renew the window.
+void dd_setup_activity(void)
+{
+    _lock_acquire(&network_lock);
+    if (wifi_ap_mode) setup_until=esp_timer_get_time()/1000+180000;
+    _lock_release(&network_lock);
+}
+
+bool dd_setup_control(bool open)
+{
+    _lock_acquire(&network_lock);
+    bool ok=operation==IDLE && !scan_pending && open!=wifi_ap_mode;
+    if (ok) operation=open ? OPEN_SETUP : STOP_SETUP;
+    _lock_release(&network_lock);
+    return ok;
+}
+
+static bool setup_expired(int64_t now)
+{
+    _lock_acquire(&network_lock);
+    bool expired=saved.count && !scan_pending && operation==IDLE && now>=setup_until;
+    if (expired) operation=STOP_SETUP;
+    _lock_release(&network_lock);
+    return expired;
+}
 
 void dd_wifi_display(char *name, char *address, char *local)
 {
@@ -30,6 +69,7 @@ void dd_wifi_display(char *name, char *address, char *local)
 void dd_wifi_info(cJSON *o)
 {
     _lock_acquire(&network_lock);
+    cJSON_AddBoolToObject(o,"setupControl",true);
     cJSON_AddStringToObject(o,"hostname",hostname);
     cJSON_AddStringToObject(o,"effective",effective);
     cJSON_AddStringToObject(o,"current",current_ssid);
@@ -196,7 +236,7 @@ static void advertise(void)
 static bool pending_change(bool online)
 {
     _lock_acquire(&network_lock);
-    bool changing=operation==SWITCH || operation==REJOIN;
+    bool changing=operation==SWITCH || operation==REJOIN || operation==OPEN_SETUP || operation==STOP_SETUP;
     bool scan=scan_pending, rename=rename_pending;
     _lock_release(&network_lock);
     if (changing) {

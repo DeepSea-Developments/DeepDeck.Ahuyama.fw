@@ -101,20 +101,31 @@ def hotspot_test(browser):
     # Intercept the entire origin, including navigation. Never send a real credential.
     origin='http://ahuyama.invalid/'
     saved=[]
+    activity=[]
+    approved=False
     hotspot=True
-    info=dict(current='AHUYAMA',saved=[],hostname='deepdeck',effective='',limit=4,nearby=[],scanning=False)
+    info=dict(current='AHUYAMA',saved=[],hostname='deepdeck',effective='',limit=4,nearby=[],scanning=False,setupControl=True)
     p=browser.new_page(viewport={'width':320,'height':700},service_workers='block')
     p.set_default_timeout(5000)
     def route(r):
+        nonlocal approved
         req=r.request
         if not req.url.startswith(origin):return r.abort()
         path=req.url[len(origin):]
-        if path=='':return r.fulfill(path=ROOT/'dist/deepdeck.html',content_type='text/html')
+        if path in ('','setup'):return r.fulfill(path=ROOT/'dist/deepdeck.html',content_type='text/html')
+        if path=='api/pair':
+            assert req.post_data_json=={'code':111222,'remember':False}
+            approved=True
+            return r.fulfill(json={'unlocked':True})
+        if not approved:
+            assert path=='api/health'
+            return r.fulfill(json=dict(status,unlocked=False))
         if path=='api/health':return r.fulfill(json=dict(status,hotspot=hotspot,wifiNetworks=True,
             ip='192.168.4.1' if hotspot else '192.168.2.2',unlocked=True,rssi=None))
         if path=='api/networks':
             if req.method=='GET':return r.fulfill(json=info)
             body=req.post_data_json
+            activity.append(body)
             if body['action']=='scan':info.update(nearby=[dict(ssid='Studio 2.4',rssi=-44)])
             if body['action']=='rename':info.update(hostname=body['hostname'],effective=body['hostname']+'-2')
             if body['action']=='forget':
@@ -131,8 +142,24 @@ def hotspot_test(browser):
             return r.fulfill(json={'testing':True})
         return r.abort()
     p.route('**/*',route)
-    p.goto(origin)
     def click(s):p.get_by_role('button',name=s,exact=True).first.click()
+    p.goto(origin+'setup')
+    p.locator('.code input').wait_for()
+    assert not p.get_by_label('Password',exact=True).count()
+    assert not p.get_by_text('Remember this browser').count()
+    p.locator('.code input').fill('111222')
+    click('Connect')
+    p.get_by_label('Network name',exact=True).fill('Test')
+    p.get_by_label('Password',exact=True).fill('example-only')
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+    click('Stop setup')
+    click('Cancel')
+    assert activity==[{'action':'active'}]
+    click('Stop setup')
+    p.get_by_role('dialog').get_by_role('button',name='Stop setup').click()
+    p.get_by_text('Setup stopped').wait_for()
+    assert activity[-1]=={'action':'stop','confirm':True} and not saved
+    p.goto(origin)
     click('Device')
     assert not p.locator('select').count()
     name=p.get_by_label('Network name',exact=True)
@@ -179,7 +206,7 @@ def hotspot_test(browser):
     p.get_by_text('Checking Wi-Fi').wait_for()
     assert saved[-1]=={'ssid':'Work'}
     p.close()
-    print('PASS setup, byte limits, scan, .local rename, duplicate name, forget and saved switch')
+    print('PASS mobile portal approval, setup stop, byte limits, scan, .local rename, forget and saved switch')
 
 def test():
     layers['aa0001']['name']='12345678901234'

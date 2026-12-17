@@ -26,6 +26,8 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "ble_hosts.h"
+#include "wifi_setup.h"
+#include "setup_qr.inc"
 
 #define true 1
 #define false 0
@@ -107,7 +109,7 @@ char menu_subtitles[menu_num][MENU_CHAR_NUM] =
         "Blank screen after",
 #endif
         "Sign out everywhere",
-        "Restart in setup mode",
+        "Temporary hotspot",
 };
 
 // --------------------Main Menu!-------------------------------
@@ -118,15 +120,12 @@ static menu_ret menu_disconnect_ble(void)
     return mret_exit;
 }
 static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
-static menu_ret menu_setup_wifi(void)
-{
-    extern void dd_setup_wifi_once(void);
-    dd_setup_wifi_once();
-    return mret_exit;
-}
+static menu_ret menu_setup_wifi(void);
+static menu_ret menu_stop_wifi(void);
 static menu_item_t m_wifi_array[] = {
     {"Cancel", MA_FUNCTION, NONE, &menu_goto_main},
-    {"Start hotspot", MA_FUNCTION, NONE, &menu_setup_wifi},
+    {"Start setup", MA_FUNCTION, NONE, &menu_setup_wifi},
+    {"Stop setup", MA_FUNCTION, NONE, &menu_stop_wifi},
     {0, MA_END, 0, 0}
 };
 static menu_ret menu_forget(void) { return dd_forget_browsers() ? mret_exit : mret_none; }
@@ -463,6 +462,46 @@ static void bluetooth_menu(void)
     }
 }
 
+static menu_ret menu_setup_wifi(void)
+{
+    if (!dd_setup_active()) {
+        if (!dd_setup_control(true)) return mret_none;
+        heading("Starting setup","Please wait");
+        u8g2_SendBuffer(&u8g2);
+        for (int i=0;i<150 && !dd_setup_active() && !leaving;i++) next_event();
+    }
+    if (!dd_setup_active() || leaving) return mret_exit;
+    dd_setup_activity();
+    u8g2_ClearBuffer(&u8g2);
+    u8g2_SetDrawColor(&u8g2,1);
+    u8g2_DrawBox(&u8g2,0,0,64,64);
+    u8g2_SetDrawColor(&u8g2,0);
+    for (int y=0;y<25;y++) for (int x=0;x<25;x++)
+        if ((setup_qr[y]>>x)&1) u8g2_DrawBox(&u8g2,7+2*x,7+2*y,2,2);
+    u8g2_SetDrawColor(&u8g2,1);
+    u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
+    u8g2_DrawStr(&u8g2,67,8,"Scan to join");
+    u8g2_DrawStr(&u8g2,67,19,EXAMPLE_ESP_WIFI_SSID);
+    u8g2_DrawStr(&u8g2,67,28,"PW: " EXAMPLE_ESP_WIFI_PASS);
+    u8g2_DrawStr(&u8g2,67,39,"192.168.4.1");
+    u8g2_DrawStr(&u8g2,67,50,dd_setup_available()?"3m idle exit":"Setup stays");
+    u8g2_DrawStr(&u8g2,67,62,"L: Edit code");
+    u8g2_SendBuffer(&u8g2);
+    while (!leaving && dd_setup_active()) {
+        menu_event_t e=next_event();
+        if (e==MENU_SELECT) { dd_setup_activity(); dd_pair_start(); return mret_exit; }
+        if (e==MENU_HOME) break;
+    }
+    return mret_none;
+}
+
+static menu_ret menu_stop_wifi(void)
+{
+    const char *actions[]={"Cancel",dd_setup_available()?"Return to saved Wi-Fi":"Off until menu/reboot"};
+    if (pick_item("Stop setup?",actions,2,0)==1 && dd_setup_control(false)) return mret_exit;
+    return mret_none;
+}
+
 static void info_menu(void)
 {
     const char *titles[]={"Bluetooth  1/3","Wi-Fi  2/3","System  3/3"};
@@ -482,7 +521,7 @@ static void info_menu(void)
             dd_wifi_display(name,ip,local);
             snprintf(first,sizeof first,"%.21s",name);
             strcpy(second,ip);
-            if(local[0])snprintf(third,sizeof third,"%.15s.local",local);
+            if(local[0])snprintf(third,sizeof third,"%.19s.local",local);
             else strcpy(third,"Use IP address");
         }else{
             snprintf(first,sizeof first,"FW %s",FIRMWARE_VERSION);
@@ -514,6 +553,10 @@ void menu_screen(void)
             if(count>=32)return;
             names[count]=m->menu_item_array[count].description;
             count++;
+        }
+        if (menu==WIFI_SETUP_MENU) {
+            if (dd_setup_active()) names[1]="Show setup QR";
+            else count=2;
         }
         unsigned initial=m->current_selection?m->current_selection():menu==MAIN_MENU?main_row:0;
         int row=pick_item(m->title,names,count,initial);

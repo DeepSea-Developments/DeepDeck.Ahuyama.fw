@@ -9,7 +9,7 @@ firmware=Path(sys.argv[1]).read_bytes()
 page=(root/'dist/deepdeck.html.gz').read_bytes()
 assert gzip.decompress(page)==(root/'dist/deepdeck.html').read_bytes()
 assert firmware.count(page)==1, 'Rebuild the firmware with the current Ahuyama page'
-for marker in (b'Wi-Fi setup', b'Start hotspot', b'wifiSetupMenu', b'timeoutEditable'):
+for marker in (b'Wi-Fi setup', b'Start setup', b'Stop setup', b'wifiSetupMenu', b'timeoutEditable'):
     assert marker in firmware, 'Missing device settings support'
 assert b'/ahuyama.html\0' in firmware
 assert b'/index.html\0' in firmware
