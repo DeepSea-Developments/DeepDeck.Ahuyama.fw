@@ -240,40 +240,9 @@ static void mouse_reset(void)
     _lock_release(&mouse_lock);
 }
 
-/**
- * @brief Send the current keyboard config based on the parameters and the selected layer.
- *
- */
-void keyboard_config(void)
-{
-	keys_config_struct_t keys_config = {
-		.mode_vector = {0},
-		.general_mode = KEY_CONFIG_NORMAL_MODE,
-		.interval_time = INTERVAL_TIMEOUT,
-		.long_time = LONG_PRESS_TIMEOUT};
-
-	dd_layer selected;
-    profile_current(&selected);
-
-	for (uint8_t i = 0; i < MATRIX_ROWS; i++)
-	{
-		for (uint8_t j = 0; j < MATRIX_COLS; j++)
-		{
-			uint16_t keycode = selected.key_map[i][j];
-
-			if (keycode >= TAPDANCE_BASE_VAL && keycode < TAPDANCE_MAX_VAL)
-			{
-				keys_config.mode_vector[i * MATRIX_COLS + j] = MODE_V_TAPDANCE_ENABLE;
-			}
-			else if (keycode >= MODTAP_BASE_VAL && keycode < MODTAP_MAX_VAL)
-			{
-				keys_config.mode_vector[i * MATRIX_COLS + j] = MODE_V_MODTAP_ENABLE;
-			}
-		}
-	}
-
-	xQueueSend(keys_config_q, &keys_config, 0);
-}
+// Matrix scanning always emits raw edges. The consumer reads position modes
+// from one consistent layer snapshot and never queues a stale mode vector.
+void keyboard_config(void) {}
 
 // adjust current layer
 void layer_adjust(uint16_t keycode)
@@ -285,305 +254,98 @@ void layer_adjust(uint16_t keycode)
     // The LED task observes layer changes without canceling an active preview.
 }
 
-uint8_t matrix_prev_state[MATRIX_ROWS][MATRIX_COLS] = {0};
+#include "behavior_engine.h"
 
-typedef enum
+static dd_behavior_state pending_behavior;
+static dd_behavior_bank definitions;
+static uint32_t definition_epoch,behavior_input;
+static uint16_t light_held,media_held;
+
+static void behavior_output(void *arg,dd_behavior_op op,unsigned pos,uint16_t action)
 {
-	/** Press event issued */
-	NO_ITERATION = 0,
-	TAPDANCE_ITERATION,
-	MODTAP_ITERATION,
-	LEADERKEY_ITERATION
-} iteration_mode_t;
-
-/**
- * @brief Finite state machine states for key hevaviour
- *
- */
-typedef enum
-{
-	S_IDLE = 0,
-	S_PRESSED,
-	S_RELEASED,
-	S_LONG_P,
-	S_TAPDANCE
-} keys_lk_fsm_t;
-
-void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event, uint8_t *report_state)
-{
-	// Send RGB notification on key changed.
-	if (key_event.key_pos >= MATRIX_ROWS*MATRIX_COLS) return;
-    uint8_t row = key_event.key_pos / MATRIX_COLS;
-	uint8_t col = key_event.key_pos % MATRIX_COLS;
-
-	iteration_mode_t iteration_type = NO_ITERATION;
-	uint8_t iteration_times = 1; // Aux variable to iterate several times
-
-#ifdef RGB_LEDS
-	if (key_event.event == KEY_PRESSED) rgb_key_led_press(row, col);
-#endif
-
-	if (key_event.key_pos >= MATRIX_ROWS * MATRIX_COLS) return;
-	keycode = keymap->key_map[row][col];
-
-#ifdef DEBUG_REPORT // print the report
-	printf("Keyboard Report complete: ");
-	for (int i = 0; i < REPORT_LEN; i++)
-	{
-		printf("%02x ", report_state[i]);
-	}
-	printf("\n");
-#endif
-
-	// led_status = check_led_status(keycode); ----> ToDo: To be checked
-
-	// Check if is on the special conditions (TAPDANCE, MODTAP, SEQUENCE_MACRO)
-	// ToDo: verification of
-
-	// Check if it is tapdance
-	if ((keycode >= TAPDANCE_BASE_VAL) && (keycode <= TAPDANCE_MAX_VAL) && key_event.event == KEY_TAP_DANCE)
-	{
-		ESP_LOGE(TAG, "TAPDANCE EVENT with keycode %d", keycode);
-
-		uint8_t found_flag = 0;
-		// Check if specific tapdance is registered
-		dd_tapdance tapdance_aux;
-
-		dd_tapdance_lst_t dd_tapdance_lst = nvs_get_tapdance_lst();
-		for (int i = 0; i < dd_tapdance_lst.size; i++)
-		{
-			if (dd_tapdance_lst.item[i].keycode == keycode)
-			{
-				tapdance_aux = dd_tapdance_lst.item[i];
-				found_flag = 1;
-				break;
-				/* code */
-			}
-		}
-		if (!found_flag)
-		{
-			keycode = KC_NO;
-			return;
-		}
-
-		found_flag = 0;
-
-		for (uint8_t i = 0; i < TAPDANCE_LEN; i++)
-		{
-			if (tapdance_aux.tap_list[i] == key_event.counter)
-			{
-				// Valid tapdance action. Set first the variables
-				iteration_type = TAPDANCE_ITERATION;
-				iteration_times = 2; // Just need 2 iterations. one for key set, other for key reset.
-				// Change the keycode to desired action. Act as it was a single pressed event
-				keycode = tapdance_aux.keycode_list[i];
-				key_event.event = KEY_PRESSED;
-				found_flag = 1;
-
-				break;
-			}
-			else if (tapdance_aux.tap_list[i] == 0)
-			{
-				break;
-			}
-		}
-		if (!found_flag)
-		{
-			keycode = KC_NO;
-			return;
-		}
-		ESP_LOGE(TAG, "REDO TO TAPDANCE EVENT with keycode %d and iterations %d", keycode, iteration_times);
-	}
-	// Check if its modtap
-	else if ((keycode >= MODTAP_BASE_VAL) && (keycode <= MODTAP_MAX_VAL))
-	{
-		ESP_LOGE(TAG, "MODTAP EVENT with keycode %d", keycode); // TODO: test
-
-		uint8_t i;
-		uint8_t found_f = 0;
-
-		dd_modtap_lst_t dd_modtap_lst = nvs_get_modtap_lst();
-		for (i = 0; i < dd_modtap_lst.size; i++)
-		{
-			if (dd_modtap_lst.item[i].keycode == keycode)
-			{
-				found_f = 1;
-				break;
-			}
-		}
-		if (found_f)
-		{
-			switch (key_event.event)
-			{
-			case KEY_MT_SHORT:
-				iteration_type = MODTAP_ITERATION;
-				iteration_times = 2; // Just need 2 iterations. one for key set, other for key reset.
-				// Change the keycode to desired action. Act as it was a single pressed event
-				keycode = dd_modtap_lst.item[i].keycode_short;
-				key_event.event = KEY_PRESSED;
-				break;
-			case KEY_MT_LONG_TIMEOUT:
-				keycode = dd_modtap_lst.item[i].keycode_long;
-				;
-				key_event.event = KEY_PRESSED;
-				break;
-			case KEY_MT_LONG:
-				keycode = dd_modtap_lst.item[i].keycode_long;
-				;
-				key_event.event = KEY_RELEASED;
-				break;
-
-			default:
-				ESP_LOGE(TAG, "Why am i here?");
-				break;
-			}
-		}
-		else
-		{
-			keycode = KC_NO;
-		}
-	}
-	// Leader key is pressed. Will activate Leader key mode.
-	else if (keycode == KC_LK)
-	{
-		if (key_event.event == KEY_RELEASED)
-		{
-			keys_config_struct_t lk_key_config;
-			leaderkey_config_struct_init(&lk_key_config);
-
-			xQueueSend(keys_config_q, &lk_key_config, 0);
-			ESP_LOGW(TAG, "LEADER KEY config sent in queue. it should start now");
-		}
-		// Nothing elese to do here
-		return;
-	}
-	
-	else if (key_event.event == KEY_LEADER)
-	{
-		// TODO: Change
-		// Init dummy events to be reviewed. ToDo take this into other place and NVS.
-		// uint8_t dummy_sequences[3][LK_MAX_KEYS] = {{0, 1, 2, 3},
-		// 										   {0, 5, 10, 15, 15},
-		// 										   {12, 12, 13, 13, 14, 14, 15, 15}};
-		// uint8_t dummy_sequences_len[3] = {4, 5, 8};
-		// uint8_t dummy_seq_keycodes[3] = {KC_1, KC_2, KC_3};
-
-		dd_leaderkey_lst_t dd_leaderkey_lst = nvs_get_leaderkey_lst();
-
-		ESP_LOGW(TAG, "KEY_LEADER! leaderkey sequences number: %u", dd_leaderkey_lst.size);
-
-		// Check if one sequence goes acording to the event done
-		if (key_event.counter < LK_MAX_KEYS)
-		{
-			uint8_t sequence_found = 0;
-			for (uint8_t i = 0; i < dd_leaderkey_lst.size; i++)
-			{
-				ESP_LOG_BUFFER_HEX_LEVEL(TAG, key_event.lk_seq_array, LK_MAX_KEYS, ESP_LOG_WARN);
-				ESP_LOG_BUFFER_HEX_LEVEL(TAG, dd_leaderkey_lst.item[i].sequence, dd_leaderkey_lst.item[i].sequence_len, ESP_LOG_WARN);
-				if (memcmp(key_event.lk_seq_array, dd_leaderkey_lst.item[i].sequence, dd_leaderkey_lst.item[i].sequence_len) == 0)
-				{
-					keycode = dd_leaderkey_lst.item[i].keycode;
-					ESP_LOGW(TAG, "Sequence found! i: %d, keycode = %d", i, keycode);
-					sequence_found = 1;
-					break;
-				}
-			}
-			if (sequence_found == 0)
-			{
-				keycode = KC_NO;
-			}
-		}
-
-		// If so, start iteration mode on the keycode corresponding.
-		iteration_type = LEADERKEY_ITERATION;
-		iteration_times = 2; // Just need 2 iterations. one for key set, other for key reset.
-		key_event.event = KEY_PRESSED;
-	}
-
-	// else
-	// {
-	// 	//Todo Add assert and error here!
-	// 	ESP_LOGE(TAG,"Tapdance Action but no corresponding key. Should never arrive here!");
-	// 	keycode = KC_NO;
-	// }
-
-	do
-	{
-		// First check the iterations and prepare if needed
-		iteration_times--;
-		if ((iteration_type == TAPDANCE_ITERATION || iteration_type == MODTAP_ITERATION || iteration_type == LEADERKEY_ITERATION) && iteration_times == 0)
-		{
-			key_event.event = KEY_RELEASED; // On the second iteration act as a key release.
-		}
-
-        static uint16_t light_held;
-        if((key_event.event==KEY_PRESSED || key_event.event==KEY_RELEASED) &&
-#ifdef DD_BENCH_USB
-           !fixture_mode() &&
-#endif
-           dd_light_key(&light_held,key_event.key_pos,keycode,key_event.event==KEY_PRESSED)){
-            if(key_event.event==KEY_PRESSED)rgb_shortcut(keycode);
-            continue;
+    if(op==BEH_HINT){
+        if(!action){oled_feedback(NULL,0);return;}
+        char message[19]="Leader";
+        unsigned len=6;
+        for(unsigned i=0;i<16;i++)if(action&(1u<<i)){
+            if(len+3>=sizeof message){message[len-1]='+';break;}
+            message[len++]=' ';
+            message[len++]='0'+(i+1)/10;
+            message[len++]='0'+(i+1)%10;
         }
-		// Check whether state is pressed or unpressed
-		// if pressed:
-		if (key_event.event == KEY_PRESSED)
-		{
-			// Check if layer hold (ToDo)
+        oled_feedback(message,definitions.timeout);
+        return;
+    }
+    if(dd_testing() || dd_input_epoch()!=behavior_input)return;
+    if(op==BEH_UP || op==BEH_DOWN){
+        dd_press_or_release(pos,action,op==BEH_DOWN,arg);
+        return;
+    }
+    if(profile_waves(NULL)!=definition_epoch)return;
+    if(action>=KC_MEDIA_NEXT_TRACK && action<=KC_AUDIO_VOL_DOWN){
+        if(media_q && uxQueueSpacesAvailable(media_q)>=2){
+            media_control_send(action);
+            media_control_release();
+        }
+    }else dd_keyboard_tap(action);
+}
 
-			// Check if keycode is layer adjust
-			if ((keycode >= LAYER_ADJUST_MIN) && (keycode < LAYER_ADJUST_MAX))
-			{
-				layer_adjust(keycode);
-				keyboard_config();
-				return;
-			}
+static void behavior_reset(void)
+{
+    if(pending_behavior.candidates)oled_feedback(NULL,0);
+    pending_behavior=(dd_behavior_state){0};
+    light_held=media_held=0;
+}
+static void behavior_sync(unsigned pos,uint16_t *code,uint8_t *report)
+{
+    uint32_t epoch=profile_behaviors(definition_epoch,&definitions,pos,code);
+    if(epoch!=definition_epoch){
+        dd_cancel_behaviors(&pending_behavior,behavior_output,report);
+        definition_epoch=epoch;
+    }
+}
+static uint32_t behavior_now(void){return (uint32_t)(esp_timer_get_time()/1000);}
+static void behavior_idle(uint8_t *report)
+{
+    if(!pending_behavior.consumed && !pending_behavior.dance_index && !pending_behavior.candidates)return;
+    if(dd_testing() || dd_input_epoch()!=behavior_input)return;
+    behavior_sync(0,NULL,report);
+    dd_behavior_tick(&pending_behavior,&definitions,behavior_now(),false,behavior_output,report);
+}
 
-			// Review mouse actions
-        	else if (keycode >= KC_MS_UP && keycode <= KC_MS_ACCEL2)
-			{
-				mouse_action(key_event.key_pos,keycode);
-			}
-
-			else if (keycode >= KC_MEDIA_NEXT_TRACK && keycode <= KC_AUDIO_VOL_DOWN)
-				media_control_send(keycode);
-			else
-				dd_press_or_release(key_event.key_pos, keycode, true, report_state);
-		}
-		if (key_event.event == KEY_RELEASED)
-		{
-			if (keycode >= KC_MEDIA_NEXT_TRACK && keycode <= KC_AUDIO_VOL_DOWN)
-				media_control_release();
-			mouse_action(key_event.key_pos,0);
-			dd_press_or_release(key_event.key_pos, keycode, false, report_state);
-		}
-
-		// While there are still iterations pending, add a delay
-		if (iteration_times > 0)
-		{
-			vTaskDelay(pdMS_TO_TICKS(40));
-		}
-
-	} while (iteration_times > 0);
-
-	// After doing the leaderkey, send the key configuration back to normal
-	if (iteration_type == LEADERKEY_ITERATION)
-	{
-		keys_config_struct_t keys_config = {
-			.mode_vector = {0},
-			.general_mode = KEY_CONFIG_NORMAL_MODE,
-			.interval_time = 150,
-			.long_time = 500};
-
-		keys_config.mode_vector[12] = MODE_V_TAPDANCE_ENABLE;
-		keys_config.mode_vector[13] = MODE_V_MODTAP_ENABLE;
-		keys_config.mode_vector[14] = MODE_V_MODTAP_ENABLE | MODE_V_LONG_P_SIMPLE;
-
-		xQueueSend(keys_config_q, &keys_config, 0);
-		ESP_LOGW(TAG, "LEADER KEY: Return to normal, dummy config");
-		// Nothing elese to do here
-		return;
-	}
+void keys_get_report_from_event(dd_layer *keymap,keys_event_struct_t e,uint8_t *report)
+{
+    if(e.key_pos>=MATRIX_ROWS*MATRIX_COLS || (e.event!=KEY_PRESSED && e.event!=KEY_RELEASED))return;
+    unsigned pos=e.key_pos;
+    uint16_t code=keymap->key_map[pos/MATRIX_COLS][pos%MATRIX_COLS];
+    bool down=e.event==KEY_PRESSED;
+#ifdef RGB_LEDS
+    if(down)rgb_key_led_press(pos/MATRIX_COLS,pos%MATRIX_COLS);
+#endif
+    behavior_input=e.epoch;
+    behavior_sync(pos,&code,report);
+    if(dd_testing() || dd_input_epoch()!=e.epoch ||
+       dd_behavior_key(&pending_behavior,&definitions,pos,code,down,behavior_now(),behavior_output,report) ||
+       dd_input_epoch()!=e.epoch)return;
+    if(dd_light_key(&light_held,pos,code,down)){
+        if(down)rgb_shortcut(code);
+        return;
+    }
+    if(down){
+        if(code>=LAYER_ADJUST_MIN && code<LAYER_ADJUST_MAX)layer_adjust(code);
+        else if(code>=KC_MS_UP && code<=KC_MS_ACCEL2)mouse_action(pos,code);
+        else if(code>=KC_MEDIA_NEXT_TRACK && code<=KC_AUDIO_VOL_DOWN){
+            media_held|=1u<<pos;
+            media_control_send(code);
+        }else dd_press_or_release(pos,code,true,report);
+    }else{
+        if(media_held&(1u<<pos)){
+            media_held&=~(1u<<pos);
+            media_control_release();
+        }
+        mouse_action(pos,0);
+        dd_press_or_release(pos,code,false,report);
+    }
 }
 
 #endif

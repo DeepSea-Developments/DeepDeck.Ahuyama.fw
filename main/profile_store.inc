@@ -31,6 +31,10 @@ static esp_err_t read_slot(int i,dd_profile *p)
 }
 static void publish(dd_profile *p,int i)
 {
+    if(!p->behaviors[0]){
+        seed_behaviors(p);
+        dd_seal(p,p->generation);
+    }
     _lock_acquire(&profile_lock);
     int selected=dd_pick(p,live ? live->layer[current_layout].uuid_str : "");
     if(!live) live=p;
@@ -58,6 +62,15 @@ dd_profile *profile_copy(void)
         _lock_release(&profile_lock);
     }
     return p;
+}
+uint32_t profile_behaviors(uint32_t previous,dd_behavior_bank *out,unsigned pos,uint16_t *code)
+{
+    _lock_acquire(&profile_lock);
+    if(previous!=wave_epoch)memcpy(out,live->behaviors,sizeof *out);
+    if(code)*code=live->layer[current_layout].key_map[pos/MATRIX_COLS][pos%MATRIX_COLS];
+    uint32_t epoch=wave_epoch;
+    _lock_release(&profile_lock);
+    return epoch;
 }
 void profile_current(dd_layer *out)
 {
@@ -124,6 +137,7 @@ esp_err_t profile_commit(dd_profile *p)
     _lock_acquire(&writer_lock);
     esp_err_t e=ESP_ERR_INVALID_STATE;
     if(p->generation==live->generation && p->generation<UINT32_MAX) {
+        if(!p->behaviors[0] && dd_behavior_valid(p->behaviors))seed_behaviors(p);
         dd_seal(p,p->generation+1);
         e=ESP_ERR_INVALID_ARG;
         if(dd_valid(p)){
@@ -216,6 +230,7 @@ static esp_err_t profile_init(void)
     }
     if(!dd_seed_effects(p))goto invalid;
     if(fresh)p->gestures=dd_wave_pack(dd_wave_default(true));
+    seed_behaviors(p);
     dd_seal(p,1);
     if(!dd_valid(p)){
 invalid:
@@ -224,6 +239,7 @@ invalid:
         rgb_mode_defaults(&p->led);
         dd_seed_effects(p);
         p->enabled=1;p->threshold=10;p->timeout=60;
+        seed_behaviors(p);
         dd_seal(p,1);
     }
     for(size_t i=0;i<dd_macros_list.size;i++)free(dd_macros_list.item[i].key);

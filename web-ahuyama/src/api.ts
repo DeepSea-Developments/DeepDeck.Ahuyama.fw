@@ -11,6 +11,7 @@ export type Health = {
   uptime?:number,reset?:number,freeHeap?:number,lowHeap?:number,largest?:number,recovery?:boolean,
   testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean, gestureBlocked?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
+  behaviors?:boolean
   mouseV2?:boolean
   lightingShortcuts?:boolean
   programEvent?:number

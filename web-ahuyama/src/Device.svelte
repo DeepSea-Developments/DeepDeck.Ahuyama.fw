@@ -30,7 +30,7 @@
     if(op!=='Restore backup'){confirm.showModal();return}
     if(!source)return
     if(![4228,4368,e.health.profileBytes].includes(source.size)){
-      problem='Unexpected backup size. Choose a DeepDeck v1 or v2 .ddp file.'
+      problem='Unexpected backup size. Choose a DeepDeck v1, v2 or v3 .ddp file.'
       return
     }
     void e.run(async()=>{
@@ -155,7 +155,7 @@
   <section>
     <h2><ShieldCheck size={21}/>Profile backup</h2>
     <p>{e.health.layers} layers · {e.health.macros} macros · Revision {e.health.revision}</p>
-    <p>Keep .ddp files private. They include mappings, macros, lighting and wake settings. Wi-Fi, Bluetooth bonds, approved browsers, Tap Dance, Mod-Tap and Leader Key definitions stay on the deck.</p>
+    <p>Keep .ddp files private. They include mappings, advanced actions, macros, lighting, gestures and wake settings. Wi-Fi, Bluetooth bonds and approved browsers stay on the deck.</p>
     <div class="backup">
       <button class="neutral" disabled={!e.health.profileBytes||blocked} onclick={()=>e.run(()=>downloadBackup(e.health.profileBytes))}><Download size={16}/>Download backup</button>
       <input hidden type="file" bind:this={picker} aria-label="Backup file" accept=".ddp" onchange={()=>{begin('Restore backup',picker.files?.[0]);picker.value=''}}/>
@@ -226,14 +226,14 @@
   <dialog bind:this={confirm} aria-label={operation}>
     <h2>{operation}?</h2>
     {#if operation==='Reset mappings'}
-      <p>Replace all layers, key colors and macros with defaults. Keep lighting, display, Wi-Fi and Bluetooth settings.</p>
+      <p>Reset all layers, key colors, advanced actions and macros. Keep lighting, display, Wi-Fi and Bluetooth settings.</p>
     {:else if operation==='Undo last save'}
       <p>Replace revision {e.health.revision} with the previous saved profile, including its lighting and wake settings.</p>
     {:else if preview}
       <b>{file?.name}</b>
       <p>DeepDeck v{preview.version??(file?.size===4228?1:2)} · {preview.layers} layers · {preview.macros} macros · {preview.brightness}% brightness</p>
       <p>{preview.names.join(' · ')}</p>
-      <p>This replaces your layers, macros, colors, lighting and wake settings. The deck converts v1 backups to v2. Older firmware needs a v1 backup.</p>
+      <p>This replaces your layers, macros, advanced actions, colors, gestures and wake settings. Older backups use this deck’s original advanced actions. Firmware without v3 support needs an older backup.</p>
     {/if}
     <div class="spread"><button class="neutral" onclick={()=>confirm.close()}>Cancel</button>
       <button class="cta" disabled={blocked} onclick={apply}>{operation}</button>

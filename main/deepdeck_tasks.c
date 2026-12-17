@@ -284,6 +284,7 @@ static void process_key_events(uint8_t report_state[REPORT_LEN])
             _lock_release(&held_lock);
             if (media_q) {xQueueReset(media_q);xQueueSend(media_q,neutral,0);}
             mouse_reset();
+            behavior_reset();
         }
         if (!queued) break;
         if (key_event.epoch != dd_input_epoch() || deepdeck_status == S_SETTINGS) continue;
@@ -318,6 +319,7 @@ void main_task(void *pvParameters)
     ESP_LOGI("MAIN_TASK", "INTO MAIN TASK");
     while (1) {
         process_key_events(report_state);
+        behavior_idle(report_state);
         dd_program_tick(esp_timer_get_time(),deepdeck_status==S_NORMAL);
         vTaskDelay(pdMS_TO_TICKS(10));
     }

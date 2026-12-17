@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp, CircleDot, RotateCw, RotateCcw, Timer, Copy, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Shrink, Expand } from '@lucide/svelte'
+  import Advanced from './Advanced.svelte'
   import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
   import {keys,encoder} from './deck'
   import {chordName,macroName} from './macros'
@@ -85,6 +86,7 @@
       {/if}
     </div>
   </div>
+  {#if e.key&&e.health.behaviors}<Advanced {e}/>{/if}
   <div class="paint">
     <label><input aria-label="Layer color" type="color" bind:value={e.layer.layer_color}/>Layer color</label>
     {#if e.key}

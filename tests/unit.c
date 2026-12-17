@@ -61,6 +61,22 @@ static int nvs_commit(int h){
     if(fail==2)return ESP_ERR_NO_MEM;
     disk[pending_id]=pending;return 0;
 }
+#define INTERVAL_TIMEOUT 150
+#define LONG_PRESS_TIMEOUT 500
+static dd_tapdance legacy_td[]={
+    {.name="Music",.keycode=601,.tap_list={1,2,3,10,15},.keycode_list={171,168,169,4,5}},
+    {.name="Bad",.keycode=604,.tap_list={1,1},.keycode_list={171,168}}};
+static dd_modtap legacy_mt[]={
+    {.name="Escape",.keycode=651,.keycode_short=41,.keycode_long=224},
+    {.name="Digits",.keycode=652,.keycode_short=30,.keycode_long=31}};
+static uint8_t legacy_path[]={0,5,10,15,15};
+static dd_leaderkey legacy_lk[]={{.name="Corners",.keycode=30,.sequence=legacy_path,.sequence_len=5}};
+static struct {dd_tapdance *item;size_t size;} dd_tapdance_list={legacy_td,2};
+static struct {dd_modtap *item;size_t size;} dd_modtap_list={legacy_mt,2};
+static struct {dd_leaderkey *item;size_t size;} dd_leaderkey_list={legacy_lk,1};
+#include "behavior_seed.inc"
+#include "behavior_edit.h"
+#include "behavior_engine.h"
 #include "profile_store.inc"
 
 static void reboot(void){
@@ -337,6 +353,7 @@ static void exercise_waves(void)
     assert(live->gestures==edited.gestures && live->layer[0].gesture_map[4]==174);
     puts("PASS simple, compound, wrong return, exact timeout, hand clear, profile defaults, reboot and undo");
 }
+#include "behaviors.inc"
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -349,6 +366,7 @@ int main(void){
     memcpy((uint8_t*)&prior+DD_V2_BYTES-4,&crc_v2,4);
     prior.gestures^=1;assert(!dd_decode(&prior,DD_V2_BYTES));prior.gestures^=1;
     assert(dd_decode(&prior,DD_V2_BYTES) && prior.version==3);
+    seed_behaviors(&prior);dd_seal(&prior,prior.generation);
     assert(!memcmp(&prior,live,sizeof prior));
     puts("PASS v2 profile migration, CRC and preservation of all existing fields");
     prior.version=1;prior.bytes=DD_V1_BYTES;
@@ -437,6 +455,7 @@ int main(void){
     exercise_light_shortcuts();
     exercise_programs();
     exercise_waves();
+    exercise_behaviors();
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
 }

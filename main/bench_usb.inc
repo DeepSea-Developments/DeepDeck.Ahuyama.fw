@@ -79,15 +79,13 @@ static void bench_run(int id)
     if (id<16 || id==32) {
         int pos = id==32 ? 0 : id;
         fixture.key_map[pos / MATRIX_COLS][pos % MATRIX_COLS] = 4 + pos;
-        keys_event_struct_t e={.key_pos=pos,.event=KEY_PRESSED};
-        keys_get_report_from_event(&fixture,e,report);
+        dd_press_or_release(pos,fixture.key_map[pos / MATRIX_COLS][pos % MATRIX_COLS],true,report);
         vTaskDelay(pdMS_TO_TICKS(65));
         if (id==32) {
             encoder_command(ENC_CW,left);
             vTaskDelay(pdMS_TO_TICKS(80));
         }
-        e.event=KEY_RELEASED;
-        keys_get_report_from_event(&fixture,e,report);
+        dd_press_or_release(pos,0,false,report);
     } else if (id<21) encoder_command(id-15,left);
     else if (id<26) encoder_command(id-20,right);
     else gesture_command(id-25,gestures);

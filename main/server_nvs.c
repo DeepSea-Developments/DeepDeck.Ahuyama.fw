@@ -1026,4 +1026,5 @@ static esp_err_t legacy_timeout(uint16_t *seconds)
 }
 
 #include "palettes.inc"
+#include "behavior_seed.inc"
 #include "profile_store.inc"

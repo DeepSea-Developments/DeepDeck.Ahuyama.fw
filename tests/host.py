@@ -14,6 +14,11 @@ config=text('main/keyboard_config.h')
 keymaps='components/nvsfuncs/include/nvs_keymaps.h'
 types=''.join(re.search('^#define '+m+r'\s+.*$',config,re.M)[0]+'\n' for m in macros)
 types+=extract(keymaps,'typedef struct dd_layer_str','} dd_layer;')
+for k in ('TD_NAME_LENGTH','MT_NAME_LENGTH','LK_NAME_LENGTH'):
+    types+=re.search('^#define '+k+r'\s+.*$',text(keymaps),re.M)[0]+'\n'
+types+='#define TAPDANCE_LEN 6\n'
+for k in ('dd_tapdance','dd_modtap','dd_leaderkey'):
+    types+=extract(keymaps,'typedef struct '+k+'_str','} '+k+';')
 types+=extract(keymaps,'typedef struct dd_macros_str','} dd_macros_static;')
 types+=extract('components/rgb_led/include/rgb_led.h','enum\n{','RGB_MODE_HEATMAP = 14,\n};')
 types+=extract('components/rgb_led/src/rgb_led.c','void hsv2rgb(', '\n}')
@@ -82,6 +87,10 @@ with tempfile.TemporaryDirectory() as tmp:
             re.search('^#define '+m+r'\b.*$',config,re.M)[0]+'\n'
             for m in ('DEBOUNCE','COL2ROW','LK_MAX_KEYS')))
         scanner='components/keys/src/keys.c'
+        (wd/'dispatch.inc').write_text(
+            extract('main/keypress_handles.c','void dd_keyboard_tap(', '\n}')+
+            extract('main/keypress_handles.c','static dd_behavior_state pending_behavior;', '\n}\n\n#endif')
+            .rsplit('#endif',1)[0].replace('void keys_get_report_from_event(', 'static void dispatch_key('))
         (wd/'input.inc').write_text(
             extract('components/ble/hal_ble.c','static uint32_t input_epoch;', 'applied = current;\n    return true;\n}')+
             extract('main/owner.inc','void dd_test_begin(bool active)','bool dd_testing(void){return dd_input_test(0);}')+

@@ -119,6 +119,7 @@ void profile_step(int);
 bool profile_switch(const char *uuid);
 uint32_t profile_revision(void);
 uint32_t profile_waves(dd_wave_options *cfg);
+uint32_t profile_behaviors(uint32_t previous,dd_behavior_bank *out,unsigned pos,uint16_t *code);
 uint32_t profile_failures(void);
 bool profile_recovered(void);
 void dd_pair_start(void);

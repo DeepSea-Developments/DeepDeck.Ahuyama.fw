@@ -57,7 +57,7 @@ const lights=[
 lights.forEach(([name],i)=>add('Lights',420+i,name))
 add('Keyboard',0,'Unassigned')
 export const standard = actions
-export function action(code:number, catalog=standard){return catalog.find(a=>a.code===code) ?? {name:'Code '+code,group:'Keyboard',code} as Action}
+export function action(code:number, catalog=standard){return catalog.find(a=>a.code===code) ?? {name:code===701?'Leader Key':code>=601&&code<=650?'Tap Dance '+(code-600):code>650&&code<=700?'Mod-Tap '+(code-650):'Code '+code,group:'Keyboard',code} as Action}
 export function label(code:number,catalog:Action[]){
   if(mouse[code-240])return mouse[code-240][1]
   if(lights[code-420])return lights[code-420][1]

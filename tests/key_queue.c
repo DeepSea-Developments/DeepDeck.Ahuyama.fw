@@ -58,9 +58,35 @@ static int64_t esp_timer_get_time(void) { return now; }
 static int deepdeck_status;
 #define S_SETTINGS 1
 #define mouse_reset() ((void)0)
+#include "behavior_engine.h"
+#include "key_definitions.h"
+#define LAYER_ADJUST_MIN 400
+#define LAYER_ADJUST_MAX 410
+#define dd_light_key(held,pos,code,down) false
+#define rgb_shortcut(code) ((void)0)
+#define mouse_action(pos,code) ((void)0)
+#define layer_adjust(code) ((void)0)
+static unsigned uxQueueSpacesAvailable(queue *q){return q->capacity-q->count;}
+static void media_control_send(uint16_t k){assert(false);}
+static void media_control_release(void){assert(false);}
+static char notice[19];
+static void oled_feedback(const char *text,unsigned ms){snprintf(notice,sizeof notice,"%s",text?text:"");}
+static uint32_t profile_epoch=1;
+static dd_behavior_bank bank;
+static uint16_t actions[16];
+static uint32_t profile_waves(void *unused){return profile_epoch;}
+static uint32_t profile_behaviors(uint32_t prev,dd_behavior_bank *b,unsigned pos,uint16_t *code)
+{
+    if(prev!=profile_epoch)*b=bank;
+    if(code)*code=actions[pos];
+    return profile_epoch;
+}
+static bool advanced;
+static void behavior_reset(void);
+static void dispatch_key(dd_layer *layer,keys_event_struct_t e,uint8_t *report);
 #define profile_read_begin() ((void)0)
 #define profile_read_end() ((void)0)
-#define profile_current(x) ((void)0)
+#define profile_current(x) memset((x),0,sizeof *(x))
 #define nvs_get_macros_lst() ((dd_macros_lst_t){0})
 #include "report.h"
 static _lock_t held_lock;
@@ -72,10 +98,12 @@ static bool dd_trigger_program(uint16_t code){return false;}
 static bool dd_cancel_press(unsigned pos,bool down){return false;}
 static void keys_get_report_from_event(dd_layer *layer, keys_event_struct_t event, uint8_t *report)
 {
+    if(advanced){dispatch_key(layer,event,report);return;}
     ++delivered;
     dd_press_or_release(event.key_pos, event.key_pos + 4, event.event == KEY_PRESSED, report);
 }
 #include "input.inc"
+#include "dispatch.inc"
 
 static keys_config_struct_t config = {.long_time = 500, .interval_time = 150};
 static uint8_t report[REPORT_LEN];
@@ -204,4 +232,62 @@ int main(void)
     sample(4);
     assert(held() == 4);
     puts("PASS matrix bursts, overflow recovery, BLE reconnect, diagnostic exit and timeout");
+    sample(0);
+    dd_request_release();
+    sample(0);
+    xQueueReset(keyboard_q);
+    advanced=true;
+    bank=(dd_behavior_bank){
+        .tag=DD_BEHAVIOR_TAG,.timeout=1500,
+        .dual={{.id=1,.ms=200,.tap=41,.hold=224}},
+        .dance={{.id=1,.ms=150,.count={1,2},.action={5,6}}},
+        .leader={{.len=2,.path={0x31},.action=7}}
+    };
+    actions[0]=651;actions[1]=4;actions[2]=224;actions[3]=601;actions[4]=701;
+    sample(1);sample(0);
+    assert(keyboard.count==2 && keyboard.items[0][2]==41);
+    assert_neutral();
+    sample(1);sample(3);
+    assert(held()==3 && keyboard.items[keyboard.count-1][0]==1 && keyboard.items[keyboard.count-1][2]==4);
+    sample(1);sample(0);assert_neutral();
+    sample(5); // Mod-Tap and separately held Ctrl
+    assert(held()==5);
+    profile_epoch++;
+    behavior_idle(report);
+    assert(held()==4 && keyboard.items[keyboard.count-1][0]==1);
+    sample(4);sample(0);assert_neutral();
+    xQueueReset(keyboard_q);
+    sample(8);sample(0);
+    sample(8);sample(0);
+    now+=149000;
+    behavior_idle(report);
+    assert(!keyboard.count);
+    now+=1000;
+    behavior_idle(report);
+    assert(keyboard.count==2 && keyboard.items[0][2]==6);
+    assert_neutral();
+    sample(16);sample(0);
+    assert(strstr(notice,"02"));
+    sample(2);sample(0);
+    assert(strstr(notice,"04"));
+    sample(8);sample(0);
+    assert(!notice[0] && keyboard.count==4 && keyboard.items[2][2]==7);
+    assert_neutral();
+    sample(8);sample(0);
+    dd_test_begin(true);
+    sample(1);sample(0);
+    dd_test_begin(false);
+    sample(0);
+    now+=1000000;
+    behavior_idle(report);
+    assert(keyboard.count==1);
+    assert_neutral();
+    sample(1);now+=200000;
+    behavior_idle(report);
+    assert(held()==1);
+    dd_request_release();
+    sample(1);sample(0);
+    assert(keyboard.count==1);
+    assert_neutral();
+    puts("PASS physical scan to reports for Tap Dance, Mod-Tap, Leader, distinct Ctrl, test entry and disconnect");
 }

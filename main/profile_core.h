@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include "waves.h"
+#include "behavior_defs.h"
 #define DD_MAGIC 0x31445044u
 #define DD_LIMIT_MACRO 40
 #define DD_EFFECTS 15
@@ -106,6 +107,18 @@ static inline bool dd_share_dependencies(const dd_profile *p,const dd_layer *l,b
     for(int i=0;i<GESTURE_SIZE;i++)if(!dd_share_code(p,l->gesture_map[i],needed))return false;
     return true;
 }
+static bool dd_behavior_links(const dd_profile *p)
+{
+    dd_behavior_bank b;
+    memcpy(&b,p->behaviors,sizeof b);
+    if(!b.tag)return dd_behavior_valid(p->behaviors);
+    if(!dd_valid_bank(&b))return false;
+    for(unsigned i=0;i<DD_TD;i++)if(b.dance[i].id)
+        for(unsigned j=0;j<6;j++)if(!dd_known(p,b.dance[i].action[j]))return false;
+    for(unsigned i=0;i<DD_MT;i++)if(b.dual[i].id && !dd_known(p,b.dual[i].tap))return false;
+    for(unsigned i=0;i<DD_LK;i++)if(b.leader[i].len && !dd_known(p,b.leader[i].action))return false;
+    return true;
+}
 static inline bool dd_valid(const dd_profile *p)
 {
     if (!dd_wave_valid(p->gestures) || p->magic!=DD_MAGIC || p->version!=3 || p->bytes!=sizeof(*p) ||
@@ -117,6 +130,7 @@ static inline bool dd_valid(const dd_profile *p)
         const rgb_mode_t *v=&p->effects[i];
         if (dd_mode(i) && (v->mode!=i || v->brightness>100 || v->S>100 || v->V!=100 || !v->speed)) return false;
     }
+    if(!dd_behavior_links(p))return false;
     unsigned pos=0;
     for(unsigned i=0;i<DD_LIMIT_MACRO;i++){
         unsigned n=dd_program_size(p,i);
@@ -191,7 +205,7 @@ static inline bool dd_decode(dd_profile *p,size_t n)
 // A removed ID must have no assignments. dd_valid verifies every layer.
 static inline bool dd_remove_macro(dd_profile *p,unsigned i)
 {
-    if(i>=p->macros)return false;
+    if(i>=p->macros || dd_behavior_uses(p->behaviors,p->macro[i].keycode))return false;
     if(!dd_program_set(&p->programs,i,NULL,0))return false;
     unsigned last=--p->macros;
     memmove(p->macro+i,p->macro+i+1,(last-i)*sizeof *p->macro);
