@@ -543,7 +543,7 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 			// Check if layer hold (ToDo)
 
 			// Check if keycode is layer adjust
-			if ((keycode > LAYER_ADJUST_MIN) && (keycode < LAYER_ADJUST_MAX))
+			if ((keycode >= LAYER_ADJUST_MIN) && (keycode < LAYER_ADJUST_MAX))
 			{
 				layer_adjust(keycode);
 				keyboard_config();

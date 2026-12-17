@@ -280,7 +280,7 @@ void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE])
 		action = gesture_commands[command - 1]; // Have to substract 1 as IDLE is the state 0.
 
 		// checking for layer adjust keycodes
-		if ((action > LAYER_ADJUST_MIN) && (action < LAYER_ADJUST_MAX))
+		if ((action >= LAYER_ADJUST_MIN) && (action < LAYER_ADJUST_MAX))
 		{
 			ESP_LOGI("gesture", "Layer Adjust: %d", action);
 			layer_adjust(action);

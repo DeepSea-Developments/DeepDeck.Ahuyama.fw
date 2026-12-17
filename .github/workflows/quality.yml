@@ -32,6 +32,8 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install playwright==1.66.0
       - run: python tools/test_editor.py
+      - run: python tools/test_macros.py
+      - run: python tools/test_layers.py
       - uses: actions/upload-artifact@v4
         with:
           name: editor

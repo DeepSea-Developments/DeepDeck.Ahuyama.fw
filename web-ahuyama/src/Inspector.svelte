@@ -1,11 +1,31 @@
 <script lang="ts">
   import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp } from '@lucide/svelte'
   import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
+  import {keys,encoder} from './deck'
   import {chordName} from './macros'
   import {motions,named,type Editor} from './state.svelte'
   let {editor:e,back}:{editor:Editor,back:()=>void}=$props()
   let results=$derived(e.catalog.filter(a=>(e.category==='All'||a.group===e.category)&&
     (a.name+' '+a.group+' '+a.code+(a.chord?' '+chordName(a.chord):'')).toLowerCase().includes(e.query.trim().toLowerCase())))
+  const review=$derived.by(()=>{
+    const before=e.snapshot.layers[e.active],after=e.layer
+    const changed:string[][]=[]
+    const note=(title:string,a:string,b:string)=>{if(a!==b)changed.push([title,a||'Blank',b||'Blank'])}
+    const label=(id:number)=>action(id,e.catalog).name+' ('+id+')'
+    const prev=keys(before)
+    keys(after).forEach((k,i)=>{
+      const title='Key '+(i+1)
+      note(title,label(prev[i].key_code),label(k.key_code))
+      note(title+' label',prev[i].name,k.name)
+      note(title+' color',prev[i].color,k.color)
+    })
+    note('Layer color',before.layer_color,after.layer_color)
+    for(const side of ['left','right'] as const)for(const motion of motions){
+      note(side+' knob · '+knobActions[motion],label(encoder(before,side)[motion]),label(encoder(after,side)[motion]))
+    }
+    for(const dir of waves)note('Wave '+directions[dir],label(before.gesture_map[dir]),label(after.gesture_map[dir]))
+    return changed
+  })
   let list:HTMLElement
   function step(delta:number){
     if(e.selection.kind==='key')e.select({kind:'key',index:(e.selection.index+16+delta)%16})
@@ -73,6 +93,14 @@
       <div class="empty">No matching actions. <button class="small" onclick={()=>e.resetSearch()}>Clear filters</button></div>
     {/each}
   </div>
+  {#if review.length}
+    <details class="waves review">
+      <summary>Review {review.length} {review.length===1?'change':'changes'} · {e.layer.name}</summary>
+      {#each review as [field,prev,next]}
+        <p><b>{field}</b> {prev} → {next}</p>
+      {/each}
+    </details>
+  {/if}
   <div class="save spread">
     <small aria-live="polite">{e.dirty?'Unsaved edits':'Up to date'}</small>
     <button class="neutral" disabled={!e.dirty||e.busy} onclick={()=>e.undo()}>Discard</button>
@@ -87,6 +115,8 @@
   .wave-grid button {flex-direction:column;align-items:start;gap:3px;min-width:0;padding:8px;border:1px solid var(--edge);border-radius:8px;font-size:13px}
   .wave-grid small {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .wave-grid button:is(:hover,[aria-pressed=true]) {background:var(--selected);border-color:var(--accent);color:var(--accent)}
+  .review p{margin-top:8px;overflow-wrap:anywhere}
+  .review b{display:block;color:var(--accent)}
   p {font-size:13px;line-height:1.5}
   .shortcut{display:grid;text-align:left;min-width:0;padding-block:5px}
   .shortcut small{font-size:11px;overflow-wrap:anywhere}

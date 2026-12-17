@@ -32,6 +32,14 @@ for (const [code,name] of Object.entries({41:'Esc',43:'Tab',44:'Space',45:'Minus
   add('Keyboard',Number(code),name)
 Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890').forEach((name,i)=>add('Keyboard',i+4,name))
 for (let i=0;i<12;i++) add('Function',58+i,'F'+(i+1),i===10?Maximize:undefined)
+for(let i=0;i<12;i++)add('Function',104+i,'F'+(i+13))
+for (const [code,name] of Object.entries({
+  47:'Left bracket',48:'Right bracket',49:'Backslash',50:'Non-US hash',51:'Semicolon',52:'Quote',
+  53:'Grave',54:'Comma',56:'Slash',71:'Scroll lock',72:'Pause',83:'Num lock',84:'Keypad /',
+  85:'Keypad *',86:'Keypad -',87:'Keypad +',88:'Keypad Enter',99:'Keypad .',100:'Non-US backslash',
+  101:'Application',103:'Keypad =',228:'Right Ctrl',229:'Right Shift',230:'Right Alt',231:'Right Super'
+}))add('Keyboard',Number(code),name)
+Array.from('1234567890').forEach((n,i)=>add('Keyboard',89+i,'Keypad '+n))
 add('Layers',400,'Default layer',Layers)
 add('Layers',402,'Next layer',Layers)
 add('Layers',401,'Prev layer',Layers)

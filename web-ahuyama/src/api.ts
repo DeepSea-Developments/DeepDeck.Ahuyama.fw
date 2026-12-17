@@ -26,7 +26,6 @@ export async function request<T>(path:string, method='GET', body?:unknown, revis
     })
     if(response.status===412||response.status===409)throw Error(stale)
     if(response.status===403)throw new Locked(path==='pair'?'Check the six digits or request a new code.':'Approval expired. Sign in again.')
-    if(response.status===409||response.status===412)throw Error(stale)
     if(!response.ok)throw Error('DeepDeck returned '+response.status+'. Check the connection and settings.')
     return await response.json()
   }catch(error){
