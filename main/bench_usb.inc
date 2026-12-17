@@ -112,6 +112,31 @@ static void bench_loop(int id)
     printf("DD LOOPED %02d\n",id);
 }
 
+// Exercise the real player through BLE, without exposing a command that
+// could run an owner's macro. The receiver expects B, O, O, K and releases.
+static bool bench_word(bool cancel)
+{
+    static const uint8_t sample[]={DD_DELAY,180,0,DD_TEXT,4,0,'b','o','o','k'};
+    bool started=false;
+    _lock_acquire(&held_lock);
+    bool idle=!playback.data && !dd_testing() && halBLEIsConnected() && keyboard_q;
+    for(unsigned i=0;i<16;i++)if(active_keys.slot[i].length)idle=false;
+    if(idle){
+        uint8_t *data=malloc(sizeof sample);
+        if(data){
+            memcpy(data,sample,sizeof sample);
+            playback=(dd_player){.data=data,.size=sizeof sample,.epoch=dd_input_epoch(),.layer=current_layout};
+            started=true;
+        }
+    }
+    _lock_release(&held_lock);
+    if(started && cancel){
+        vTaskDelay(pdMS_TO_TICKS(60));
+        dd_request_release();
+    }
+    return started;
+}
+
 static void bench_task(void *unused)
 {
     char line[24]={0};
@@ -189,7 +214,12 @@ static void bench_task(void *unused)
                 printf("DD HOSTS %u %d %d\n",state.count,current,state.mode);
             else printf("DD REJOIN %d\n",current && dd_host_wait(&state.active));
         }
+        if(!strcmp(line,"DD BOOK") || !strcmp(line,"DD ABORT")){
+            screensaver_wake();
+            printf("DD WORD %d\n",deepdeck_status==S_NORMAL && bench_word(!strcmp(line,"DD ABORT")));
+        }
         if(!strcmp(line,"DD MENU")){
+            screensaver_wake();
             if(deepdeck_status==S_NORMAL && !dd_testing()){
                 deepdeck_status=S_SETTINGS;
                 dd_request_release();
@@ -197,8 +227,9 @@ static void bench_task(void *unused)
             printf("DD MENU %d\n",deepdeck_status==S_SETTINGS);
         }
         if(!strcmp(line,"DD BACK")){
-            if(deepdeck_status==S_SETTINGS)menu_command(ENC_BUT_SHORT_PRESS,true);
-            printf("DD BACK %d\n",deepdeck_status==S_SETTINGS);
+            bool active=deepdeck_status==S_SETTINGS;
+            if(active)menu_command(ENC_BUT_SHORT_PRESS,true);
+            printf("DD BACK %d\n",active);
         }
         if(!strcmp(line,"DD PING")) printf("DD FIXTURE 1\n");
         if(len==9 && !memcmp(line,"DD SIM ",7) && line[7]>='0' && line[7]<='3' && line[8]>='0' && line[8]<='9') {
