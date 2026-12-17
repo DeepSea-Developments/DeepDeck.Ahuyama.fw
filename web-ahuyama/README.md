@@ -12,7 +12,7 @@ npm run check
 npm run build
 ```
 
-Vite clears `dist/` on each build. The packager inlines the JavaScript, CSS and license notices and checks the 75 KiB compressed size limit. Build the [firmware](../BETA2.md) from the repository root after each UI change. ESP-IDF embeds `dist/deepdeck.html.gz` in the application.
+Vite clears `dist/` on each build. The packager inlines the JavaScript, CSS and license notices and checks the 96 KiB compressed size limit. Build the [firmware](../BETA2.md) from the repository root after each UI change. ESP-IDF embeds `dist/deepdeck.html.gz` in the application.
 
 ## Connect to the deck
 

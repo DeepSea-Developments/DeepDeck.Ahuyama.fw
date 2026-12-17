@@ -24,6 +24,7 @@ const vectors=['left_encoder_map','right_encoder_map','gesture_map'] as const
 export function exportLayer(source:Layer,catalog:Action[]):Share{
   const {uuid,...layer}=source
   const actions=new Set([...keys(source).map(k=>k.key_code),...vectors.flatMap(v=>Object.values(source[v]))])
+  if(catalog.some(a=>a.program && actions.has(a.code)))throw Error('Use a full backup for layers with text or sequence macros.')
   const macros=catalog.filter(a=>macro(a.code)&&actions.has(a.code)).map(a=>({id:a.code,name:a.name,key:a.chord??[]}))
   return {format:'deepdeck-layer',version:1,layer,macros}
 }

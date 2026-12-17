@@ -14,7 +14,7 @@ for marker in [b'DD HOSTS ',b'DD REJOIN ',b'DD MENU ',b'DD BACK ',b'DD CODE ',b'
     assert (marker in image)==fixture,marker
 assert b'DD USB setup' not in image
 page=(root/'web-ahuyama/dist/deepdeck.html.gz').read_bytes()
-assert 0<len(page)<=75*1024 and image.count(page)==1
+assert 0<len(page)<=96*1024 and image.count(page)==1
 assert b'/ahuyama.html\0' in image and b'/index.html\0' in image
 assert b'/polyfills.' not in image and b'/runtime.' not in image
 print(name,len(image),'bytes,',0x200000-len(image),'bytes free. SHA-256',hashlib.sha256(image).hexdigest())

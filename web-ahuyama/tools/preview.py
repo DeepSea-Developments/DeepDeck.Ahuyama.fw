@@ -10,8 +10,8 @@ import re
 import secrets
 
 ROOT = Path(__file__).resolve().parents[1]
-READ = re.compile(r'/api/(health|layers/layer_names|layers\?uuid=[a-zA-Z0-9_-]{1,36}|macros|led|proximity|profile)')
-POST = {'/api/pair', '/api/lock', '/api/led', '/api/led/preview', '/api/proximity','/api/test','/api/gestures','/api/undo','/api/profile','/api/layers','/api/layers/manage','/api/macros'}
+READ = re.compile(r'/api/(health|layers/layer_names|layers\?uuid=[a-zA-Z0-9_-]{1,36}|macros|behaviors|led|proximity|profile)')
+POST = {'/api/pair', '/api/lock', '/api/led', '/api/led/preview', '/api/proximity','/api/test','/api/gestures','/api/undo','/api/profile','/api/layers','/api/layers/manage','/api/behaviors','/api/macros'}
 
 
 class Bridge(BaseHTTPRequestHandler):

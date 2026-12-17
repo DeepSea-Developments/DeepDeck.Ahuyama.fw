@@ -2,7 +2,7 @@
   import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp, CircleDot, RotateCw, RotateCcw, Timer, Copy, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Shrink, Expand } from '@lucide/svelte'
   import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
   import {keys,encoder} from './deck'
-  import {chordName} from './macros'
+  import {chordName,macroName} from './macros'
   import {motions,named,type Editor} from './state.svelte'
   let {editor:e,back}:{editor:Editor,back:()=>void}=$props()
   let results=$derived(e.catalog.filter(a=>(e.category==='All'||a.group===e.category)&&
@@ -77,7 +77,7 @@
     </div>
     <div class="spread current">
       <div><h2>{e.current.name}</h2>
-        {#if e.current.chord}<small>{chordName(e.current.chord)}</small>
+        {#if e.current.chord || e.current.steps}<small>{macroName({key:e.current.chord??[],steps:e.current.steps})}</small>
         {:else}<small>{e.current.group} · {e.current.code}</small>{/if}
       </div>
       {#if e.key}
@@ -113,8 +113,8 @@
         disabled={a.group==='Mouse'&&!e.health.mouseV2||a.group==='Lights'&&!e.health.lightingShortcuts}
         onclick={()=>e.assign(a.code)}>
         {#if Icon}<Icon size={16}/>{/if}
-        {#if a.chord}
-          <span class="shortcut">{a.name}<small>{chordName(a.chord)}</small></span>
+        {#if a.chord || a.steps}
+          <span class="shortcut">{a.name}<small>{macroName({key:a.chord??[],steps:a.steps})}</small></span>
         {:else}{a.name}{/if}
         {#if e.code===a.code}<Check size={14}/>{/if}
       </button>

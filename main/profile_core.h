@@ -89,6 +89,7 @@ static inline bool dd_share_code(const dd_profile *p,uint16_t code,bool needed[D
     if(!code || dd_usage(code) || (code>=168 && code<=174) ||
        (code>=240 && code<=255) || (code>=400 && code<=402) || (code>=420 && code<=426))return true;
     for(int i=0;i<p->macros;i++)if(code==p->macro[i].keycode){
+        if(dd_program_size(p,i))return false; // Version 1 shares encode chords only.
         needed[i]=true;
         return true;
     }
