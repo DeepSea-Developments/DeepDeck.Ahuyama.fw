@@ -27,11 +27,15 @@ Open the local address shown on the deck. Hold both knobs, choose **Edit code** 
 
 Use **Device → Manage networks** in the embedded editor to save up to four password-protected 2.4 GHz networks. Scan for nearby access points or type a hidden name. Selecting a saved network reuses its password. To change one, enter the same name and its new password. Use a trusted network because the browser sends settings over local HTTP.
 
-**Test & connect** temporarily disconnects the editor. Only a successful association and IP address on the chosen network replace the saved settings. A failed connection returns to the previous working network or the setup hotspot. On startup the deck tries the last confirmed choice first, then cycles through the saved list. After six unsuccessful startup attempts it opens the hotspot and retries saved networks following an idle minute. Use **Wi-Fi setup → Start hotspot** on the deck for immediate recovery. Join **AHUYAMA** and open [192.168.4.1](http://192.168.4.1/).
+**Test & connect** temporarily disconnects the editor. The deck saves the new settings once it joins the chosen network and gets an IP address. A failed connection returns to the previous working network or the setup hotspot. On startup the deck tries the last confirmed choice first, then cycles through the saved list.
+
+For initial setup or recovery, hold both knobs and open **Wi-Fi setup**. Choose **Start setup** or **Show setup QR**. Scan the QR or join **AHUYAMA** with the hotspot password on the screen. Stay connected even if the phone reports no internet. If the setup prompt does not open, visit [192.168.4.1/setup](http://192.168.4.1/setup). Press the left knob on the QR screen to request an Edit code.
+
+The deck opens setup automatically on first use or after six unsuccessful startup attempts. With saved networks it retries after an unattended minute, or after three idle minutes when configuring. **Stop setup** returns to saved Wi-Fi immediately. With no saved network the hotspot remains available until you connect or stop it. Reopen it from the deck or restart.
 
 Forgetting the current network disconnects the editor and tries the remaining networks. Removing the last one leaves the setup hotspot. Upgrading from single-network firmware keeps the existing entry.
 
-Use **Device → Local address** to choose a short hostname. The initial name is **deepdeck.local**. When two decks request the same name, mDNS adds or increments a suffix such as **deepdeck-2.local**. Check the effective name and numeric IP in the deck’s **Wi-Fi setup** menu. If the client cannot resolve .local, open the IP instead. Approval is tied to the browser address, so changing it can require another Edit code.
+Use **Device → Local address** to choose a short hostname. The initial name is **deepdeck.local**. When two decks request the same name, mDNS adds or increments a suffix such as **deepdeck-2.local**. Check the effective name and numeric IP in **Device info → Wi-Fi** on the deck. If the client cannot resolve .local, use the IP. The deck also supplies the requested hostname when joining a DHCP network. Router support for short names varies. Changing addresses can require a fresh Edit code.
 
 ## Deck and display
 
