@@ -187,7 +187,7 @@ extern TaskHandle_t xKeyreportTask;
 #define MEM_KEYBOARD_TASK 1024 * 8
 #define MEM_LEDS_TASK 1024 * 4
 #define MEM_ENCODER_TASK 1024 * 4
-#define MEM_OLED_TASK 1024 * 4
+#define MEM_OLED_TASK 1024 * 5
 #define MEM_GESTURE_TASK 1024 * 4
 
 #define PRIOR_BASE 3

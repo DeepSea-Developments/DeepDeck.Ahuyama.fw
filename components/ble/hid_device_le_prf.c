@@ -16,6 +16,7 @@
 #include <string.h>
 #include "esp_log.h"
 #include "hid_dev.h"
+#include "ble_hosts.h"
 #include "battery_monitor.h"
 /// characteristic presentation information
 struct prf_char_pres_fmt {
@@ -567,6 +568,10 @@ void esp_hidd_prf_cb_hdl(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if,
 		break;
 
 	case ESP_GATTS_CONNECT_EVT: {
+        if(!dd_host_accept(param->connect.remote_bda)){
+            esp_ble_gap_disconnect(param->connect.remote_bda);
+            break;
+        }
 		esp_hidd_cb_param_t cb_param = { 0 };
 		ESP_LOGI(HID_LE_PRF_TAG, "HID connection establish, conn_id = %x",
 				param->connect.conn_id);
@@ -824,4 +829,3 @@ static void hid_add_id_tbl(void) {
 	// Setup report ID map
 	hid_dev_register_reports(HID_NUM_REPORTS, hid_rpt_map);
 }
-

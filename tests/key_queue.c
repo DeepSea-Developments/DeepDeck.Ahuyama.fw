@@ -55,6 +55,8 @@ static int64_t esp_timer_get_time(void) { return now; }
 #define portENTER_CRITICAL(x) ((void)0)
 #define portEXIT_CRITICAL(x) ((void)0)
 #define screensaver_wake() ((void)0)
+static int deepdeck_status;
+#define S_SETTINGS 1
 #define mouse_reset() ((void)0)
 #define profile_read_begin() ((void)0)
 #define profile_read_end() ((void)0)
@@ -153,6 +155,17 @@ int main(void)
     process_key_events(report);
     sample(1);
     assert(held() == 1);
+    sample(0);
+
+    deepdeck_status = S_SETTINGS;
+    dd_request_release();
+    sample(1);
+    assert_neutral();
+    sample(0);
+    dd_request_release();
+    deepdeck_status = 0;
+    sample(2);
+    assert(held()==2);
     sample(0);
 
     // Exiting diagnostics discards queued input and resets deferred actions.

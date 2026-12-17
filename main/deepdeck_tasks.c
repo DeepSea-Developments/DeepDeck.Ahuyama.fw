@@ -47,7 +47,7 @@ TaskHandle_t xOledTask;
 #endif
 
 TaskHandle_t xKeyreportTask;
-deepdeck_status_t deepdeck_status = S_NORMAL;
+volatile deepdeck_status_t deepdeck_status = S_NORMAL;
 
 // extern SemaphoreHandle_t xSemaphore;
 
@@ -173,6 +173,7 @@ void oled_task(void *pvParameters)
 			vTaskDelay(pdMS_TO_TICKS(200));
 
 			menu_screen();
+            dd_request_release();
 			redraw = true;
 
 			deepdeck_status = S_NORMAL;
@@ -285,7 +286,7 @@ static void process_key_events(uint8_t report_state[REPORT_LEN])
             mouse_reset();
         }
         if (!queued) break;
-        if (key_event.epoch != dd_input_epoch()) continue;
+        if (key_event.epoch != dd_input_epoch() || deepdeck_status == S_SETTINGS) continue;
         bool down = key_event.event == KEY_PRESSED;
         if (down) screensaver_wake();
         if (dd_input_test(down ? key_event.key_pos + 1 : 0)) {
@@ -386,12 +387,13 @@ void encoder_report(void *pvParameters)
             }
             else if (deepdeck_status == S_SETTINGS)
             {
-                menu_command((encoder_state_t)encoder1_status);
+                menu_command((encoder_state_t)encoder1_status,false);
 			}
 			else if (encoder1_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_b))
 			{
 				// Enter Setting mode.
 				deepdeck_status = S_SETTINGS;
+                dd_request_release();
 				ESP_LOGI("Encoder 1", "setting mode");
 			}
 			else
@@ -419,10 +421,12 @@ void encoder_report(void *pvParameters)
 
 			// Check if both encoder are pushed, to enter settings mode.
 			if (encoder2_status && dd_input_test(21+encoder2_status)) {}
+            else if (deepdeck_status == S_SETTINGS)menu_command((encoder_state_t)encoder2_status,true);
             else if (encoder2_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_a))
 			{
 				// Enter Setting mode.
 				deepdeck_status = S_SETTINGS;
+                dd_request_release();
 				ESP_LOGI("Encoder 2", "setting mode");
 			}
 			else

@@ -40,6 +40,9 @@ with tempfile.TemporaryDirectory() as tmp:
     def run(*args):
         return subprocess.run(args,cwd=wd,check=True,capture_output=True,text=True).stdout
     try:
+        run('gcc','-std=c11','-Wall','-Werror','-fsanitize=address,undefined','-no-pie',
+            str(root/'tests/hosts.c'),'-o','hosts')
+        print(run('./hosts'))
         run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',
             '-fsanitize=address,undefined','-fno-sanitize-recover=all',
             '-I',str(wd),'-I',str(root/'main'),str(root/'tests/mouse.c'),'-o','mouse')

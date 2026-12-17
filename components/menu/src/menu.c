@@ -21,6 +21,11 @@
 #include "nvs_funcs.h"
 #include "server_nvs.h"
 #include "deepdeck_tasks.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "esp_timer.h"
+#include "esp_system.h"
+#include "ble_hosts.h"
 
 #define true 1
 #define false 0
@@ -46,7 +51,7 @@ _Static_assert(sizeof(MAIN_MENU_TITLE) <= MENU_CHAR_NUM,
 // #define U8G2_REF_MAN_PIC
 // static const char *TAG = "menu";
 
-volatile menu_event_t menu_event;
+
 
 // typedef struct menu_item_str_t{
 //     char * description; //String of the menu item
@@ -151,6 +156,8 @@ menu_item_t m_main_array[] =
         {menu_main_description[2], MA_MENU, SCREENSAVER_MENU, 0},
 #endif
         {menu_main_description[3], MA_FUNCTION, NONE, &menu_berlin_dance},
+        {"Bluetooth", MA_HOSTS, NONE, NULL},
+        {"Device info", MA_INFO, NONE, NULL},
         {menu_main_description[5], MA_FUNCTION, NONE, &menu_disconnect_ble},
         {"Forget browsers", MA_MENU, FORGET_MENU, 0},
         {"Wi-Fi setup", MA_MENU, WIFI_SETUP_MENU, 0},
@@ -305,343 +312,249 @@ menu_t menu_array[menu_num] =
         {menu_titles[WIFI_SETUP_MENU], menu_subtitles[WIFI_SETUP_MENU], m_wifi_array, NULL},
 };
 
-/*
-  Draw a string at x,y
-  Center string within w (left adjust if w < pixel len of s)
-
-  Side effects:
-    u8g2_SetFontDirection(u8g2, 0);
-    u8g2_SetFontPosBaseline(u8g2);
-
-*/
-void u8g2_DrawUTF8Line(u8g2_t *u8g2, u8g2_uint_t x, u8g2_uint_t y, u8g2_uint_t w, const char *s, uint8_t border_size, uint8_t is_invert)
+// The OLED task exclusively owns the menu. Input producers only queue events.
+static QueueHandle_t events;
+static bool leaving;
+static TickType_t activity;
+static menu_event_t next_event(void)
 {
-  u8g2_uint_t d, str_width;
-  u8g2_uint_t fx, fy, fw, fh;
-
-  /* only horizontal strings are supported, so force this here */
-  u8g2_SetFontDirection(u8g2, 0);
-
-  /* revert y position back to baseline ref */
-  y += u8g2->font_calc_vref(u8g2);
-
-  /* calculate the width of the string in pixel */
-  str_width = u8g2_GetUTF8Width(u8g2, s);
-
-  /* calculate delta d within the box */
-  d = 0;
-  if (str_width < w)
-  {
-    d = w;
-    d -= str_width;
-    d /= 2;
-  }
-  else
-  {
-    w = str_width;
-  }
-
-  /* caluclate text box */
-  fx = x;
-  fy = y - u8g2_GetAscent(u8g2);
-  fw = w;
-  fh = u8g2_GetAscent(u8g2) - u8g2_GetDescent(u8g2);
-
-  /* draw the box, if inverted */
-  u8g2_SetDrawColor(u8g2, 1);
-  if (is_invert)
-  {
-    u8g2_DrawBox(u8g2, fx, fy, fw, fh);
-  }
-
-  /* draw the frame */
-  while (border_size > 0)
-  {
-    fx--;
-    fy--;
-    fw += 2;
-    fh += 2;
-    u8g2_DrawFrame(u8g2, fx, fy, fw, fh);
-    border_size--;
-  }
-
-  if (is_invert)
-  {
-    u8g2_SetDrawColor(u8g2, 0);
-  }
-  else
-  {
-    u8g2_SetDrawColor(u8g2, 1);
-  }
-
-  /* draw the text */
-  u8g2_DrawUTF8(u8g2, x + d, y, s);
-
-  /* revert draw color */
-  u8g2_SetDrawColor(u8g2, 1);
-}
-
-/*
-  draw several lines at position x,y.
-  lines are stored in s and must be separated with '\n'.
-  lines can be centered with respect to "w"
-  if s == NULL nothing is drawn and 0 is returned
-  returns the number of lines in s multiplied with line_height
-*/
-u8g2_uint_t menu_DrawUTF8Lines(u8g2_t *u8g2, u8g2_uint_t x, u8g2_uint_t y, u8g2_uint_t w, u8g2_uint_t line_height, const char *s)
-{
-  uint8_t i;
-  uint8_t cnt;
-  u8g2_uint_t yy = 0;
-  cnt = u8x8_GetStringLineCnt(s);
-  // printf("str=%s\n", s);
-  // printf("cnt=%d, y=%d, line_height=%d\n", cnt, y, line_height);
-  for (i = 0; i < cnt; i++)
-  {
-    // printf("  i=%d, y=%d, line_height=%d\n", i, y, line_height);
-    u8g2_DrawUTF8Line(u8g2, x, y, w, u8x8_GetStringLineStart(i, s), 0, 0);
-    y += line_height;
-    yy += line_height;
-  }
-  return yy;
-}
-
-/*
-  selection list with string line
-  returns line height
-*/
-// static u8g2_uint_t u8g2_draw_selection_list_line(u8g2_t *u8g2, u8sl_t *u8sl, u8g2_uint_t y, uint8_t idx, const char *s) U8G2_NOINLINE;
-
-static u8g2_uint_t menu_draw_selection_list_line(u8g2_t *u8g2, u8sl_t *u8sl, u8g2_uint_t y, uint8_t idx, menu_t current_menu)
-{
-  u8g2_uint_t yy;
-  uint8_t border_size = 0;
-  uint8_t is_invert = 0;
-
-  u8g2_uint_t line_height = u8g2_GetAscent(u8g2) - u8g2_GetDescent(u8g2) + MY_BORDER_SIZE;
-
-  /* calculate offset from display upper border */
-  yy = idx;
-  yy -= u8sl->first_pos;
-  yy *= line_height;
-  yy += y;
-
-  /* check whether this is the current cursor line */
-  if (idx == u8sl->current_pos)
-  {
-    border_size = MY_BORDER_SIZE;
-    is_invert = 1;
-  }
-
-  /* get the line from the array */
-  // s = u8x8_GetStringLineStart(idx, s);
-  char *s = current_menu.menu_item_array[idx].description;
-
-  /* draw the line */
-  if (s == NULL)
-    s = "";
-  u8g2_DrawUTF8Line(u8g2, MY_BORDER_SIZE, y, u8g2_GetDisplayWidth(u8g2) - 2 * MY_BORDER_SIZE, s, border_size, is_invert);
-  return line_height;
-}
-
-void menu_DrawSelectionList(u8g2_t *u8g2, u8sl_t *u8sl, u8g2_uint_t y, menu_t current_menu)
-{
-  uint8_t i;
-  for (i = 0; i < u8sl->visible; i++)
-  {
-    y += menu_draw_selection_list_line(u8g2, u8sl, y, i + u8sl->first_pos, current_menu);
-  }
-}
-
-uint8_t menu_selection2(u8g2_t *u8g2, menu_t current_menu)
-{
-  u8sl_t u8sl;
-  u8g2_uint_t yy;
-  uint8_t start_pos = 0;
-
-  u8g2_uint_t line_height = u8g2_GetAscent(u8g2) - u8g2_GetDescent(u8g2) + MY_BORDER_SIZE;
-
-  uint8_t title_lines = 2;
-  uint8_t display_lines;
-
-  // A menu that represents a setting opens on that setting. The bounds and
-  // scroll-into-view fixups below already handle an out-of-range start.
-  if (current_menu.current_selection != NULL)
-  {
-    start_pos = current_menu.current_selection();
-  }
-
-  if (title_lines > 0)
-  {
-    display_lines = (u8g2_GetDisplayHeight(u8g2) - 3) / line_height;
-    u8sl.visible = display_lines;
-    u8sl.visible -= title_lines;
-  }
-  else
-  {
-    display_lines = u8g2_GetDisplayHeight(u8g2) / line_height;
-    u8sl.visible = display_lines;
-  }
-
-  uint8_t num_items = 0;
-  while (current_menu.menu_item_array[num_items].action != MA_END)
-  {
-    num_items++;
-  }
-  ESP_LOGI("MENU_SELECTION2", "%d", num_items);
-
-  u8sl.total = num_items;
-  u8sl.first_pos = 0;
-  u8sl.current_pos = start_pos;
-
-  if (u8sl.current_pos >= u8sl.total)
-    u8sl.current_pos = u8sl.total - 1;
-  if (u8sl.first_pos + u8sl.visible <= u8sl.current_pos)
-    u8sl.first_pos = u8sl.current_pos - u8sl.visible + 1;
-
-  u8g2_SetFontPosBaseline(u8g2);
-
-  menu_event = MENU_NONE;
-  for (;;)
-  {
-    u8g2_FirstPage(u8g2);
-    do
-    {
-      yy = u8g2_GetAscent(u8g2);
-      if (title_lines > 0)
-      {
-        yy += menu_DrawUTF8Lines(u8g2, 0, yy, u8g2_GetDisplayWidth(u8g2), line_height, current_menu.title);
-        yy += menu_DrawUTF8Lines(u8g2, 0, yy, u8g2_GetDisplayWidth(u8g2), line_height, current_menu.subtitle);
-
-        u8g2_DrawHLine(u8g2, 0, yy - line_height - u8g2_GetDescent(u8g2) + 1, u8g2_GetDisplayWidth(u8g2));
-
-        yy += 3;
-      }
-
-      menu_DrawSelectionList(u8g2, &u8sl, yy, current_menu);
-    } while (u8g2_NextPage(u8g2));
-
-    for (;;)
-    {
-      if (!oled_service(false)) return 0;
-      if (menu_event == MENU_SELECT)
-      {
-        ESP_LOGI("MENU", "select");
-        return u8sl.current_pos + 1;
-      }
-      else if (menu_event == MENU_HOME)
-      {
-        ESP_LOGI("MENU", "return");
-        return 0;
-      }
-      else if (menu_event == MENU_NEXT || menu_event == MENU_DOWN)
-      {
-        ESP_LOGI("MENU", "next");
-        u8sl_Next(&u8sl);
-        break;
-      }
-      else if (menu_event == MENU_PREV || menu_event == MENU_UP)
-      {
-        ESP_LOGI("MENU", "Previous");
-        u8sl_Prev(&u8sl);
-        break;
-      }
-      vTaskDelay(pdMS_TO_TICKS(10));
+    menu_event_t event;
+    if(!events || dd_testing() || !oled_service(false) ||
+       xTaskGetTickCount()-activity>=pdMS_TO_TICKS(60000)){
+        leaving=true;
+        return MENU_HOME;
     }
-    menu_event = MENU_NONE;
-  }
+    if(xQueueReceive(events,&event,pdMS_TO_TICKS(40))!=pdTRUE)return MENU_NONE;
+    activity=xTaskGetTickCount();
+    return event;
 }
 
-void menu_screen()
+static void heading(const char *title,const char *hint)
 {
-  uint8_t current_menu = MAIN_MENU;
-  uint8_t prev_menu = MAIN_MENU;
-  uint8_t selection;
+    u8g2_ClearBuffer(&u8g2);
+    u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
+    u8g2_DrawStr(&u8g2,1,10,title);
+    u8g2_DrawHLine(&u8g2,0,14,128);
+    u8g2_DrawStr(&u8g2,1,62,hint);
+}
 
-  // selection = menu_selection(&u8g2, menu_main.title, 1, menu_main.subtitle);
-
-  ESP_LOGI("MENU_SCREEN", "Enter");
-  menu_ret ret;
-
-  while (true)
-  {
-    selection = menu_selection2(&u8g2, menu_array[current_menu]);
-    if (!oled_online()) return;
-    if (selection == 0)
-    {
-      current_menu = prev_menu;
-    }
-    else
-    {
-      selection--;
-      ESP_LOGI("MENU_SCREEN", "selection %d", selection);
-
-      switch (menu_array[current_menu].menu_item_array[selection].action)
-      {
-      case MA_MENU:
-        prev_menu = current_menu;
-        current_menu = menu_array[current_menu].menu_item_array[selection].next_menu;
-        ESP_LOGI("MENU_SCREEN", "Next menu %d", current_menu);
-        break;
-      case MA_FUNCTION:
-        ret = menu_array[current_menu].menu_item_array[selection].function_pointer();
-        switch (ret)
-        {
-        case mret_exit:
-          return;
-          break;
-        case mret_goto_main_menu:
-          current_menu = MAIN_MENU;
-          prev_menu = MAIN_MENU;
-          break;
-        default:
-          break;
+static int pick_item(const char *title,const char *const *names,int count,int current)
+{
+    if(current<0 || current>=count)current=0;
+    xQueueReset(events);
+    while(!leaving){
+        heading(title,count>4?"L select   R page/back":"L select     R back");
+        int first=current>=2 ? current-1 : 0;
+        if(first+3>count)first=count>3?count-3:0;
+        for(int i=first;i<count && i<first+3;i++){
+            int y=24+(i-first)*12;
+            if(current==i)u8g2_DrawBox(&u8g2,0,y-7,128,10);
+            u8g2_SetDrawColor(&u8g2,current!=i);
+            u8g2_DrawUTF8(&u8g2,4,y,names[i]);
+            u8g2_SetDrawColor(&u8g2,1);
         }
-        break;
-      default:
-        break;
-      }
+        u8g2_SendBuffer(&u8g2);
+        menu_event_t e;
+        do e=next_event();while(e==MENU_NONE);
+        if(e==MENU_HOME)return -1;
+        if(e==MENU_SELECT)return current;
+        int step=count>4?3:1;
+        int change=e==MENU_DOWN?1:e==MENU_UP?-1:e==MENU_NEXT?step:-step;
+        current=(current+change+count)%count;
     }
-  }
-  ESP_LOGI("MENU_SCREEN", "Exit");
+    return -1;
 }
 
-void menu_command(encoder_state_t encoder_action)
+static void message(const char *text)
 {
-  switch (encoder_action)
-  {
-  case ENC_CCW:
-    menu_event = MENU_UP;
-    ESP_LOGI("MENU_COMMAND", "UP");
-    break;
-  case ENC_CW:
-    menu_event = MENU_DOWN;
-    ESP_LOGI("MENU_COMMAND", "DOWN");
-    break;
-  case ENC_BUT_SHORT_PRESS:
-    menu_event = MENU_SELECT;
-    ESP_LOGI("MENU_COMMAND", "SELECT");
-    break;
-  case ENC_BUT_LONG_PRESS:
-    menu_event = MENU_HOME;
-    ESP_LOGI("MENU_COMMAND", "HOME");
-    break;
-
-  default:
-    break;
-  }
+    heading("Bluetooth","Press to return");
+    u8g2_DrawStr(&u8g2,1,33,text);
+    u8g2_SendBuffer(&u8g2);
+    TickType_t start=xTaskGetTickCount();
+    while(xTaskGetTickCount()-start<pdMS_TO_TICKS(1900) && next_event()==MENU_NONE){}
 }
 
+static void wait_for_host(const dd_peer *host)
+{
+    if(!dd_host_wait(host)){message("Cannot start");return;}
+    dd_hosts state;
+    uint32_t last=0;
+    while(!leaving){
+        dd_hosts_read(&state);
+        if(state.mode==DD_AUTO){
+            message(state.connected?"Connected":"Timed out");
+            return;
+        }
+        uint32_t seconds=(state.until-(uint32_t)(esp_timer_get_time()/1000)+999)/1000;
+        if(seconds!=last){
+            heading(host?"Switch Bluetooth":"Pair new host","Press to cancel");
+            char text[24];
+            snprintf(text,sizeof text,"Waiting   %lu s",(unsigned long)seconds);
+            u8g2_DrawStr(&u8g2,1,26,text);
+            u8g2_DrawStr(&u8g2,1,42,host?"Reconnect on that host":"Find DeepDeck on host");
+            u8g2_SendBuffer(&u8g2);
+            last=seconds;
+        }
+        menu_event_t e=next_event();
+        if(e==MENU_HOME || e==MENU_SELECT)break;
+    }
+    dd_host_cancel();
+}
+
+static void host_label(char *text,dd_peer peer,bool connected)
+{
+    snprintf(text,MENU_CHAR_NUM,"%s %02X%02X%02X",connected?"Active":"Host",
+             peer.id[3],peer.id[4],peer.id[5]);
+}
+
+// Use a snapshot of the chosen address through confirmation. A change in
+// list order during an asynchronous removal must not affect another peer.
+static void bluetooth_menu(void)
+{
+    dd_hosts s;
+    static char labels[DD_HOSTS][MENU_CHAR_NUM];
+    const char *items[DD_HOSTS+4];
+    while(!leaving){
+        dd_hosts_read(&s);
+        items[0]=s.count<DD_HOSTS?"Pair new":"Full - forget a host";
+        for(int i=0;i<s.count;i++){
+            host_label(labels[i],s.hosts[i],s.connected&&same_host(s.active,s.hosts[i]));
+            items[i+1]=labels[i];
+        }
+        items[s.count+1]=s.count?"Forget all hosts":"No saved hosts";
+        items[s.count+2]="Back";
+        int choice=pick_item("Bluetooth",items,s.count+3,0);
+        if(choice<0 || choice==s.count+2)return;
+        if(!choice){
+            if(s.count<DD_HOSTS)wait_for_host(NULL);
+            continue;
+        }
+        bool all=choice==s.count+1;
+        if(all&&!s.count)continue;
+        dd_peer peer=s.hosts[all?0:choice-1];
+        if(!all){
+            bool active=s.connected&&same_host(peer,s.active);
+            const char *options[]={active?"Disconnect":"Switch to host","Forget host","Back"};
+            int op=pick_item(items[choice],options,3,0);
+            if(!op){
+                if(active){
+                    dd_hosts current;dd_hosts_read(&current);
+                    if(current.connected && same_host(peer,current.active))disconnect_ble();
+                }else wait_for_host(&peer);
+                continue;
+            }
+            if(op!=1)continue;
+        }
+        const char *confirm[]={"Cancel",all?"Forget all hosts":"Forget this host"};
+        if(pick_item(all?"Forget all Bluetooth?":items[choice],confirm,2,0)!=1)continue;
+        bool ok=true;
+        for(int i=0;i<(all?s.count:1);i++){
+            dd_peer selected=all?s.hosts[i]:peer;
+            if(!dd_host_remove(selected)){ok=false;break;}
+            dd_hosts check;
+            for(int j=0;j<40;j++){
+                vTaskDelay(pdMS_TO_TICKS(25));
+                dd_hosts_read(&check);
+                if(host_index(&check,selected)<0)break;
+            }
+            if(host_index(&check,selected)>=0){ok=false;break;}
+        }
+        message(ok?"Forgot - unpair on host":"Check saved hosts");
+    }
+}
+
+static void info_menu(void)
+{
+    const char *titles[]={"Bluetooth  1/3","Wi-Fi  2/3","System  3/3"};
+    int page=0;
+    while(!leaving){
+        char first[26],second[26],third[26];
+        heading(titles[page],"Turn page    Press back");
+        if(page==0){
+            dd_hosts state;dd_hosts_read(&state);
+            if(state.connected)host_label(first,state.active,true);
+            else strcpy(first,"Disconnected");
+            snprintf(second,sizeof second,"%u saved hosts",state.count);
+            strcpy(third,"DeepDeck");
+        }else if(page==1){
+            wifi_mode_t mode=WIFI_MODE_NULL;
+            esp_wifi_get_mode(&mode);
+            bool ap=mode==WIFI_MODE_AP;
+            esp_netif_t *net=esp_netif_get_handle_from_ifkey(ap?"WIFI_AP_DEF":"WIFI_STA_DEF");
+            esp_netif_ip_info_t ip={0};
+            wifi_ap_record_t record;
+            bool station=!ap && esp_wifi_sta_get_ap_info(&record)==ESP_OK;
+            strcpy(first,ap?"Setup hotspot":station?"Network":"Offline");
+            if((ap||station) && net && esp_netif_get_ip_info(net,&ip)==ESP_OK && ip.ip.addr)
+                snprintf(second,sizeof second,IPSTR,IP2STR(&ip.ip));
+            else strcpy(second,"No editor address");
+            if(station)snprintf(third,sizeof third,"%d dBm   Ch %u",record.rssi,record.primary);
+            else third[0]=0;
+        }else{
+            snprintf(first,sizeof first,"FW %s",FIRMWARE_VERSION);
+            snprintf(second,sizeof second,"Up %lu s",(unsigned long)(esp_timer_get_time()/1000000));
+            snprintf(third,sizeof third,"Free %lu B",(unsigned long)esp_get_free_heap_size());
+        }
+        u8g2_DrawStr(&u8g2,1,24,first);
+        u8g2_DrawStr(&u8g2,1,36,second);
+        u8g2_DrawStr(&u8g2,1,48,third);
+        u8g2_SendBuffer(&u8g2);
+        menu_event_t e=MENU_NONE;
+        for(int j=0;j<25 && e==MENU_NONE;j++)e=next_event();
+        if(e==MENU_SELECT||e==MENU_HOME)return;
+        if(e!=MENU_NONE)page=(page+((e==MENU_UP||e==MENU_PREV)?2:1))%3;
+    }
+}
+
+void menu_screen(void)
+{
+    if(!events)return;
+    leaving=false;
+    activity=xTaskGetTickCount();
+    unsigned menu=MAIN_MENU,main_row=0;
+    while(!leaving){
+        menu_t *m=&menu_array[menu];
+        const char *names[32];
+        unsigned count=0;
+        while(m->menu_item_array[count].action!=MA_END){
+            if(count>=32)return;
+            names[count]=m->menu_item_array[count].description;
+            count++;
+        }
+        unsigned initial=m->current_selection?m->current_selection():menu==MAIN_MENU?main_row:0;
+        int row=pick_item(m->title,names,count,initial);
+        if(row<0){
+            if(menu==MAIN_MENU)return;
+            menu=MAIN_MENU;
+            continue;
+        }
+        if(menu==MAIN_MENU)main_row=row;
+        menu_item_t item=m->menu_item_array[row];
+        if(item.action==MA_MENU)menu=item.next_menu;
+        else if(item.action==MA_HOSTS)bluetooth_menu();
+        else if(item.action==MA_INFO)info_menu();
+        else if(item.action==MA_FUNCTION){
+            menu_ret result=item.function_pointer();
+            if(result==mret_exit)return;
+            if(result==mret_goto_main_menu)menu=MAIN_MENU;
+        }
+    }
+}
+void menu_command(encoder_state_t action,bool right)
+{
+    menu_event_t e;
+    if(action==ENC_CW)e=right?MENU_NEXT:MENU_DOWN;
+    else if(action==ENC_CCW)e=right?MENU_PREV:MENU_UP;
+    else if(action==ENC_BUT_SHORT_PRESS)e=right?MENU_HOME:MENU_SELECT;
+    else if(action==ENC_BUT_LONG_PRESS)e=MENU_HOME;
+    else return;
+    if(events)xQueueSend(events,&e,0);
+}
 void menu_init(void)
 {
-  // char titles[5][110] = {"DeepDeck\nMainMenu", "Bluetooth Options\nLED test mode\nSleep Mode\netc\netc1\netc2"};
-  // ESP_LOGI("MENU", "%s",titles[0]);
-  // ESP_LOGI("MENU", "%s",titles[1]);
-  // menu_main.title = titles[0];
-  // menu_main.subtitle = titles[1];
-  // menu_main.menu_item_array = &menu_bluetooth;
+    if(!events)events=xQueueCreate(12,sizeof(menu_event_t));
+    if(events)xQueueReset(events);
 }
-
 uint8_t goto_sleep = false;
 menu_ret menu_goto_sleep(void)
 {

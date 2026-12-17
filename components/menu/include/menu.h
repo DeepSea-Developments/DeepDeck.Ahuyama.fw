@@ -57,6 +57,8 @@ typedef enum
 typedef enum {
     MA_MENU,
     MA_FUNCTION,
+    MA_HOSTS,
+    MA_INFO,
     MA_END
 } menu_item_action;
 
@@ -83,11 +85,11 @@ struct menu_str_t{
 
 
 
-extern deepdeck_status_t deepdeck_status;
+extern volatile deepdeck_status_t deepdeck_status;
 
 uint8_t menu_selection(u8g2_t *u8g2, const char *title, uint8_t start_pos, const char *sl);
 
-void menu_command(encoder_state_t encoder_action);
+void menu_command(encoder_state_t encoder_action, bool right);
 
 menu_event_t menu_get_event(void);
 

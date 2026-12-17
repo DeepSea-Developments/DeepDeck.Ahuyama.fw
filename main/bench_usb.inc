@@ -2,6 +2,7 @@
 // macros, system keys, modifiers, saved profiles or network command path.
 // One request per action. Window closes after 15 minutes or DD STOP.
 #include "esp_wifi.h"
+#include "ble_hosts.h"
 extern void bench_start_hotspot(void);
 extern void bench_net_fault(bool lease);
 #include <stdatomic.h>
@@ -179,6 +180,25 @@ static void bench_task(void *unused)
             printf("DD SELECTED %u\n",current_layout);
         }
         if(!strcmp(line,"DD LINK") && esp_wifi_disconnect()==ESP_OK) printf("DD LINK REQUEST\n");
+        if(!strcmp(line,"DD HOSTS") || !strcmp(line,"DD REJOIN")){
+            dd_hosts state;
+            dd_hosts_read(&state);
+            int current=state.connected?host_index(&state,state.active)+1:0;
+            if(!strcmp(line,"DD HOSTS"))
+                printf("DD HOSTS %u %d %d\n",state.count,current,state.mode);
+            else printf("DD REJOIN %d\n",current && dd_host_wait(&state.active));
+        }
+        if(!strcmp(line,"DD MENU")){
+            if(deepdeck_status==S_NORMAL && !dd_testing()){
+                deepdeck_status=S_SETTINGS;
+                dd_request_release();
+            }
+            printf("DD MENU %d\n",deepdeck_status==S_SETTINGS);
+        }
+        if(!strcmp(line,"DD BACK")){
+            if(deepdeck_status==S_SETTINGS)menu_command(ENC_BUT_SHORT_PRESS,true);
+            printf("DD BACK %d\n",deepdeck_status==S_SETTINGS);
+        }
         if(!strcmp(line,"DD PING")) printf("DD FIXTURE 1\n");
         if(len==9 && !memcmp(line,"DD SIM ",7) && line[7]>='0' && line[7]<='3' && line[8]>='0' && line[8]<='9') {
             int id=10*(line[7]-'0')+line[8]-'0';

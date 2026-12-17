@@ -42,10 +42,11 @@ QueueHandle_t media_q;
 
 /** @brief Connection ID for an opened HID connection */
 static uint16_t hid_conn_id = 0;
-static esp_bd_addr_t bd_addr;
+
 /** @brief Do we have a secure connection? */
 static volatile bool sec_conn = false;
 // Request cleanup on the input task rather than blocking the BLE callback.
+#include "ble_hosts.inc"
 static uint32_t input_epoch;
 
 uint32_t dd_input_epoch(void)
@@ -131,7 +132,9 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 		hid_conn_id = param->connect.conn_id;
 		break;
 	case ESP_HIDD_EVENT_BLE_DISCONNECT:
-		memset(bd_addr,0,sizeof(bd_addr));
+		portENTER_CRITICAL(&hosts_mux);
+        peers.connected=false;
+        portEXIT_CRITICAL(&hosts_mux);
 		sec_conn = false;
         dd_request_release();
 		ESP_LOGI(LOG_TAG, "ESP_HIDD_EVENT_BLE_DISCONNECT");
@@ -156,29 +159,27 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
 	case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
 		esp_ble_gap_start_advertising(&hidd_adv_params);
 		break;
-	case ESP_GAP_BLE_SEC_REQ_EVT:
-		for (int i = 0; i < ESP_BD_ADDR_LEN; i++) {
-			ESP_LOGD(LOG_TAG, "%x:", param->ble_security.ble_req.bd_addr[i]);
-		}
-		esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
-		break;
-	case ESP_GAP_BLE_AUTH_CMPL_EVT:
-		dd_request_release();
-        sec_conn = param->ble_security.auth_cmpl.success;
-		memcpy(bd_addr, param->ble_security.auth_cmpl.bd_addr,
-				sizeof(esp_bd_addr_t));
-		ESP_LOGI(LOG_TAG, "remote BD_ADDR: %08x%04x",
-				(bd_addr[0] << 24) + (bd_addr[1] << 16) + (bd_addr[2] << 8)
-						+ bd_addr[3], (bd_addr[4] << 8) + bd_addr[5]);
-		ESP_LOGI(LOG_TAG, "address type = %d",
-				param->ble_security.auth_cmpl.addr_type);
-		ESP_LOGI(LOG_TAG, "pair status = %s",
-				param->ble_security.auth_cmpl.success ? "success" : "fail");
-		if (!param->ble_security.auth_cmpl.success) {
-			ESP_LOGE(LOG_TAG, "fail reason = 0x%x",
-					param->ble_security.auth_cmpl.fail_reason);
-		}
-		break;
+    case ESP_GAP_BLE_REMOVE_BOND_DEV_COMPLETE_EVT:
+        if(param->remove_bond_dev_cmpl.status==ESP_BT_STATUS_SUCCESS){
+            portENTER_CRITICAL(&hosts_mux);
+            host_removed(&peers,to_peer(param->remove_bond_dev_cmpl.bd_addr));
+            portEXIT_CRITICAL(&hosts_mux);
+        }
+        break;
+    case ESP_GAP_BLE_SEC_REQ_EVT:
+        esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr,
+                                dd_host_accept(param->ble_security.ble_req.bd_addr));
+        break;
+    case ESP_GAP_BLE_AUTH_CMPL_EVT: {
+        dd_request_release();
+        uint8_t *addr=param->ble_security.auth_cmpl.bd_addr;
+        portENTER_CRITICAL(&hosts_mux);
+        sec_conn=param->ble_security.auth_cmpl.success && host_allowed(&peers,to_peer(addr),host_now());
+        if(sec_conn)host_connected(&peers,to_peer(addr));
+        portEXIT_CRITICAL(&hosts_mux);
+        if(!sec_conn)esp_ble_gap_disconnect(addr);
+        break;
+    }
 	default:
 		break;
 	}
@@ -418,7 +419,9 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 		hidd_le_env.enabled = true;
 	}
 
-	esp_ble_gap_register_callback(gap_event_handler);
+    ret=read_bonds();
+    if(ret!=ESP_OK)return ret;
+    esp_ble_gap_register_callback(gap_event_handler);
 
 	hidd_le_env.hidd_cb = hidd_event_callback;
 	if (hidd_register_cb() != ESP_OK) {
@@ -476,11 +479,4 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 	esp_log_level_set(LOG_TAG, LOG_LEVEL_BLE);
 
 	return ESP_OK;
-}
-// Juan Garcia, DeepSea firmware #49, 1b2aec8. Keep the existing bond.
-void disconnect_ble(void)
-{
-    esp_bd_addr_t empty={0};
-    if (sec_conn && memcmp(bd_addr,empty,sizeof(bd_addr)))
-        esp_ble_gap_disconnect(bd_addr);
 }
