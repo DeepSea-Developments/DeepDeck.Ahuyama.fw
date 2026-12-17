@@ -367,6 +367,42 @@ static void exercise_waves(void)
 #ifdef DD_TEST_BEHAVIOR_API
 #include "behavior_api_test.inc"
 #endif
+static void exercise_display(void)
+{
+    memset(disk,0,sizeof disk);
+    reboot();
+    dd_display_settings s={0};
+    assert(dd_display_valid(&s) && dd_display_percent(&s)==80);
+    s.compact=2;assert(!dd_display_valid(&s));s.compact=1;
+    s.icons[0]=11;assert(!dd_display_valid(&s));s.icons[0]=1;
+    s.reserved[2]=1;assert(!dd_display_valid(&s));s.reserved[2]=0;
+    dd_profile p=*live;
+    p.display=s;
+    dd_layer added={.uuid_str="bbb",.name="Second",.active=true};
+    assert(dd_edit(&p,&added,&p.palette[0],true));
+    assert(!p.display.icons[1]);
+    dd_display_create(&p.display,1,0);
+    assert(p.display.icons[1]==1);
+    p.display.icons[1]=4;
+    assert(dd_move(&p,"aaa",1));
+    assert(p.display.icons[0]==4 && p.display.icons[1]==1);
+    assert(dd_move(&p,"aaa",0));
+    assert(dd_remove(&p,"aaa") && p.display.icons[0]==4 && !p.display.icons[1]);
+    assert(profile_commit(&p)==ESP_OK);
+    assert(profile_display_save_contrast(9)==ESP_ERR_INVALID_ARG);
+    assert(profile_display_save_contrast(50)==ESP_OK);
+    reboot();
+    assert(profile_display_contrast()==50 && live->led.brightness==p.led.brightness && live->timeout==p.timeout);
+    assert(profile_display(&s,NULL)==0 && s.compact && s.icons[0]==4);
+    assert(!profile_undo() && profile_display_contrast()==80);
+    char hex[2049];uint8_t img[DD_OLED_BYTES];
+    memset(hex,'0',2048);hex[2048]=0;
+    assert(!dd_art_decode(hex,img));
+    hex[1]='f';assert(dd_art_decode(hex,img) && img[0]==15);
+    hex[200]='x';assert(!dd_art_decode(hex,img));
+    assert(!dd_art_decode(NULL,img) && !dd_art_decode("1234",img));
+    puts("PASS layer icon lifecycle, contrast persistence, undo and artwork validation");
+}
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -469,6 +505,7 @@ int main(void){
     exercise_programs();
     exercise_waves();
     exercise_behaviors();
+    exercise_display();
 #ifdef DD_TEST_BEHAVIOR_API
     exercise_behavior_api();
 #endif

@@ -28,6 +28,7 @@ extern u8g2_t u8g2; // a structure which will contain all the data for one displ
  * */
 void init_oled(const u8g2_cb_t *rotation, i2c_bus_handle_t bus);
 bool oled_online(void);
+void oled_contrast_preview(uint8_t percent); // zero cancels the temporary preview
 // Only the OLED task may service the panel, including while in a menu.
 bool oled_service(bool blanked);
 
@@ -45,6 +46,7 @@ void oled_feedback(const char *message,unsigned duration_ms);
 /** @brief Generate Splash Screen
  * */
 void splashScreen(void);
+void oled_default_art(uint8_t *bits);
 
 /** @brief Generate Berlin Dance
  * */

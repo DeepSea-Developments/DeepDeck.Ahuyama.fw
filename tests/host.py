@@ -90,7 +90,8 @@ with tempfile.TemporaryDirectory() as tmp:
             'static portMUX_TYPE banner_mux=', 'u8g2_SendBuffer(&u8g2);\n}'))
         run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror',
             '-fsanitize=address,undefined','-fno-sanitize-recover=all',
-            '-I',str(wd),str(root/'tests/dashboard.c'),'-o','dashboard')
+            '-I',str(wd),'-I',str(root/'main'),'-I',str(root/'components/oled/include'),
+            str(root/'tests/dashboard.c'),'-o','dashboard')
         print(run('./dashboard'))
         # Exercise the real scanner, queue handling and diagnostic transitions.
         for header in ('esp_err.h','freertos/queue.h'):

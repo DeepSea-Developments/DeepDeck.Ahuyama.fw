@@ -144,6 +144,7 @@ static struct {int dc;} u8g2_esp32_hal={-1};
 static void mock_frame(void);
 #define u8g2_InitDisplay(...) mock_frame()
 #define u8g2_SetPowerSave(...) mock_frame()
+#define oled_update_contrast(blanked) ((void)0)
 #include "panel.inc"
 static SemaphoreHandle_t xSemaphore;
 static bool pending, irq_low;

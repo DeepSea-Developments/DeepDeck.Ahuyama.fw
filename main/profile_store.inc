@@ -161,6 +161,35 @@ esp_err_t profile_commit(dd_profile *p)
     _lock_release(&writer_lock);
     return e;
 }
+unsigned profile_display(dd_display_settings *out,dd_layer *selected)
+{
+    _lock_acquire(&profile_lock);
+    unsigned i=current_layout;
+    *out=live->display;
+    if(selected)*selected=live->layer[i];
+    _lock_release(&profile_lock);
+    return i;
+}
+uint8_t profile_display_contrast(void)
+{
+    _lock_acquire(&profile_lock);
+    uint8_t percent=dd_display_percent(&live->display);
+    _lock_release(&profile_lock);
+    return percent;
+}
+esp_err_t profile_display_save_contrast(uint8_t percent)
+{
+    if(!dd_display_contrast_ok(percent))return ESP_ERR_INVALID_ARG;
+    dd_profile *p=profile_copy();
+    if(!p)return ESP_ERR_NO_MEM;
+    esp_err_t result=ESP_OK;
+    if(percent!=dd_display_percent(&p->display)){
+        p->display.contrast=percent;
+        result=profile_commit(p);
+    }
+    free(p);
+    return result;
+}
 esp_err_t profile_undo_at(uint32_t revision)
 {
     dd_profile *p=profile_copy();
@@ -183,6 +212,7 @@ void profile_defaults(dd_profile *p)
     memset(p->macro,0,sizeof p->macro);
     memset(p->layer,0,sizeof p->layer);
     memset(p->palette,0,sizeof p->palette);
+    memset(p->display.icons,0,sizeof p->display.icons);
     p->count=DEFAULT_LAYERS;
     memcpy(p->layer,default_layer,sizeof default_layer);
     for(int i=0;i<p->count;i++)p->palette[i].layer_color=(dd_key_color_t){0,40,120};

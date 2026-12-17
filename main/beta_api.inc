@@ -2,6 +2,7 @@
 // Apply only fields the editor actually sent. Preserve the original layer ABI.
 #include "colors.inc"
 #include "deepdeck_tasks.h"
+#include "oled_tasks.h"
 
 static esp_err_t respond_json(httpd_req_t *req, cJSON *value)
 {
@@ -295,9 +296,13 @@ static esp_err_t save_layer_api(httpd_req_t *req)
     dd_profile *data=profile_copy();
     if(!data){cJSON_Delete(obj);return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");}
     valid=!shared || (create && check_shared_layer(obj,data,&l));
+    cJSON *source=cJSON_GetObjectItemCaseSensitive(obj,"duplicate");
+    int from=cJSON_IsString(source)?dd_find(data,source->valuestring):-1;
+    if(source && (!create || shared || from<0))valid=false;
     cJSON_Delete(obj);
-    if(!valid){free(data);return bad_input(req);}
-    esp_err_t result=dd_edit(data,&l,&p,create)?profile_write(req,data):ESP_ERR_INVALID_ARG;
+    if(!valid || !dd_edit(data,&l,&p,create)){free(data);return bad_input(req);}
+    if(from>=0)dd_display_create(&data->display,data->count-1,from);
+    esp_err_t result=profile_write(req,data);
     free(data);
     return apply_result(req,result,l.uuid_str);
 }

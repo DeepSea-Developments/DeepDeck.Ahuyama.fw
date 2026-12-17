@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "display_prefs.h"
 #define MATRIX_ROWS 4
 #define MATRIX_COLS 4
 #define portMUX_INITIALIZER_UNLOCKED 0
@@ -25,9 +26,16 @@ static bool xQueueReceive(unsigned q,uint8_t *value,unsigned wait){
     if(!(pending&q))return false;
     pending&=~q;*value=7;return true;
 }
-static void profile_current(dd_layer *layer){
+static dd_display_settings prefs;
+static unsigned contrast,contrast_calls,glyph_count,fallback;
+static bool symbols;
+static uint8_t profile_display_contrast(void){return dd_display_percent(&prefs);}
+static unsigned profile_display(dd_display_settings *out,dd_layer *layer){
+    *out=prefs;
     strcpy(layer->name,"12345678901234");
     for(int i=0;i<4;i++)for(int j=0;j<4;j++)strcpy(layer->key_map_names[i][j],"123456");
+    if(symbols){strcpy(layer->key_map_names[0][0],"⌘⇧");strcpy(layer->key_map_names[1][2],"🦀");}
+    return 0;
 }
 static void u8g2_ClearBuffer(unsigned *g){memset(used,0,sizeof used);labels=0;}
 static void u8g2_SetFont(unsigned *g,unsigned font){width=font;}
@@ -39,6 +47,7 @@ static void mark(int x,int y,int w,int h){
 }
 static void u8g2_DrawHLine(unsigned *g,int x,int y,int w){mark(x,y,w,1);}
 static void u8g2_DrawStr(unsigned *g,int x,int y,const char *s){
+    if(!strcmp(s,"?"))fallback++;
     if(y==10)strcpy(x?link:bt,s);
     else if(y>30)labels++;
     else if(x==0)strcpy(middle,s);
@@ -46,7 +55,12 @@ static void u8g2_DrawStr(unsigned *g,int x,int y,const char *s){
     mark(x,y-(width==7?10:6),width*strlen(s),width==7?13:8);
 }
 #define u8g2_DrawUTF8 u8g2_DrawStr
-static void u8g2_SendBuffer(unsigned *g){assert(labels==16);frames++;}
+static void u8g2_DrawBitmap(unsigned *g,int x,int y,int w,int h,const uint8_t *data){
+    assert(data && w==1 && h==7);
+    mark(x,y,w*8,h);glyph_count++;
+}
+static void u8g2_SetContrast(unsigned *g,unsigned n){contrast=n;contrast_calls++;}
+static void u8g2_SendBuffer(unsigned *g){if(!symbols)assert(labels==16);frames++;}
 #include "dashboard.inc"
 
 int main(void){
@@ -73,5 +87,37 @@ int main(void){
     wifi_connected_oled("Wi-Fi connecting");
     oled_dashboard(false,true);
     assert(!strcmp(link,"Wi-Fi connecting")&&frames==7);
+    prefs.icons[0]=1;
+    symbols=true;
+    oled_dashboard(false,true);
+    assert(glyph_count==3 && fallback==1);
+    prefs.compact=1;
+    oled_dashboard(true,true);
+    assert(glyph_count==4 && labels<16);
+    oled_feedback("Return Right",600);
+    oled_dashboard(true,false);
+    assert(!strcmp(middle,"Return Right") && glyph_count==4);
+    oled_update_contrast(false);
+    assert(contrast>=200 && contrast_calls==1);
+    oled_update_contrast(false);
+    assert(contrast_calls==1);
+    oled_contrast_preview(10);
+    oled_update_contrast(false);
+    assert(contrast==32);
+    oled_contrast_preview(0);
+    oled_update_contrast(false);
+    assert(contrast>=200);
+    now=UINT32_MAX-200;
+    oled_contrast_preview(100);
+    oled_update_contrast(false);
+    assert(contrast==255);
+    now+=20001;
+    oled_update_contrast(false);
+    assert(contrast<255);
+    unsigned count=contrast_calls;
+    oled_update_contrast(true);
+    oled_update_contrast(false);
+    assert(contrast_calls==count+1);
+    puts("PASS compact dashboard, glyphs, fallback, contrast cancel, rollover and wake");
     puts("PASS independent Bluetooth and Wi-Fi, 16 labels, redraw, bounds and feedback expiry");
 }

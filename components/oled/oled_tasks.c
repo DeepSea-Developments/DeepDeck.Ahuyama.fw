@@ -48,10 +48,44 @@ QueueHandle_t led_recieve_q;
 
 // Status and feedback are copied between tasks. Only the OLED task draws.
 static portMUX_TYPE banner_mux=portMUX_INITIALIZER_UNLOCKED;
+#include "display_glyphs.h"
 static char network[19]="Wi-Fi offline", notice[19];
 static TickType_t notice_until;
 static bool dirty=true;
 static uint8_t locks;
+
+static uint8_t preview_contrast;
+static TickType_t preview_until;
+
+void oled_contrast_preview(uint8_t percent)
+{
+    if(percent && !dd_display_contrast_ok(percent))return;
+    TickType_t deadline=xTaskGetTickCount()+pdMS_TO_TICKS(20000);
+    portENTER_CRITICAL(&banner_mux);
+    preview_contrast=percent;
+    preview_until=deadline;
+    dirty=true;
+    portEXIT_CRITICAL(&banner_mux);
+}
+
+// The panel owner serializes contrast commands with OLED transfers, including
+// while the menu is open. Reapply after I2C recovery and after power save.
+static void oled_update_contrast(bool blanked)
+{
+    static uint8_t applied;
+    if(blanked){applied=0;return;}
+    TickType_t now=xTaskGetTickCount();
+    portENTER_CRITICAL(&banner_mux);
+    if(preview_contrast && (int32_t)(now-preview_until)>=0)preview_contrast=0;
+    uint8_t value=preview_contrast;
+    portEXIT_CRITICAL(&banner_mux);
+    if(!value)value=profile_display_contrast();
+    if(value!=applied){
+        u8g2_SetContrast(&u8g2,32+(value-10)*223/90);
+        applied=value;
+    }
+}
+
 
 void wifi_connected_oled(const char *status)
 {
@@ -95,26 +129,42 @@ void oled_dashboard(bool connected,bool force)
     if(!force)return;
 
     dd_layer selected;
-    profile_current(&selected);
-    // Two-color 128 x 64 display. Status stays in rows 0–15, title and grid in 16–63.
+    dd_display_settings prefs;
+    unsigned index=profile_display(&prefs,&selected);
+    uint8_t icon=prefs.icons[index];
+    // Status stays in rows 0–15, title and grid in 16–63.
     u8g2_ClearBuffer(&u8g2);
     u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
     u8g2_DrawStr(&u8g2,0,10,connected?"BT on":"BT off");
     u8g2_DrawStr(&u8g2,35,10,status);
     u8g2_DrawHLine(&u8g2,0,14,128);
-    if(feedback[0]){
-        u8g2_DrawStr(&u8g2,0,25,feedback);
-    }else{
+    if(feedback[0])u8g2_DrawStr(&u8g2,0,25,feedback);
+    else if(icon)u8g2_DrawBitmap(&u8g2,prefs.compact?60:0,18,1,7,dd_glyphs[icon-1].rows);
+    if(prefs.compact || !feedback[0]){
         u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
-        u8g2_DrawUTF8(&u8g2,0,26,selected.name);
+        int x=icon?10:0;
+        if(prefs.compact){
+            unsigned columns=0;
+            for(const unsigned char *p=(const unsigned char *)selected.name;*p;p++)
+                if((*p&0xc0)!=0x80)columns++;
+            x=(128-7*columns)/2;
+        }
+        oled_text(x,prefs.compact?43:26,selected.name,7);
         u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
-        if(locks&1)u8g2_DrawStr(&u8g2,108,25,"N");
-        if(locks&2)u8g2_DrawStr(&u8g2,115,25,"C");
-        if(locks&4)u8g2_DrawStr(&u8g2,122,25,"S");
+        int y=prefs.compact?60:25;
+        if(locks&1)u8g2_DrawStr(&u8g2,108,y,"N");
+        if(locks&2)u8g2_DrawStr(&u8g2,115,y,"C");
+        if(locks&4)u8g2_DrawStr(&u8g2,122,y,"S");
     }
-    // At most six UTF-8 bytes per label. Each row has a 32 x 9 cell.
-    for(int r=0;r<MATRIX_ROWS;r++)for(int c=0;c<MATRIX_COLS;c++)
-        u8g2_DrawUTF8(&u8g2,32*c,35+9*r,selected.key_map_names[r][c]);
+    if(prefs.compact){
+        char label[]="Layer 00";
+        label[6]+=(index+1)/10;
+        label[7]+=(index+1)%10;
+        u8g2_DrawStr(&u8g2,0,60,label);
+    }else{
+        for(int r=0;r<MATRIX_ROWS;r++)for(int c=0;c<MATRIX_COLS;c++)
+            oled_text(32*c,35+9*r,selected.key_map_names[r][c],5);
+    }
     u8g2_SendBuffer(&u8g2);
 }
 
@@ -164,6 +214,8 @@ static void panel_start(bool blanked)
 	sending = panel != NULL;
 	if (sending) {
 		u8g2_InitDisplay(&u8g2);
+		oled_update_contrast(true);
+		if(sending && !blanked)oled_update_contrast(false);
 		if (!blanked && sending) u8g2_SetPowerSave(&u8g2, 0);
 	}
 	last_check = xTaskGetTickCount();
@@ -183,6 +235,7 @@ bool oled_service(bool blanked)
 			panel_start(blanked);
 		}
 	}
+	if(oled_online())oled_update_contrast(blanked);
 	return oled_online();
 }
 
@@ -502,9 +555,26 @@ void berlinDance(void)
 	}
 }
 
+void oled_default_art(uint8_t *bits)
+{
+    _Static_assert(sizeof bitmap_ahuyama==512,"Built-in second frame is 128 by 32");
+    memset(bits,0,DD_OLED_BYTES);
+    memcpy(bits+16*16,bitmap_ahuyama,sizeof bitmap_ahuyama);
+}
+
 void splashScreen(void)
 {
-	// berlinDance();
+    // Allocation and NVS failures leave the original two-frame splash intact.
+    uint8_t *bits=malloc(DD_OLED_BYTES);
+    if(bits && display_art_read(bits)){
+        u8g2_ClearBuffer(&u8g2);
+        u8g2_DrawBitmap(&u8g2,0,0,16,64,bits);
+        u8g2_SendBuffer(&u8g2);
+        free(bits);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        return;
+    }
+    free(bits);
 
 	u8g2_ClearDisplay(&u8g2);								// Clear display
 	u8g2_ClearBuffer(&u8g2);								// Clear buffer to send information
