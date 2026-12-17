@@ -60,6 +60,8 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddBoolToObject(o,"loginRequired",true);
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
     if(!allowed)return respond_json(req,o);
+    cJSON_AddBoolToObject(o,"oledOnline",oled_online());
+    cJSON_AddBoolToObject(o,"gestureOnline",gesture_online());
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);

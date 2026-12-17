@@ -19,6 +19,7 @@
 
 #include <stdlib.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <string.h>
 #include <assert.h>
@@ -81,7 +82,7 @@ void update_oled(void)
 	battery_percent = get_battery_level();
 #endif
 
-	if (xQueueReceive(layer_recieve_q, &curr_layout, (TickType_t)0))
+	if (layer_recieve_q && xQueueReceive(layer_recieve_q, &curr_layout, (TickType_t)0))
 	{
 
 		erase_area(0, 13, 128, 22);
@@ -102,7 +103,7 @@ void update_oled(void)
 
 		u8g2_SendBuffer(&u8g2);
 	}
-	if (xQueueReceive(led_recieve_q, &current_led, (TickType_t)0))
+	if (led_recieve_q && xQueueReceive(led_recieve_q, &current_led, (TickType_t)0))
 	{
 		erase_area(0, 24, 127, 8);
 		if (CHECK_BIT(current_led, 0) != 0)
@@ -301,12 +302,65 @@ void deinit_oled(void)
 	vTaskDelay(1000 / portTICK_PERIOD_MS);
 	u8g2_ClearDisplay(&u8g2);
 	u8g2_SetPowerSave(&u8g2, 1);
-	i2c_driver_delete(I2C_NUM_0);
+	// The APDS9960 shares the bus until deep sleep.
 }
 
-// initialize oled
-void init_oled(const u8g2_cb_t *rotation)
+static i2c_bus_handle_t panel_bus;
+static i2c_bus_device_handle_t panel;
+static atomic_bool online;
+static bool sending;
+static TickType_t last_check;
+
+bool oled_online(void)
 {
+	return atomic_load(&online);
+}
+
+bool oled_i2c_submit(const uint8_t *data, size_t length)
+{
+	// A failed packet invalidates the frame. Drop the remaining packets
+	// immediately, then reinitialize on the next service interval.
+	if (!sending) return false;
+	if (i2c_bus_write_bytes(panel, NULL_I2C_MEM_ADDR, length, data) == ESP_OK)
+		return true;
+	sending = false;
+	last_check = xTaskGetTickCount();
+	atomic_store(&online, false);
+	return false;
+}
+
+static void panel_start(bool blanked)
+{
+	if (!panel && panel_bus)
+		panel = i2c_bus_device_create(panel_bus, 0x3c, I2C_MASTER_FREQ_HZ);
+	sending = panel != NULL;
+	if (sending) {
+		u8g2_InitDisplay(&u8g2);
+		if (!blanked && sending) u8g2_SetPowerSave(&u8g2, 0);
+	}
+	last_check = xTaskGetTickCount();
+	atomic_store(&online, sending);
+}
+
+bool oled_service(bool blanked)
+{
+	TickType_t now = xTaskGetTickCount();
+	if (now - last_check >= pdMS_TO_TICKS(1000)) {
+		last_check = now;
+		if (oled_online()) {
+			// SSD1306 NOP also checks a static or sleeping display.
+			const uint8_t nop[] = {0x00, 0xe3};
+			oled_i2c_submit(nop, sizeof(nop));
+		} else {
+			panel_start(blanked);
+		}
+	}
+	return oled_online();
+}
+
+void init_oled(const u8g2_cb_t *rotation, i2c_bus_handle_t bus)
+{
+	panel_bus = bus;
 
 	layer_recieve_q = xQueueCreate(32, sizeof(uint8_t));
 	led_recieve_q = xQueueCreate(32, sizeof(uint8_t));
@@ -328,9 +382,7 @@ void init_oled(const u8g2_cb_t *rotation)
 										   u8g2_esp32_i2c_byte_cb, u8g2_esp32_gpio_and_delay_cb); // init u8g2 structure
 
 	u8x8_SetI2CAddress(&u8g2.u8x8, 0x78);
-	u8g2_InitDisplay(&u8g2);	 // send init sequence to the display, display is in sleep mode after this,
-	u8g2_SetPowerSave(&u8g2, 0); // wake up display
-
+	panel_start(false);
 	u8g2_ClearBuffer(&u8g2);
 }
 

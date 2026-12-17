@@ -22,7 +22,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "freertos/timers.h"
+#include <stdatomic.h>
 // HID Ble functions
 #include "hal_ble.h"
 #include "keypress_handles.h"
@@ -30,88 +30,91 @@
 #include "server_nvs.h"
 #include "macro_lookup.h"
 #include "deepdeck_tasks.h"
+#include "menu.h"
 
 TaskHandle_t xGesture;
 
-i2c_bus_handle_t i2c_bus = NULL;
-apds9960_handle_t apds9960 = NULL;
-TimerHandle_t xTimer;
-int timerID = 1;
-bool flag = false;
+static i2c_bus_handle_t sensor_bus;
+static apds9960_handle_t apds9960;
+static atomic_bool sensor_online;
+static TickType_t sensor_last_check;
+static bool interrupt_ready, armed;
+static uint8_t consecutive;
 
-///////////////////////////////////
-void vTimerCallback(TimerHandle_t pxTimer)
-{
-	//	ESP_LOGI(".", "vTimerCallback");
-	flag = true;
-}
-
-//////////////////////////////////
-esp_err_t set_timer(void)
-{
-	xTimer = xTimerCreate("Timer",				// Just a text name, not used by the kernel.
-						  (pdMS_TO_TICKS(750)), // The timer period in ticks.
-						  pdFALSE,				// pdTRUE The timers will auto-reload themselves when they expire.
-						  (void *)timerID,		// Assign each timer a unique id equal to its array index.
-						  vTimerCallback		// Each timer calls the same callback when it expires.
-	);
-
-	if (xTimer == NULL)
-	{
-		ESP_LOGI(".", "The timer was not created");
-		// The timer was not created.
-	}
-	else
-	{
-		// Start the timer.  No block time is specified, and even if one was
-		// it would be ignored because the scheduler has not yet been
-		// started.
-		if (xTimerStart(xTimer, 0) != pdPASS)
-		{
-			ESP_LOGI(".", "The timer could not be set into the Active state");
-			// The timer could not be set into the Active state.
-		}
-	}
-	return ESP_OK;
-}
-///////////////////////////////////
-void IRAM_ATTR gesture_isr_handler(void *arg)
+static void IRAM_ATTR gesture_isr_handler(void *arg)
 {
 	BaseType_t task_woken = pdFALSE;
-	//	uint32_t gpio_num = (uint32_t) arg;
-	//	gpio_intr_disable(gpio_num);
-
 	xSemaphoreGiveFromISR(xSemaphore, &task_woken);
-
-	if (task_woken)
-		portYIELD_FROM_ISR();
+	if (task_woken) portYIELD_FROM_ISR();
 }
-///////////////////////////////////
 
-/**
- * @brief i2c master initialization
- */
+static bool config_interrupt(void)
+{
+	gpio_config_t config = {
+		.intr_type = GPIO_INTR_NEGEDGE,
+		.pin_bit_mask = 1ULL << INTERRUPT_GPIO,
+		.mode = GPIO_MODE_INPUT,
+		.pull_up_en = GPIO_PULLUP_ENABLE,
+	};
+	if (gpio_config(&config) != ESP_OK) return false;
+	esp_err_t ret = gpio_install_isr_service(ESP_INTR_FLAG_DEFAULT);
+	if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) return false;
+	return gpio_isr_handler_add(INTERRUPT_GPIO, gesture_isr_handler, NULL) == ESP_OK;
+}
+
+bool gesture_online(void)
+{
+	return atomic_load(&sensor_online);
+}
+
+static void sensor_offline(void)
+{
+	atomic_store(&sensor_online, false);
+	sensor_last_check = xTaskGetTickCount();
+	armed = false;
+	consecutive = 0;
+}
+
+static void sensor_start(void)
+{
+	if (!apds9960 && sensor_bus)
+		apds9960 = apds9960_create(sensor_bus, APDS9960_I2C_ADDRESS);
+	if (!xSemaphore) xSemaphore = xSemaphoreCreateBinary();
+	if (!interrupt_ready && xSemaphore) interrupt_ready = config_interrupt();
+	if (!interrupt_ready || !apds9960 || apds9960_gesture_init(apds9960) != ESP_OK) {
+		sensor_offline();
+		return;
+	}
+	// Discard any edge from before the reconfiguration.
+	xSemaphoreTake(xSemaphore, 0);
+	// A pending active-low IRQ may not generate another edge. Drain its
+	// FIFO without dispatching input that predates the recovery.
+	if (!gpio_get_level(INTERRUPT_GPIO)) {
+		apds9960_suppress_next_gesture();
+		xSemaphoreGive(xSemaphore);
+	}
+	sensor_last_check = xTaskGetTickCount();
+	atomic_store(&sensor_online, true);
+}
+
 void apds9960_init(i2c_bus_handle_t *i2cbus)
 {
-
-	set_timer();
-	config_interrup_pin();
-	i2c_bus = *i2cbus;
-	apds9960 = apds9960_create(i2c_bus, APDS9960_I2C_ADDRESS);
-
-	apds9960_gesture_init(apds9960);
+	sensor_bus = *i2cbus;
+#ifdef PROXIMITY_WAKE
 	proximity_wake_load();
+#endif
+	sensor_start();
 }
 
-void apds9960_deinit()
+bool gesture_service(void)
 {
-	apds9960_delete(&apds9960);
-	i2c_bus_delete(&i2c_bus);
-}
-
-void apds9960_free()
-{
-	apds9960_gesture_init(apds9960);
+	TickType_t now = xTaskGetTickCount();
+	if (now - sensor_last_check >= pdMS_TO_TICKS(1000)) {
+		sensor_last_check = now;
+		if (!gesture_online()) sensor_start();
+		else if (!apds9960_gesture_ready(apds9960)) sensor_offline();
+	}
+	return gesture_online();
 }
 
 #ifdef PROXIMITY_WAKE
@@ -165,8 +168,6 @@ void gesture_proximity_wake_check(void)
 	 *
 	 * It also means no baseline tracking is needed: something parked in front of
 	 * the sensor simply never arms, and is ignored until it moves away. */
-	static bool armed = false;
-	static uint8_t consecutive = 0;
 
 	if (!proximity_enabled)
 	{
@@ -182,12 +183,12 @@ void gesture_proximity_wake_check(void)
 		return;
 	}
 
-	if (apds9960 == NULL)
-	{
+	uint8_t proximity;
+	if (!gesture_online()) return;
+	if (apds9960_try_proximity(apds9960, &proximity) != ESP_OK) {
+		sensor_offline();
 		return;
 	}
-
-	uint8_t proximity = apds9960_read_proximity(apds9960);
 
 #ifdef PROXIMITY_WAKE_DEBUG
 	/* TEMPORARY. Quiet on an empty desk, since idle sits at 0-2. */
@@ -230,8 +231,13 @@ void read_gesture()
 {
 	uint8_t gesture = 0;
 
-	//			ESP_LOGI("Gesture", "Read Gesture start .......");
-	gesture = apds9960_read_gesture(apds9960);
+	if (!gesture_online()) return;
+	bool in_menu = deepdeck_status == S_SETTINGS;
+	if (apds9960_try_gesture(apds9960, &gesture) != ESP_OK) {
+		sensor_offline();
+		return;
+	}
+	if (in_menu || deepdeck_status == S_SETTINGS || !keyboard_q || !joystick_q) return;
 	if (gesture != APDS9960_NONE)
 	{
 		screensaver_wake();
@@ -297,45 +303,4 @@ void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE])
 	}
 
 	vTaskDelay(5 / portTICK_PERIOD_MS);
-}
-
-////Config Interrup PIN
-void config_interrup_pin(void)
-{
-
-	gpio_num_t interrupt_pin = (gpio_num_t)INTERRUPT_GPIO;
-	gpio_config_t io_conf;
-	io_conf.intr_type = GPIO_INTR_NEGEDGE; // GPIO_INTR_ANYEDGE;//
-	io_conf.pin_bit_mask = (1ULL << INTERRUPT_GPIO);
-	io_conf.mode = GPIO_MODE_INPUT;
-	io_conf.pull_up_en = GPIO_PULLUP_ENABLE; // (gpio_pullup_t) 0;
-	io_conf.pull_down_en = (gpio_pulldown_t)0;
-	gpio_config(&io_conf);
-
-	// install gpio isr service
-	gpio_install_isr_service(ESP_INTR_FLAG_DEFAULT);
-	// hook isr handler for specific gpio pin
-	gpio_isr_handler_add(interrupt_pin, gesture_isr_handler,
-						 (void *)interrupt_pin);
-}
-
-void disable_interrup_pin(void)
-{
-	gpio_num_t interrupt_pin = (gpio_num_t)INTERRUPT_GPIO;
-	// zero-initialize the config structure.
-	gpio_config_t io_conf = {};
-	// disable interrupt
-	io_conf.intr_type = GPIO_INTR_DISABLE;
-	// set as output mode
-	io_conf.mode = GPIO_MODE_DEF_DISABLE;
-	// bit mask of the pins that you want to set,e.g.GPIO18/19
-	io_conf.pin_bit_mask = (1ULL << INTERRUPT_GPIO);
-	// disable pull-down mode
-	io_conf.pull_down_en = 0;
-	// disable pull-up mode
-	io_conf.pull_up_en = 0;
-	// configure GPIO with the given settings
-	gpio_config(&io_conf);
-	gpio_isr_handler_remove(interrupt_pin);
-	gpio_uninstall_isr_service();
 }

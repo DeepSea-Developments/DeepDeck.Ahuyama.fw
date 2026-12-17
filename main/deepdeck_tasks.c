@@ -116,12 +116,24 @@ uint16_t screensaver_get_timeout_sec(void)
 void oled_task(void *pvParameters)
 {
 	deepdeck_status = S_NORMAL; // sSet the status of the screen.
-	ble_connected_oled();
+	if (oled_online()) ble_connected_oled();
 	bool CON_LOG_FLAG = false; // Just because I don't want it to keep logging the same thing a billion times
 	bool oled_powered_down = false;
 
 	while (1)
 	{
+		bool was_online = oled_online();
+		if (!oled_service(deepdeck_status == S_SCREENSAVER)) {
+			// Never trap controls in an invisible settings menu.
+			if (deepdeck_status == S_SETTINGS) deepdeck_status = S_NORMAL;
+			CON_LOG_FLAG = true;
+			vTaskDelay(pdMS_TO_TICKS(100));
+			continue;
+		}
+		if (!was_online) {
+			CON_LOG_FLAG = true;
+			oled_powered_down = deepdeck_status == S_SCREENSAVER;
+		}
 		// The panel has to be awake before anything is drawn, whichever state
 		// we are moving into - the menu and the "waiting for connection" screen
 		// are just as invisible on a powered down OLED as the normal view.
@@ -172,7 +184,6 @@ void oled_task(void *pvParameters)
 			}
 			break;
 		case S_SETTINGS: // Settings mode, showing the internal menu
-			disable_interrup_pin();
 			menu_init();
 
 			vTaskDelay(pdMS_TO_TICKS(200));
@@ -181,9 +192,6 @@ void oled_task(void *pvParameters)
 			ble_connected_oled();
 
 			deepdeck_status = S_NORMAL;
-			// release gesture sensor again
-			// apds9960_free();
-			config_interrup_pin();
 			break;
 		case S_SCREENSAVER:
 			// Power the panel down once, not on every pass of the loop - each
@@ -205,21 +213,15 @@ void gesture_task(void *pvParameters)
 	while (true)
 	{
 
+		if (!gesture_service()) {
+			vTaskDelay(pdMS_TO_TICKS(100));
+			continue;
+		}
 		if (xSemaphoreTake(xSemaphore, 10) == pdTRUE)
 		{
 
-			// Do not send anything if queues are uninitialized
-			if (keyboard_q == NULL || joystick_q == NULL)
-			{
-				ESP_LOGE(TAG, "queues not initialized");
-				continue;
-			}
-
-			// ESP_LOGW("Gesture", "xSemaphore Take");
-			do
-			{
-				vTaskDelay(pdMS_TO_TICKS(10));
-			} while (deepdeck_status == S_SETTINGS);
+			// Drain the sensor in the menu too, but never issue a shortcut.
+			vTaskDelay(pdMS_TO_TICKS(10));
 			read_gesture();
 		}
 		else
@@ -332,7 +334,6 @@ void rgb_leds_task(void *pvParameters)
 		key_led_modes();
 	}
 }
-extern uint8_t gesture_disable_g;
 void encoder_report(void *pvParameters)
 {
 	uint8_t encoder1_status = 0;
@@ -410,10 +411,10 @@ void encoder_report(void *pvParameters)
 		{
 			if (encoder2_status != ENC_IDLE) screensaver_wake();
 
-			if ((encoder2_status != ENC_IDLE) && (!gesture_disable_g))
+			if (encoder2_status != ENC_IDLE)
 			{
 				ESP_LOGI("Encoder 2", "USED");
-				gesture_disable_g = 1;
+				apds9960_suppress_next_gesture();
 			}
 
 			DEEP_SLEEP = false;

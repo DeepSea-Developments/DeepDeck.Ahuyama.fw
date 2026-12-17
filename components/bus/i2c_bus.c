@@ -21,8 +21,9 @@
 #include "esp_log.h"
 #include "i2c_bus.h"
 
-extern esp_err_t i2s_user_lock(void);
-extern esp_err_t i2s_user_unlock(void);
+#ifdef DD_BENCH_USB
+extern esp_err_t dd_bench_i2c_fault(uint8_t address);
+#endif
 
 #define I2C_ACK_CHECK_EN 0x1     /*!< I2C master will check ack from slave*/
 #define I2C_ACK_CHECK_DIS 0x0     /*!< I2C master will not check ack from slave */
@@ -79,13 +80,6 @@ static i2c_bus_t s_i2c_bus[I2C_NUM_MAX];
         return (ret); \
     }
 
-#define I2C_BUS_MUTEX_TAKE_MAX_DELAY(mutex, ret)                                              \
-    if (!xSemaphoreTake(mutex, portMAX_DELAY))                                                \
-    {                                                                                         \
-        ESP_LOGE(TAG, "i2c_bus take mutex timeout, max wait = %"PRIu32"ms", portMAX_DELAY); \
-        return (ret); \
-    }
-
 #define I2C_BUS_MUTEX_GIVE(mutex, ret)              \
     if (!xSemaphoreGive(mutex))                     \
     {                                               \
@@ -102,7 +96,7 @@ inline static bool i2c_config_compare(i2c_port_t port, const i2c_config_t *conf)
 
 i2c_bus_handle_t i2c_bus_create(i2c_port_t port, const i2c_config_t *conf)
 {
-    I2C_BUS_CHECK(port < I2C_NUM_MAX, "I2C port error", NULL);
+    I2C_BUS_CHECK((unsigned)port < I2C_NUM_MAX, "I2C port error", NULL);
     I2C_BUS_CHECK(conf != NULL, "pointer = NULL error", NULL);
     I2C_BUS_CHECK(conf->mode == I2C_MODE_MASTER, "i2c_bus only supports master mode", NULL);
 
@@ -118,15 +112,23 @@ i2c_bus_handle_t i2c_bus_create(i2c_port_t port, const i2c_config_t *conf)
     }
     else
     {
-        s_i2c_bus[port].mutex = xSemaphoreCreateMutex();
+        if (!s_i2c_bus[port].mutex) {
+            s_i2c_bus[port].mutex = xSemaphoreCreateMutex();
+            s_i2c_bus[port].ref_counter = 0;
+        }
         I2C_BUS_CHECK(s_i2c_bus[port].mutex != NULL, "i2c_bus xSemaphoreCreateMutex failed", NULL);
-        s_i2c_bus[port].ref_counter = 0;
     }
 
+    // Serialize a repeated create with active clients. Bus lifetime belongs to app_main.
+    I2C_BUS_MUTEX_TAKE(s_i2c_bus[port].mutex, NULL);
     esp_err_t ret = i2c_driver_reinit(port, conf);
-    I2C_BUS_CHECK(ret == ESP_OK, "init error", NULL);
+    if (ret != ESP_OK) {
+        xSemaphoreGive(s_i2c_bus[port].mutex);
+        return NULL;
+    }
     s_i2c_bus[port].conf_active = *conf;
     s_i2c_bus[port].i2c_port = port;
+    I2C_BUS_MUTEX_GIVE(s_i2c_bus[port].mutex, NULL);
     return (i2c_bus_handle_t)&s_i2c_bus[port];
 }
 
@@ -135,18 +137,21 @@ esp_err_t i2c_bus_delete(i2c_bus_handle_t *p_bus)
     I2C_BUS_CHECK(p_bus != NULL && *p_bus != NULL, "pointer = NULL error", ESP_ERR_INVALID_ARG);
     i2c_bus_t *i2c_bus = (i2c_bus_t *)(*p_bus);
     I2C_BUS_INIT_CHECK(i2c_bus->is_init, ESP_FAIL);
-    I2C_BUS_MUTEX_TAKE_MAX_DELAY(i2c_bus->mutex, ESP_ERR_TIMEOUT);
+    I2C_BUS_MUTEX_TAKE(i2c_bus->mutex, ESP_ERR_TIMEOUT);
 
     /** if ref_counter == 0, de-init the bus**/
     if ((i2c_bus->ref_counter) > 0)
     {
         ESP_LOGW(TAG, "i2c%d is also handled by others ref_counter=%"PRIu32", won't be de-inited", i2c_bus->i2c_port, i2c_bus->ref_counter);
+        I2C_BUS_MUTEX_GIVE(i2c_bus->mutex, ESP_FAIL);
         return ESP_OK;
     }
 
     esp_err_t ret = i2c_driver_deinit(i2c_bus->i2c_port);
-    I2C_BUS_CHECK(ret == ESP_OK, "deinit error", ret);
+    I2C_BUS_MUTEX_GIVE(i2c_bus->mutex, ESP_FAIL);
+    if (ret != ESP_OK) return ret;
     vSemaphoreDelete(i2c_bus->mutex);
+    i2c_bus->mutex = NULL;
     *p_bus = NULL;
     return ESP_OK;
 }
@@ -157,14 +162,15 @@ uint8_t i2c_bus_scan(i2c_bus_handle_t bus_handle, uint8_t *buf, uint8_t num)
     i2c_bus_t *i2c_bus = (i2c_bus_t *)bus_handle;
     I2C_BUS_INIT_CHECK(i2c_bus->is_init, 0);
     uint8_t device_count = 0;
-    I2C_BUS_MUTEX_TAKE_MAX_DELAY(i2c_bus->mutex, 0);
+    I2C_BUS_MUTEX_TAKE(i2c_bus->mutex, 0);
     for (uint8_t dev_address = 1; dev_address < 127; dev_address++)
     {
         i2c_cmd_handle_t cmd = i2c_cmd_link_create();
-        i2c_master_start(cmd);
-        i2c_master_write_byte(cmd, (dev_address << 1) | I2C_MASTER_WRITE, I2C_ACK_CHECK_EN);
-        i2c_master_stop(cmd);
-        esp_err_t ret = i2c_master_cmd_begin(i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT);
+        if (!cmd) break;
+        esp_err_t ret = i2c_master_start(cmd);
+        if (ret == ESP_OK) ret = i2c_master_write_byte(cmd, dev_address << 1, I2C_ACK_CHECK_EN);
+        if (ret == ESP_OK) ret = i2c_master_stop(cmd);
+        if (ret == ESP_OK) ret = i2c_master_cmd_begin(i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT);
 
         if (ret == ESP_OK)
         {
@@ -205,8 +211,11 @@ i2c_bus_device_handle_t i2c_bus_device_create(i2c_bus_handle_t bus_handle, uint8
     i2c_bus_t *i2c_bus = (i2c_bus_t *)bus_handle;
     I2C_BUS_INIT_CHECK(i2c_bus->is_init, NULL);
     i2c_bus_device_t *i2c_device = calloc(1, sizeof(i2c_bus_device_t));
-    I2C_BUS_CHECK(i2c_device != NULL, "calloc memory failed", NULL);
-    I2C_BUS_MUTEX_TAKE_MAX_DELAY(i2c_bus->mutex, NULL);
+    if (!i2c_device) return NULL;
+    if (!xSemaphoreTake(i2c_bus->mutex, I2C_BUS_MUTEX_TICKS_TO_WAIT)) {
+        free(i2c_device);
+        return NULL;
+    }
     i2c_device->dev_addr = dev_addr;
     i2c_device->conf = i2c_bus->conf_active;
 
@@ -226,7 +235,7 @@ esp_err_t i2c_bus_device_delete(i2c_bus_device_handle_t *p_dev_handle)
 {
     I2C_BUS_CHECK(p_dev_handle != NULL && *p_dev_handle != NULL, "Null Device Handle", ESP_ERR_INVALID_ARG);
     i2c_bus_device_t *i2c_device = (i2c_bus_device_t *)(*p_dev_handle);
-    I2C_BUS_MUTEX_TAKE_MAX_DELAY(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
+    I2C_BUS_MUTEX_TAKE(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
     i2c_device->i2c_bus->ref_counter--;
     I2C_BUS_MUTEX_GIVE(i2c_device->i2c_bus->mutex, ESP_FAIL);
     free(i2c_device);
@@ -354,142 +363,82 @@ inline static esp_err_t i2c_master_cmd_begin_with_conf(i2c_port_t i2c_num, i2c_c
 
 esp_err_t i2c_bus_cmd_begin(i2c_bus_device_handle_t dev_handle, i2c_cmd_handle_t cmd)
 {
-    i2s_user_lock();
     I2C_BUS_CHECK(dev_handle != NULL, "device handle error", ESP_ERR_INVALID_ARG);
     I2C_BUS_CHECK(cmd != NULL, "I2C command error", ESP_ERR_INVALID_ARG);
     i2c_bus_device_t *i2c_device = (i2c_bus_device_t *)dev_handle;
     I2C_BUS_INIT_CHECK(i2c_device->i2c_bus->is_init, ESP_ERR_INVALID_STATE);
     I2C_BUS_MUTEX_TAKE(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
-    esp_err_t ret = i2c_master_cmd_begin_with_conf(i2c_device->i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT, &i2c_device->conf);
+    esp_err_t ret = ESP_OK;
+#ifdef DD_BENCH_USB
+    ret = dd_bench_i2c_fault(i2c_device->dev_addr);
+#endif
+    if (ret == ESP_OK) {
+        ret = i2c_master_cmd_begin_with_conf(i2c_device->i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT, &i2c_device->conf);
+    }
     I2C_BUS_MUTEX_GIVE(i2c_device->i2c_bus->mutex, ESP_FAIL);
-    i2s_user_unlock();
     return ret;
+}
+
+// Build the command locally. Only submission touches hardware and takes the
+// shared bus mutex. A failed build never sends a partial packet.
+static esp_err_t transfer(i2c_bus_device_handle_t handle, uint16_t reg, bool wide,
+                          size_t len, uint8_t *rx, const uint8_t *tx)
+{
+    if (!handle || (!rx && !tx) || !len) return ESP_ERR_INVALID_ARG;
+    i2c_bus_device_t *dev = handle;
+    uint8_t address = dev->dev_addr << 1;
+    uint8_t reg_bytes[] = {reg >> 8, reg & 0xff};
+    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+    if (!cmd) return ESP_ERR_NO_MEM;
+
+    esp_err_t err = ESP_OK;
+#define ADD(op) do { if (err == ESP_OK) err = (op); } while (0)
+    if (tx || reg != NULL_I2C_MEM_ADDR) {
+        ADD(i2c_master_start(cmd));
+        ADD(i2c_master_write_byte(cmd, address | I2C_MASTER_WRITE, I2C_ACK_CHECK_EN));
+        if (reg != NULL_I2C_MEM_ADDR) {
+            ADD(i2c_master_write(cmd, reg_bytes + !wide, wide ? 2 : 1, I2C_ACK_CHECK_EN));
+        }
+    }
+    if (rx) {
+        ADD(i2c_master_start(cmd));
+        ADD(i2c_master_write_byte(cmd, address | I2C_MASTER_READ, I2C_ACK_CHECK_EN));
+        ADD(i2c_master_read(cmd, rx, len, I2C_MASTER_LAST_NACK));
+    } else {
+        ADD(i2c_master_write(cmd, (uint8_t *)tx, len, I2C_ACK_CHECK_EN));
+    }
+    ADD(i2c_master_stop(cmd));
+    ADD(i2c_bus_cmd_begin(handle, cmd));
+#undef ADD
+    i2c_cmd_link_delete(cmd);
+    return err;
 }
 
 static esp_err_t i2c_bus_read_reg8(i2c_bus_device_handle_t dev_handle, uint8_t mem_address, size_t data_len, uint8_t *data)
 {
-    i2s_user_lock();
-    I2C_BUS_CHECK(dev_handle != NULL, "device handle error", ESP_ERR_INVALID_ARG);
-    I2C_BUS_CHECK(data != NULL, "data pointer error", ESP_ERR_INVALID_ARG);
-    i2c_bus_device_t *i2c_device = (i2c_bus_device_t *)dev_handle;
-    I2C_BUS_INIT_CHECK(i2c_device->i2c_bus->is_init, ESP_ERR_INVALID_STATE);
-    I2C_BUS_MUTEX_TAKE(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
-    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
-
-    if (mem_address != NULL_I2C_MEM_ADDR)
-    {
-        i2c_master_start(cmd);
-        i2c_master_write_byte(cmd, (i2c_device->dev_addr << 1) | I2C_MASTER_WRITE, I2C_ACK_CHECK_EN);
-        i2c_master_write_byte(cmd, mem_address, I2C_ACK_CHECK_EN);
-    }
-
-    i2c_master_start(cmd);
-    i2c_master_write_byte(cmd, (i2c_device->dev_addr << 1) | I2C_MASTER_READ, I2C_ACK_CHECK_EN);
-    i2c_master_read(cmd, data, data_len, I2C_MASTER_LAST_NACK);
-    i2c_master_stop(cmd);
-    esp_err_t ret = i2c_master_cmd_begin_with_conf(i2c_device->i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT, &i2c_device->conf);
-    i2c_cmd_link_delete(cmd);
-    I2C_BUS_MUTEX_GIVE(i2c_device->i2c_bus->mutex, ESP_FAIL);
-    i2s_user_unlock();
-    return ret;
+    return transfer(dev_handle, mem_address, false, data_len, data, NULL);
 }
 
 esp_err_t i2c_bus_read_reg16(i2c_bus_device_handle_t dev_handle, uint16_t mem_address, size_t data_len, uint8_t *data)
 {
-    i2s_user_lock();
-    I2C_BUS_CHECK(dev_handle != NULL, "device handle error", ESP_ERR_INVALID_ARG);
-    I2C_BUS_CHECK(data != NULL, "data pointer error", ESP_ERR_INVALID_ARG);
-    i2c_bus_device_t *i2c_device = (i2c_bus_device_t *)dev_handle;
-    I2C_BUS_INIT_CHECK(i2c_device->i2c_bus->is_init, ESP_ERR_INVALID_STATE);
-    uint8_t memAddress8[2];
-    memAddress8[0] = (uint8_t)((mem_address >> 8) & 0x00FF);
-    memAddress8[1] = (uint8_t)(mem_address & 0x00FF);
-    I2C_BUS_MUTEX_TAKE(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
-    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
-
-    if (mem_address != NULL_I2C_MEM_ADDR)
-    {
-        i2c_master_start(cmd);
-        i2c_master_write_byte(cmd, (i2c_device->dev_addr << 1) | I2C_MASTER_WRITE, I2C_ACK_CHECK_EN);
-        i2c_master_write(cmd, memAddress8, 2, I2C_ACK_CHECK_EN);
-    }
-
-    i2c_master_start(cmd);
-    i2c_master_write_byte(cmd, (i2c_device->dev_addr << 1) | I2C_MASTER_READ, I2C_ACK_CHECK_EN);
-    i2c_master_read(cmd, data, data_len, I2C_MASTER_LAST_NACK);
-    i2c_master_stop(cmd);
-    esp_err_t ret = i2c_master_cmd_begin_with_conf(i2c_device->i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT, &i2c_device->conf);
-    i2c_cmd_link_delete(cmd);
-    I2C_BUS_MUTEX_GIVE(i2c_device->i2c_bus->mutex, ESP_FAIL);
-
-    i2s_user_unlock();
-    return ret;
+    return transfer(dev_handle, mem_address, true, data_len, data, NULL);
 }
 
 static esp_err_t i2c_bus_write_reg8(i2c_bus_device_handle_t dev_handle, uint8_t mem_address, size_t data_len, const uint8_t *data)
 {
-
-    i2s_user_lock();
-    I2C_BUS_CHECK(dev_handle != NULL, "device handle error", ESP_ERR_INVALID_ARG);
-    I2C_BUS_CHECK(data != NULL, "data pointer error", ESP_ERR_INVALID_ARG);
-    i2c_bus_device_t *i2c_device = (i2c_bus_device_t *)dev_handle;
-    I2C_BUS_INIT_CHECK(i2c_device->i2c_bus->is_init, ESP_ERR_INVALID_STATE);
-    I2C_BUS_MUTEX_TAKE(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
-    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
-    i2c_master_start(cmd);
-    i2c_master_write_byte(cmd, (i2c_device->dev_addr << 1) | I2C_MASTER_WRITE, I2C_ACK_CHECK_EN);
-
-    if (mem_address != NULL_I2C_MEM_ADDR)
-    {
-        i2c_master_write_byte(cmd, mem_address, I2C_ACK_CHECK_EN);
-    }
-
-    i2c_master_write(cmd, (uint8_t *)data, data_len, I2C_ACK_CHECK_EN);
-    i2c_master_stop(cmd);
-    esp_err_t ret = i2c_master_cmd_begin_with_conf(i2c_device->i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT, &i2c_device->conf);
-    i2c_cmd_link_delete(cmd);
-    I2C_BUS_MUTEX_GIVE(i2c_device->i2c_bus->mutex, ESP_FAIL);
-
-    i2s_user_unlock();
-    return ret;
+    return transfer(dev_handle, mem_address, false, data_len, NULL, data);
 }
 
 esp_err_t i2c_bus_write_reg16(i2c_bus_device_handle_t dev_handle, uint16_t mem_address, size_t data_len, const uint8_t *data)
 {
-
-    i2s_user_lock();
-    I2C_BUS_CHECK(dev_handle != NULL, "device handle error", ESP_ERR_INVALID_ARG);
-    I2C_BUS_CHECK(data != NULL, "data pointer error", ESP_ERR_INVALID_ARG);
-    i2c_bus_device_t *i2c_device = (i2c_bus_device_t *)dev_handle;
-    I2C_BUS_INIT_CHECK(i2c_device->i2c_bus->is_init, ESP_ERR_INVALID_STATE);
-    uint8_t memAddress8[2];
-    memAddress8[0] = (uint8_t)((mem_address >> 8) & 0x00FF);
-    memAddress8[1] = (uint8_t)(mem_address & 0x00FF);
-    I2C_BUS_MUTEX_TAKE(i2c_device->i2c_bus->mutex, ESP_ERR_TIMEOUT);
-    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
-    i2c_master_start(cmd);
-    i2c_master_write_byte(cmd, (i2c_device->dev_addr << 1) | I2C_MASTER_WRITE, I2C_ACK_CHECK_EN);
-
-    if (mem_address != NULL_I2C_MEM_ADDR)
-    {
-        i2c_master_write(cmd, memAddress8, 2, I2C_ACK_CHECK_EN);
-    }
-
-    i2c_master_write(cmd, (uint8_t *)data, data_len, I2C_ACK_CHECK_EN);
-    i2c_master_stop(cmd);
-    esp_err_t ret = i2c_master_cmd_begin_with_conf(i2c_device->i2c_bus->i2c_port, cmd, I2C_BUS_TICKS_TO_WAIT, &i2c_device->conf);
-    i2c_cmd_link_delete(cmd);
-    I2C_BUS_MUTEX_GIVE(i2c_device->i2c_bus->mutex, ESP_FAIL);
-    return ret;
-    i2s_user_unlock();
+    return transfer(dev_handle, mem_address, true, data_len, NULL, data);
 }
 
 /**************************************** Private Functions*********************************************/
 static esp_err_t i2c_driver_reinit(i2c_port_t port, const i2c_config_t *conf)
 {
 
-    i2s_user_lock();
-    I2C_BUS_CHECK(port < I2C_NUM_MAX, "i2c port error", ESP_ERR_INVALID_ARG);
+    I2C_BUS_CHECK((unsigned)port < I2C_NUM_MAX, "i2c port error", ESP_ERR_INVALID_ARG);
     I2C_BUS_CHECK(conf != NULL, "pointer = NULL error", ESP_ERR_INVALID_ARG);
 
     if (s_i2c_bus[port].is_init)
@@ -506,21 +455,18 @@ static esp_err_t i2c_driver_reinit(i2c_port_t port, const i2c_config_t *conf)
     s_i2c_bus[port].is_init = true;
     ESP_LOGI(TAG, "i2c%d bus inited", port);
 
-    i2s_user_unlock();
     return ESP_OK;
 }
 
 static esp_err_t i2c_driver_deinit(i2c_port_t port)
 {
 
-    i2s_user_lock();
-    I2C_BUS_CHECK(port < I2C_NUM_MAX, "i2c port error", ESP_ERR_INVALID_ARG);
+    I2C_BUS_CHECK((unsigned)port < I2C_NUM_MAX, "i2c port error", ESP_ERR_INVALID_ARG);
     I2C_BUS_CHECK(s_i2c_bus[port].is_init == true, "i2c not inited", ESP_ERR_INVALID_STATE);
     i2c_driver_delete(port); //always return ESP_OK
     s_i2c_bus[port].is_init = false;
     ESP_LOGI(TAG,"i2c%d bus deinited",port);
 
-    i2s_user_unlock();
     return ESP_OK;
 }
 

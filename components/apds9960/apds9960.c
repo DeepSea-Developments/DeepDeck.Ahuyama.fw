@@ -17,7 +17,7 @@
 #include "apds9960.h"
 #include "esp_log.h"
 #include <string.h>
-#include <string.h>
+#include <stdatomic.h>
 
 #define APDS9960_TIMEOUT_MS_DEFAULT (1000)
 
@@ -48,7 +48,7 @@ typedef struct
 	uint8_t right_cnt;			   /*< counter of right gesture >*/
 } apds9960_dev_t;
 
-static float __powf(const float x, const float y)
+static float apds_powf(const float x, const float y)
 {
 	return (float)(pow((double)x, (double)y));
 }
@@ -56,7 +56,9 @@ static float __powf(const float x, const float y)
 apds9960_handle_t apds9960_create(i2c_bus_handle_t bus, uint8_t dev_addr)
 {
 
+	if (!bus) return NULL;
 	apds9960_dev_t *sens = (apds9960_dev_t *)calloc(1, sizeof(apds9960_dev_t));
+	if (!sens) return NULL;
 	sens->i2c_dev = i2c_bus_device_create(bus, dev_addr,
 										  i2c_bus_get_current_clk_speed(bus));
 	if (sens->i2c_dev == NULL)
@@ -81,7 +83,8 @@ esp_err_t apds9960_delete(apds9960_handle_t *sensor)
 	}
 
 	apds9960_dev_t *sens = (apds9960_dev_t *)(*sensor);
-	i2c_bus_device_delete(&sens->i2c_dev);
+	esp_err_t err = i2c_bus_device_delete(&sens->i2c_dev);
+	if (err != ESP_OK) return err;
 	free(sens);
 	*sensor = NULL;
 
@@ -89,66 +92,57 @@ esp_err_t apds9960_delete(apds9960_handle_t *sensor)
 }
 
 
+bool apds9960_gesture_ready(apds9960_handle_t sensor)
+{
+	apds9960_dev_t *sens = sensor;
+	uint8_t enabled;
+	const uint8_t required = APDS9960_GEN_MASK | APDS9960_PEN_MASK | APDS9960_PON_MASK;
+	return sens && i2c_bus_read_byte(sens->i2c_dev, APDS9960_MODE_ENABLE, &enabled) == ESP_OK &&
+		   (enabled & required) == required && enabled != 0xff;
+}
+
 esp_err_t apds9960_gesture_init(apds9960_handle_t sensor)
 {
-
-	apds9960_enable_gesture_engine(sensor, false);
-	apds9960_enable_proximity_engine(sensor, false);
-	apds9960_enable_color_engine(sensor, false);
-	apds9960_enable_color_interrupt(sensor, false);
-	apds9960_enable_proximity_interrupt(sensor, false);
-	apds9960_enable(sensor, false);
-	apds9960_enable(sensor, true);
-	/* Set default values for ambient light and proximity registers */
-	apds9960_set_adc_integration_time(sensor, DEFAULT_ATIME);
-	apds9960_set_register(sensor, APDS9960_WTIME, DEFAULT_WTIME);
-
-	apds9960_set_register(sensor, APDS9960_PPULSE, DEFAULT_PROX_PPULSE);
-	apds9960_set_register(sensor, APDS9960_POFFSET_UR, DEFAULT_POFFSET_UR);
-	apds9960_set_register(sensor, APDS9960_POFFSET_DL, DEFAULT_POFFSET_DL);
-	apds9960_set_register(sensor, APDS9960_CONFIG1, DEFAULT_CONFIG1);
-
-	apds9960_set_led_drive_boost(sensor, APDS9960_LEDDRIVE_100MA,
-								 APDS9960_LEDBOOST_100PCNT);
-	apds9960_set_proximity_gain(sensor, DEFAULT_PGAIN);
-	apds9960_set_ambient_light_gain(sensor, DEFAULT_AGAIN);
-
-	apds9960_set_proximity_interrupt_threshold(sensor, DEFAULT_PILT,
-											   DEFAULT_PIHT, DEFAULT_PERS);
-
-	apds9960_set_register(sensor, APDS9960_PERS, DEFAULT_PERS);
-	apds9960_set_register(sensor, APDS9960_CONFIG2, DEFAULT_CONFIG2);
-	apds9960_set_register(sensor, APDS9960_CONFIG3, DEFAULT_CONFIG3);
-
-	apds9960_set_light_inthigh_threshold(sensor, DEFAULT_AIHT);
-	apds9960_set_light_intlow_threshold(sensor, DEFAULT_AILT);
-
-	//	apds9960_enable_gesture_interrupt(sensor, true);
-	//	apds9960_clear_interrupt(sensor);
-	/////////
-	apds9960_set_gesture_enter_thresh(sensor, DEFAULT_GPENTH);
-	apds9960_set_gesture_exit_thresh(sensor, DEFAULT_GEXTH);
-	////////
-
-	apds9960_set_gesture_dimensions(sensor, APDS9960_DIMENSIONS_ALL);
-	apds9960_set_gesture_fifo_threshold(sensor, APDS9960_GFIFO_4);
-	apds9960_set_gesture_gain(sensor, APDS9960_GGAIN_4X);
-
-	apds9960_reset_counts(sensor);
-
-	apds9960_set_gesture_waittime(sensor, APDS9960_GWTIME_2_8MS);
-	apds9960_set_gesture_pulse(sensor, APDS9960_GPULSELEN_32US, 8);
-
-	apds9960_enable_proximity_engine(sensor, true);
-	apds9960_enable_proximity_interrupt(sensor, false);
-
-	apds9960_enable_gesture_interrupt(sensor, true);
-	apds9960_set_gesture_Int_Enable(sensor, 1);
-	apds9960_enable_gesture_engine(sensor, true);
-
-	//	return apds9960_enable_gesture_engine(sensor, true);
-
-	return ESP_OK;
+	if (!sensor) return ESP_ERR_INVALID_ARG;
+	// Stop on the first failed transfer. A disconnected part must never
+	// cost a full timeout for every register in the initialization sequence.
+#define SET(op) do { esp_err_t err = (op); if (err != ESP_OK) return err; } while (0)
+	SET(apds9960_enable_gesture_engine(sensor, false));
+	SET(apds9960_enable_proximity_engine(sensor, false));
+	SET(apds9960_enable_color_engine(sensor, false));
+	SET(apds9960_enable_color_interrupt(sensor, false));
+	SET(apds9960_enable_proximity_interrupt(sensor, false));
+	SET(apds9960_enable(sensor, false));
+	SET(apds9960_enable(sensor, true));
+	SET(apds9960_set_adc_integration_time(sensor, DEFAULT_ATIME));
+	SET(apds9960_set_register(sensor, APDS9960_WTIME, DEFAULT_WTIME));
+	SET(apds9960_set_register(sensor, APDS9960_PPULSE, DEFAULT_PROX_PPULSE));
+	SET(apds9960_set_register(sensor, APDS9960_POFFSET_UR, DEFAULT_POFFSET_UR));
+	SET(apds9960_set_register(sensor, APDS9960_POFFSET_DL, DEFAULT_POFFSET_DL));
+	SET(apds9960_set_register(sensor, APDS9960_CONFIG1, DEFAULT_CONFIG1));
+	SET(apds9960_set_led_drive_boost(sensor, APDS9960_LEDDRIVE_100MA, APDS9960_LEDBOOST_100PCNT));
+	SET(apds9960_set_proximity_gain(sensor, DEFAULT_PGAIN));
+	SET(apds9960_set_ambient_light_gain(sensor, DEFAULT_AGAIN));
+	SET(apds9960_set_proximity_interrupt_threshold(sensor, DEFAULT_PILT, DEFAULT_PIHT, DEFAULT_PERS));
+	SET(apds9960_set_register(sensor, APDS9960_PERS, DEFAULT_PERS));
+	SET(apds9960_set_register(sensor, APDS9960_CONFIG2, DEFAULT_CONFIG2));
+	SET(apds9960_set_register(sensor, APDS9960_CONFIG3, DEFAULT_CONFIG3));
+	SET(apds9960_set_light_inthigh_threshold(sensor, DEFAULT_AIHT));
+	SET(apds9960_set_light_intlow_threshold(sensor, DEFAULT_AILT));
+	SET(apds9960_set_gesture_enter_thresh(sensor, DEFAULT_GPENTH));
+	SET(apds9960_set_gesture_exit_thresh(sensor, DEFAULT_GEXTH));
+	SET(apds9960_set_gesture_dimensions(sensor, APDS9960_DIMENSIONS_ALL));
+	SET(apds9960_set_gesture_fifo_threshold(sensor, APDS9960_GFIFO_4));
+	SET(apds9960_set_gesture_gain(sensor, APDS9960_GGAIN_4X));
+	SET(apds9960_set_gesture_waittime(sensor, APDS9960_GWTIME_2_8MS));
+	SET(apds9960_set_gesture_pulse(sensor, APDS9960_GPULSELEN_32US, 8));
+	SET(apds9960_enable_proximity_engine(sensor, true));
+	SET(apds9960_enable_proximity_interrupt(sensor, false));
+	SET(apds9960_enable_gesture_interrupt(sensor, true));
+	SET(apds9960_set_gesture_Int_Enable(sensor, 1));
+	SET(apds9960_enable_gesture_engine(sensor, true));
+#undef SET
+	return apds9960_gesture_ready(sensor) ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t apds9960_set_register(apds9960_handle_t sensor, uint8_t apds_reg,
@@ -279,7 +273,7 @@ esp_err_t apds9960_get_deviceid(apds9960_handle_t sensor, uint8_t *deviceid)
 	esp_err_t ret;
 	uint8_t tmp;
 	ret = i2c_bus_read_byte(sens->i2c_dev, APDS9960_WHO_AM_I_REG, &tmp);
-	*deviceid = tmp;
+	if (ret == ESP_OK) *deviceid = tmp;
 	return ret;
 }
 
@@ -458,8 +452,7 @@ esp_err_t apds9960_enable_gesture_interrupt(apds9960_handle_t sensor, bool en)
 	sens->_enable_t.gen = en;
 	ret = i2c_bus_write_byte(sens->i2c_dev, APDS9960_MODE_ENABLE,
 							 ((sens->_enable_t.gen << 6) | (sens->_enable_t.pien << 5) | (sens->_enable_t.aien << 4) | (sens->_enable_t.wen << 3) | (sens->_enable_t.pen << 2) | (sens->_enable_t.aen << 1) | sens->_enable_t.pon));
-	apds9960_clear_interrupt(sensor);
-	return ret;
+	return ret == ESP_OK ? apds9960_clear_interrupt(sensor) : ret;
 }
 
 esp_err_t apds9960_enable_proximity_engine(apds9960_handle_t sensor, bool en)
@@ -572,7 +565,7 @@ uint16_t apds9960_calculate_color_temperature(apds9960_handle_t sensor,
 	formula = (chromaticity_xc - 0.3320F) / (0.1858F - chromaticity_yc);
 
 	/* Calculate the final CCT */
-	cct = (449.0F * __powf(formula, 3)) + (3525.0F * __powf(formula, 2)) + (6823.3F * formula) + 5520.33F;
+	cct = (449.0F * apds_powf(formula, 3)) + (3525.0F * apds_powf(formula, 2)) + (6823.3F * formula) + 5520.33F;
 
 	/* Return the results in degrees Kelvin */
 	return (uint16_t)cct;
@@ -615,29 +608,28 @@ esp_err_t apds9960_enable_proximity_interrupt(apds9960_handle_t sensor, bool en)
 	sens->_enable_t.pien = en;
 	ret = i2c_bus_write_byte(sens->i2c_dev, APDS9960_MODE_ENABLE,
 							 ((sens->_enable_t.gen << 6) | (sens->_enable_t.pien << 5) | (sens->_enable_t.aien << 4) | (sens->_enable_t.wen << 3) | (sens->_enable_t.pen << 2) | (sens->_enable_t.aen << 1) | sens->_enable_t.pon));
-	apds9960_clear_interrupt(sensor);
-	return ret;
+	return ret == ESP_OK ? apds9960_clear_interrupt(sensor) : ret;
+}
+
+esp_err_t apds9960_try_proximity(apds9960_handle_t sensor, uint8_t *value)
+{
+	apds9960_dev_t *sens = sensor;
+	if (!sens || !value) return ESP_ERR_INVALID_ARG;
+	return i2c_bus_read_byte(sens->i2c_dev, APDS9960_PDATA, value);
 }
 
 uint8_t apds9960_read_proximity(apds9960_handle_t sensor)
 {
-	apds9960_dev_t *sens = (apds9960_dev_t *)sensor;
-	uint8_t data;
-
-	if (i2c_bus_read_byte(sens->i2c_dev, APDS9960_PDATA, &data))
-	{
-		return ESP_FAIL;
-	}
-
-	return data;
+	uint8_t sample;
+	return apds9960_try_proximity(sensor, &sample) == ESP_OK ? sample : 0;
 }
 
 esp_err_t apds9960_set_proximity_interrupt_threshold(apds9960_handle_t sensor,
 													 uint8_t low, uint8_t high, uint8_t persistance)
 {
 	apds9960_dev_t *sens = (apds9960_dev_t *)sensor;
-	i2c_bus_write_byte(sens->i2c_dev, APDS9960_PILT, low);
-	i2c_bus_write_byte(sens->i2c_dev, APDS9960_PIHT, high);
+	if (i2c_bus_write_byte(sens->i2c_dev, APDS9960_PILT, low) != ESP_OK ||
+		i2c_bus_write_byte(sens->i2c_dev, APDS9960_PIHT, high) != ESP_OK) return ESP_FAIL;
 
 	if (persistance > 7)
 	{
@@ -856,7 +848,12 @@ int gesture_far_count_;
 int gesture_state_;
 uint8_t gesture_motion_;
 
-uint8_t gesture_disable_g = 0;
+static atomic_uint suppress_gesture;
+void apds9960_suppress_next_gesture(void)
+{
+	atomic_store(&suppress_gesture, 1);
+}
+
 bool processGestureData(void)
 {
 	uint8_t u_first = 1;
@@ -932,6 +929,9 @@ bool processGestureData(void)
 		}
 	}
 
+	// A single active axis can leave the other pair at zero.
+	if (!(u_first + d_first) || !(u_last + d_last) ||
+		!(l_first + r_first) || !(l_last + r_last)) return false;
 	/* Calculate the first vs. last ratio of up/down and left/right */
 	ud_ratio_first = ((u_first - d_first) * 100) / (u_first + d_first);
 	lr_ratio_first = ((l_first - r_first) * 100) / (l_first + r_first);
@@ -1200,427 +1200,80 @@ void print_gesture(uint8_t gesture)
 	}
 }
 
-uint8_t apds9960_read_gesture(apds9960_handle_t sensor)
+static esp_err_t fifo_valid(apds9960_dev_t *sensor, bool *valid)
 {
-	uint8_t fifo_level = 0;
-	uint8_t fifo_data[128];
-	uint8_t gstatus;
-	int bytes_read = 0;
-	uint8_t motion;
-	uint8_t use_histo = 0;
-	int i;
-	apds9960_dev_t *sens = (apds9960_dev_t *)sensor;
-	unsigned long taskTick_counter = xTaskGetTickCount();
-
-	if (gesture_disable_g)
-	{
-
-		ESP_LOGW("apds9960", "FLUSHING AFTER DISABLED");
-		// flush
-		taskTick_counter = xTaskGetTickCount();
-		while (1)
-		{
-			vTaskDelay(FIFO_PAUSE_TIME / portTICK_RATE_MS);
-			if (apds9960_gesture_valid(sensor))
-			{
-
-				/* Read the current FIFO level */
-				i2c_bus_read_byte(sens->i2c_dev, APDS9960_GFLVL, &fifo_level);
-#if DEBUG
-				// printf("fifo_level %u\r\n", fifo_level);
-#endif
-
-				/* If there's stuff in the FIFO, read it into our data block */
-				if (fifo_level > 0)
-				{
-					memset(fifo_data, 0, sizeof(fifo_data));
-					i2c_bus_read_bytes(sens->i2c_dev, APDS9960_GFIFO_U, (fifo_level * 4), (uint8_t *)fifo_data);
-				}
-				// if ((xTaskGetTickCount() - taskTick_counter) > (500 / portTICK_RATE_MS))
-				// 	break;
-			}
-			else
-				break;
-		}
-		resetGestureParameters();
-		apds9960_gesture_init(sensor);
-
-		gesture_disable_g = 0;
-
-		ESP_LOGW("apds9960", "DISABLED FLUSHED");
-		return APDS9960_NONE;
-	}
-
-	/* Make sure that power and gesture is on and data is valid */
-	if (!apds9960_gesture_valid(sensor))
-	{
-		apds9960_gesture_init(sensor);
-		return APDS9960_NONE;
-	}
-
-	uint8_t histo[7];
-	memset(histo, 0, sizeof(histo));
-
-	/* Keep looping as long as gesture data is valid */
-	resetGestureParameters();
-	taskTick_counter = xTaskGetTickCount();
-
-	while (1)
-	{
-
-		/* Wait some time to collect next batch of FIFO data */
-
-		vTaskDelay(FIFO_PAUSE_TIME / portTICK_RATE_MS);
-
-		/* If we have valid data, read in FIFO */
-		if (apds9960_gesture_valid(sensor))
-		{
-
-			/* Read the current FIFO level */
-			i2c_bus_read_byte(sens->i2c_dev, APDS9960_GFLVL, &fifo_level);
-#if DEBUG
-			// printf("fifo_level %u\r\n", fifo_level);
-#endif
-
-			/* If there's stuff in the FIFO, read it into our data block */
-			if (fifo_level > 0)
-			{
-				memset(fifo_data, 0, sizeof(fifo_data));
-				i2c_bus_read_bytes(sens->i2c_dev, APDS9960_GFIFO_U, (fifo_level * 4), (uint8_t *)fifo_data);
-				bytes_read = (fifo_level * 4);
-#if DEBUG
-				// printf("FIFO Dump: ");
-				// for (i = 0; i < bytes_read; i++)
-				// {
-				// 	printf("%u ", fifo_data[i]);
-				// }
-				// printf("\r\n");
-#endif
-
-				/* If at least 1 set of data, sort the data into U/D/L/R */
-				if (bytes_read >= 4)
-				{
-					for (i = 0; i < bytes_read; i += 4)
-					{
-						gesture_data_.u_data[gesture_data_.index] =
-							fifo_data[i + 0];
-						gesture_data_.d_data[gesture_data_.index] =
-							fifo_data[i + 1];
-						gesture_data_.l_data[gesture_data_.index] =
-							fifo_data[i + 2];
-						gesture_data_.r_data[gesture_data_.index] =
-							fifo_data[i + 3];
-						gesture_data_.index++;
-						gesture_data_.total_gestures++;
-					}
-
-#if DEBUG
-					// printf("Up Data: ");
-					// for (i = 0; i < gesture_data_.total_gestures; i++)
-					// {
-					// 	printf("%u ", gesture_data_.u_data[i]);
-					// }
-					// printf("\r\n");
-#endif
-
-					/* Filter and process gesture data. Decode near/far state */
-					if (processGestureData())
-					{
-						if (decodeGesture())
-						{
-							use_histo = 1;
-							if (gesture_motion_ < 7)
-								if (histo[gesture_motion_] < 255)
-									histo[gesture_motion_]++;
-#if DEBUG
-							//print_gesture(gesture_motion_);
-#endif
-						}
-					}
-
-					/* Reset data */
-					gesture_data_.index = 0;
-					gesture_data_.total_gestures = 0;
-				}
-			}
-			if (((xTaskGetTickCount() - taskTick_counter) > (2000 / portTICK_RATE_MS)))
-			{
-
-				ESP_LOGW("apds9960", "TIMEOUT ,flushing and discarting all");
-				// flush
-				taskTick_counter = xTaskGetTickCount();
-				while (1)
-				{
-					vTaskDelay(FIFO_PAUSE_TIME / portTICK_RATE_MS);
-					if (apds9960_gesture_valid(sensor))
-					{
-
-						/* Read the current FIFO level */
-						i2c_bus_read_byte(sens->i2c_dev, APDS9960_GFLVL, &fifo_level);
-#if DEBUG
-						// printf("fifo_level %u\r\n", fifo_level);
-#endif
-
-						/* If there's stuff in the FIFO, read it into our data block */
-						if (fifo_level > 0)
-						{
-							memset(fifo_data, 0, sizeof(fifo_data));
-							i2c_bus_read_bytes(sens->i2c_dev, APDS9960_GFIFO_U, (fifo_level * 4), (uint8_t *)fifo_data);
-						}
-						// if ((xTaskGetTickCount() - taskTick_counter) > (500 / portTICK_RATE_MS))
-						// 	break;
-					}
-					else
-						break;
-				}
-
-				resetGestureParameters();
-				apds9960_gesture_init(sensor);
-
-				ESP_LOGW("apds9960", "TIMEOUT ,FLUSHED");
-				return APDS9960_NONE;
-			}
-		}
-		else
-		{
-
-			/* Determine best guessed gesture and clean up */
-			vTaskDelay(FIFO_PAUSE_TIME / portTICK_RATE_MS);
-			if (!use_histo)
-			{
-				decodeGesture();
-				motion = gesture_motion_;
-			}
-			else
-			{
-				motion = 0;
-				uint8_t max = 0;
-				for (i = 0; i < 7; i++)
-				{
-					if (histo[i] > max)
-					{
-						motion = i;
-						max = histo[i];
-					}
-				}
-			}
-
-#if DEBUG
-			// printf("END:\r\n");
-			// print_gesture(motion);
-#endif
-			resetGestureParameters();
-			apds9960_gesture_init(sensor);
-			return motion;
-		}
-	}
-}
-uint8_t apds9960_read_gesture2(apds9960_handle_t sensor)
-{
-	uint8_t toRead;
-	uint8_t buf[256];
-	unsigned long taskTick_counter = 0;
-	uint8_t gestureReceived;
-	apds9960_dev_t *sens = (apds9960_dev_t *)sensor;
-	uint8_t scan_counter = 0;
-	uint8_t far_count = 0;
-	uint8_t near_count = 0;
-
-	while (1)
-	{
-		int up_down_diff = 0;
-		int left_right_diff = 0;
-		gestureReceived = 0;
-		//		ESP_LOGI(":", "......");
-		if (!apds9960_gesture_valid(sensor) || scan_counter > 10)
-		{
-			gestureReceived = APDS9960_NONE;
-			//			ESP_LOGI(":", "sen_gvalid[%d]  scan_counter[%d]  ",
-			//					sens->_gstatus_t.gvalid, scan_counter);
-			apds9960_reset_counts(sensor);
-			apds9960_gesture_init(sensor);
-
-			return gestureReceived;
-		}
-
-		vTaskDelay(10 / portTICK_RATE_MS);
-		i2c_bus_read_byte(sens->i2c_dev, APDS9960_GFLVL, &toRead);
-		i2c_bus_read_bytes(sens->i2c_dev, APDS9960_GFIFO_U, toRead, buf);
-
-		ESP_LOGW(":", "toRead %u", toRead);
-#ifdef DEBUG_APDS9960
-		ESP_LOGE(".", "raw values  for sacan(%d)", (scan_counter + 1));
-		ESP_LOGI(":", "UP[%d]  DOWN[%d]  RIGHT[%d]  LEFT[%d]", buf[0], buf[1],
-				 buf[2], buf[3]);
-#endif
-		if (abs((int)buf[0] - (int)buf[1]) > 13)
-		{
-			up_down_diff += (int)buf[0] - (int)buf[1];
-#ifdef DEBUG_APDS9960
-			ESP_LOGI(":", "up_down_diff = %d", up_down_diff);
-#endif
-		}
-
-		if (abs((int)buf[2] - (int)buf[3]) > 13)
-		{
-			left_right_diff += (int)buf[2] - (int)buf[3];
-#ifdef DEBUG_APDS9960
-			ESP_LOGI(":", "left_right_diff = %d", left_right_diff);
-#endif
-		}
-		/*
-				if (abs((int)buf[0] - (int)buf[1]) > 13)
-				{
-					up_down_diff += (int)buf[0] - (int)buf[1];
-		#ifdef DEBUG_APDS9960
-					ESP_LOGI(":", "up_down_diff = %d", up_down_diff);
-		#endif
-				}
-
-				if (abs((int)buf[2] - (int)buf[3]) > 13)
-				{
-					left_right_diff += (int)buf[2] - (int)buf[3];
-		#ifdef DEBUG_APDS9960
-					ESP_LOGI(":", "left_right_diff = %d", left_right_diff);
-		#endif
-				}
-		#ifdef DEBUG_APDS9960
-				ESP_LOGE(".", "----------------");
-				ESP_LOGI(":", "up_down_diff=%d  	left_right_diff=%d", up_down_diff,
-						 left_right_diff);
-				ESP_LOGI(":", "up_cnt=%d  			down_cnt=%d", sens->up_cnt,
-						 sens->down_cnt);
-				ESP_LOGI(":", "left_cnt=%d  		right_cnt=%d", sens->left_cnt,
-						 sens->right_cnt);
-				ESP_LOGI(":", "far_count=%d  		near_count=%d", far_count, near_count);
-		#endif
-
-				if (up_down_diff != 0)
-				{
-
-					if (up_down_diff < 0)
-					{
-
-						if (sens->down_cnt > 0)
-						{
-
-							gestureReceived = APDS9960_UP;
-						}
-						else
-						{
-							//					ESP_LOGI("*", "up_cnt++");
-							sens->up_cnt++;
-						}
-					}
-					else if (up_down_diff > 0)
-					{
-
-						if (sens->up_cnt > 0)
-						{
-
-							gestureReceived = APDS9960_DOWN;
-						}
-						else
-						{
-							//					ESP_LOGI("*", "down_cnt++");
-							sens->down_cnt++;
-						}
-					}
-				}
-
-				if (left_right_diff != 0)
-				{
-					if (left_right_diff < 0)
-					{
-						if (sens->right_cnt > 0)
-						{
-							gestureReceived = APDS9960_LEFT;
-						}
-						else
-						{
-							//					ESP_LOGI("*", "lef++");
-							sens->left_cnt++;
-						}
-					}
-					else if (left_right_diff > 0)
-					{
-						if (sens->left_cnt > 0)
-						{
-							gestureReceived = APDS9960_RIGHT;
-						}
-						else
-						{
-							//					ESP_LOGI("*", "right++");
-							sens->right_cnt++;
-						}
-					}
-				}
-
-				// check far and near gesture
-				if ((((int)buf[0] - (int)buf[1]) < 50) && (left_right_diff < 30))
-					near_count++;
-				else
-					far_count++;
-
-				if ((gestureReceived == 0) && (sens->down_cnt > 3) && (far_count >= 3) && (buf[0] < 200) & (buf[1] < 200))
-					gestureReceived = APDS9960_FAR;
-
-				if ((gestureReceived == 0) && (near_count >= 5) && (buf[0] > 200) && (buf[1] > 200))
-					gestureReceived = APDS9960_NEAR;
-
-					*/
-
-		ESP_LOGW(":", "up_down_diff = %d	left_right_diff = %d", up_down_diff, left_right_diff);
-		// if (up_down_diff != 0 || left_right_diff != 0 || near_count >= 1 || far_count >= 1)
-		if (up_down_diff != 0 || left_right_diff != 0)
-		{
-			taskTick_counter = xTaskGetTickCount();
-		}
-
-		if ((left_right_diff > 30) && (abs(up_down_diff) < abs(left_right_diff)))
-		{
-			gestureReceived = APDS9960_RIGHT;
-		}
-		else if ((left_right_diff < -30) && (abs(up_down_diff) < abs(left_right_diff)))
-		{
-			gestureReceived = APDS9960_LEFT;
-		}
-		else
-		{
-			gestureReceived = APDS9960_NONE;
-		}
-		/*
-		 #ifdef DEBUG_APDS9960
-		ESP_LOGE(".", "new values  for sacan(%d)", (scan_counter + 1));
-		ESP_LOGW(":", "up_down_diff=%d			left_right_diff=%d", up_down_diff,
-				 left_right_diff);
-		ESP_LOGW(":", "up_cnt=%d				down_cnt=%d", sens->up_cnt, sens->down_cnt);
-		ESP_LOGW(":", "left_cnt=%d				right_cnt=%d", sens->left_cnt,
-				 sens->right_cnt);
-		ESP_LOGW(":", "far_count=%d				near_count=%d", far_count, near_count);
-		 #endif
-		 */
-		if (gestureReceived || ((xTaskGetTickCount() - taskTick_counter) > (300 / portTICK_RATE_MS)))
-		{
-
-			apds9960_reset_counts(sensor);
-			vTaskDelay(pdMS_TO_TICKS(200));
-			apds9960_gesture_init(sensor);
-			return gestureReceived;
-		}
-		scan_counter++;
-	}
+	uint8_t status;
+	// GSTATUS bit 1 indicates lost samples. Never decode a partial gesture.
+	if (!sensor || i2c_bus_read_byte(sensor->i2c_dev, APDS9960_GSTATUS, &status) != ESP_OK ||
+		(status & 2)) return ESP_FAIL;
+	*valid = (status & 1) != 0;
+	return ESP_OK;
 }
 
 bool apds9960_gesture_valid(apds9960_handle_t sensor)
 {
+	bool valid;
+	return fifo_valid(sensor, &valid) == ESP_OK && valid;
+}
 
-	uint8_t data;
-	apds9960_dev_t *sens = (apds9960_dev_t *)sensor;
-	i2c_bus_read_byte(sens->i2c_dev, APDS9960_GSTATUS, &data);
-	sens->_gstatus_t.gfov = (data >> 1) & 0x01;
-	sens->_gstatus_t.gvalid = data & 0x01;
-	return sens->_gstatus_t.gvalid;
+esp_err_t apds9960_try_gesture(apds9960_handle_t sensor, uint8_t *motion)
+{
+	apds9960_dev_t *sens = sensor;
+	if (!sens || !motion) return ESP_ERR_INVALID_ARG;
+	*motion = APDS9960_NONE;
+	resetGestureParameters();
+	uint8_t counts[7] = {0};
+	uint8_t best = APDS9960_NONE;
+	const TickType_t start = xTaskGetTickCount();
+	bool discard = atomic_exchange(&suppress_gesture, 0);
+	bool valid;
+
+	if (fifo_valid(sens, &valid) != ESP_OK) return ESP_FAIL;
+	while (valid) {
+		// Both decoding and draining (after a knob movement) are bounded.
+		if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(2000)) return ESP_ERR_TIMEOUT;
+		vTaskDelay(pdMS_TO_TICKS(FIFO_PAUSE_TIME));
+		if (fifo_valid(sens, &valid) != ESP_OK) return ESP_FAIL;
+		if (!valid) break;
+
+		uint8_t level;
+		if (i2c_bus_read_byte(sens->i2c_dev, APDS9960_GFLVL, &level) != ESP_OK || level > 32)
+			return ESP_FAIL;
+		if (!level) continue;
+		uint8_t data[32 * 4];
+		if (i2c_bus_read_bytes(sens->i2c_dev, APDS9960_GFIFO_U, 4 * level, data) != ESP_OK)
+			return ESP_FAIL;
+		if (discard) continue;
+
+		for (size_t i = 0; i < level; ++i) {
+			gesture_data_.u_data[i] = data[4 * i];
+			gesture_data_.d_data[i] = data[4 * i + 1];
+			gesture_data_.l_data[i] = data[4 * i + 2];
+			gesture_data_.r_data[i] = data[4 * i + 3];
+		}
+		gesture_data_.total_gestures = level;
+		if (processGestureData() && decodeGesture() && gesture_motion_ < sizeof(counts))
+			counts[gesture_motion_]++;
+		gesture_data_.total_gestures = 0;
+	}
+
+	if (!discard) {
+		for (uint8_t i = 1; i < sizeof(counts); ++i)
+			if (counts[i] > counts[best]) best = i;
+		if (!best && decodeGesture()) best = gesture_motion_;
+	}
+
+	resetGestureParameters();
+	// Reporting an action requires a complete read and a working sensor.
+	if (apds9960_gesture_init(sensor) != ESP_OK) return ESP_FAIL;
+	if (!atomic_exchange(&suppress_gesture, 0)) *motion = best;
+	return ESP_OK;
+}
+
+uint8_t apds9960_read_gesture(apds9960_handle_t sensor)
+{
+	uint8_t motion;
+	return apds9960_try_gesture(sensor, &motion) == ESP_OK ? motion : APDS9960_NONE;
 }
 
 esp_err_t apds9960_set_gesture_pulse(apds9960_handle_t sensor,

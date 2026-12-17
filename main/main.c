@@ -83,36 +83,10 @@
 // plugin functions
 static config_data_t config;
 
-// xSemaphore for i2C shared resource
+// Gesture interrupt signal. Bus ownership is managed by i2c_bus.
 SemaphoreHandle_t xSemaphore = NULL;
 SemaphoreHandle_t Wifi_initSemaphore = NULL;
 
-#define USER_CHECK(a, str, ret)                                                   \
-	if (!(a))                                                                     \
-	{                                                                             \
-		ESP_LOGE("MAIN", "%s:%d (%s):%s", __FILE__, __LINE__, __FUNCTION__, str); \
-		return (ret);                                                             \
-	}
-
-SemaphoreHandle_t user_i2c_mutex = NULL;
-esp_err_t i2s_user_lock(void)
-{
-
-	// ESP_LOGW("MAIN", "i2c_user_lock");
-	USER_CHECK(user_i2c_mutex != NULL, "mutex handle invalid", ESP_ERR_INVALID_ARG);
-	BaseType_t ret = xSemaphoreTake(user_i2c_mutex, portMAX_DELAY);
-	USER_CHECK(pdTRUE == ret, "Take semaphore failed", ESP_FAIL);
-	return ret;
-}
-
-esp_err_t i2s_user_unlock(void)
-{
-	// ESP_LOGW("MAIN", "i2s_user_unlock");
-	USER_CHECK(user_i2c_mutex != NULL, "mutex handle invalid", ESP_ERR_INVALID_ARG);
-	BaseType_t ret = xSemaphoreGive(user_i2c_mutex);
-	USER_CHECK(pdTRUE == ret, "Give semaphore failed", ESP_FAIL);
-	return ret;
-}
 /**
  * @brief Main tasks of ESP32. This is a tasks with priority level 1.
  *
@@ -121,8 +95,6 @@ esp_err_t i2s_user_unlock(void)
 
 void app_main()
 {
-	xSemaphore = xSemaphoreCreateBinary();
-
 	// Reset the rtc GPIOS
 	rtc_matrix_deinit();
 	// Setup keys matrix
@@ -175,6 +147,10 @@ void app_main()
 	halBLEInit(1, 1, 1, 0);
 	ESP_LOGI("HIDD", "MAIN finished...");
 
+#ifdef DD_BENCH_USB
+	extern void bench_i2c_start(void);
+	bench_i2c_start();
+#endif
 	// init i2c
 	int i2c_master_port = I2C_MASTER_NUM;
 	i2c_config_t conf = {
@@ -190,13 +166,6 @@ void app_main()
 	};
 	i2c_bus_handle_t i2c_bus = i2c_bus_create(i2c_master_port, &conf);
 
-	user_i2c_mutex = xSemaphoreCreateMutex();
-	if (user_i2c_mutex == NULL)
-	{
-		ESP_LOGE("MAIN", "%s:%d (%s):%s", __FILE__, __LINE__, __FUNCTION__, "user_i2c_mutex failed");
-		while (1)
-			vTaskDelay(pdMS_TO_TICKS(200));
-	}
 	// activate gesture
 #ifdef GESTURE_ENABLE
 	apds9960_init(&i2c_bus);
@@ -207,10 +176,12 @@ void app_main()
 
 	// activate oled
 #ifdef OLED_ENABLE
-	init_oled(ROTATION);
+	init_oled(ROTATION, i2c_bus);
 
-	splashScreen();
-	vTaskDelay(pdMS_TO_TICKS(1000));
+	if (oled_online()) {
+		splashScreen();
+		vTaskDelay(pdMS_TO_TICKS(1000));
+	}
 
 	xTaskCreate(oled_task, "oled task", MEM_OLED_TASK, NULL, PRIOR_OLED_TASK, &xOledTask);
 	ESP_LOGI("Oled", "initialized");

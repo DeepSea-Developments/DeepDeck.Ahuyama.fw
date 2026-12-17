@@ -32,6 +32,21 @@ with tempfile.TemporaryDirectory() as tmp:
         run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',
             '--coverage','-fsanitize=address,undefined','-fno-sanitize-recover=all',
             '-I',str(wd),'-I',str(root/'main'),str(root/'tests/unit.c'),'-o','unit')
+        # Compile the real I²C drivers and display callbacks against a fake bus.
+        for header in ('driver/i2c.h','freertos/FreeRTOS.h','freertos/semphr.h','esp_log.h'):
+            (wd/header).parent.mkdir(exist_ok=True)
+            (wd/header).touch()
+        (wd/'panel.inc').write_text(
+            extract('components/oled/oled_tasks.c','static i2c_bus_handle_t panel_bus;', 'return oled_online();\n}')+
+            extract('components/oled/u8g2_esp32_hal.c','uint8_t u8g2_esp32_i2c_byte_cb(', '} // u8g2_esp32_i2c_byte_cb'))
+        (wd/'sensor.inc').write_text(
+            extract('main/gesture_handles.c','static i2c_bus_handle_t sensor_bus;', 'static uint8_t consecutive;')+
+            extract('main/gesture_handles.c','bool gesture_online(void)', 'return gesture_online();\n}'))
+        run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',
+            '-Wno-unused-variable','-fsanitize=address,undefined','-fno-sanitize-recover=all',
+            '-I',str(wd),'-I',str(root/'components/bus/include'),'-I',str(root/'components/apds9960/include'),
+            str(root/'tests/peripherals.c'),'-lm','-o','peripherals')
+        print(run('./peripherals'))
         print(run('./unit'))
         for section in run('gcov','-b','unit.gcno').split('\n\n'):
             if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h')):

@@ -10,10 +10,8 @@
 #include "freertos/task.h"
 
 static const char *TAG = "u8g2_hal";
-static const unsigned int I2C_TIMEOUT_MS = 1000;
 
 static spi_device_handle_t handle_spi;		// SPI handle.
-static i2c_cmd_handle_t handle_i2c;		// I2C handle.
 static u8g2_esp32_hal_t u8g2_esp32_hal; 	// HAL state data.
 
 #undef ESP_ERROR_CHECK
@@ -28,8 +26,6 @@ static u8g2_esp32_hal_t u8g2_esp32_hal; 	// HAL state data.
 		}                                          \
 	} while (0);
 
-extern esp_err_t i2s_user_lock(void);
-extern esp_err_t i2s_user_unlock(void);
 
 /*
  * Initialze the ESP32 HAL.
@@ -118,68 +114,39 @@ uint8_t u8g2_esp32_spi_byte_cb(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void 
  */
 uint8_t u8g2_esp32_i2c_byte_cb(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr)
 {
-	ESP_LOGD(TAG, "i2c_cb: Received a msg: %d, arg_int: %d, arg_ptr: %p", msg, arg_int, arg_ptr);
-
-	switch (msg)
-	{
-	case U8X8_MSG_BYTE_SET_DC:
-	{
-		if (u8g2_esp32_hal.dc != U8G2_ESP32_HAL_UNDEFINED)
-		{
-			gpio_set_level(u8g2_esp32_hal.dc, arg_int);
-		}
-		break;
-	}
-
+	// SSD1306 CAD sends one control byte plus at most 24 data bytes per packet.
+	// Stage the bytes in the display task. Never hold a lock, a command handle
+	// or a pointer to u8g2's stack across callbacks.
+	static uint8_t bytes[25];
+	static size_t used;
+	static bool started;
+	switch (msg) {
 	case U8X8_MSG_BYTE_INIT:
-	{
-		if (u8g2_esp32_hal.sda == U8G2_ESP32_HAL_UNDEFINED ||
-			u8g2_esp32_hal.scl == U8G2_ESP32_HAL_UNDEFINED)
-		{
-			break;
-		}
-
-		break;
-	}
-
-	case U8X8_MSG_BYTE_SEND:
-	{
-		uint8_t *data_ptr = (uint8_t *)arg_ptr;
-		ESP_LOG_BUFFER_HEXDUMP(TAG, data_ptr, arg_int, ESP_LOG_VERBOSE);
-
-		while (arg_int > 0)
-		{
-			ESP_ERROR_CHECK(i2c_master_write_byte(handle_i2c, *data_ptr, ACK_CHECK_EN));
-			data_ptr++;
-			arg_int--;
-		}
-		break;
-	}
-
+		started = false;
+		return 1;
+	case U8X8_MSG_BYTE_SET_DC:
+		if (u8g2_esp32_hal.dc != U8G2_ESP32_HAL_UNDEFINED)
+			gpio_set_level(u8g2_esp32_hal.dc, arg_int);
+		return 1;
 	case U8X8_MSG_BYTE_START_TRANSFER:
-	{
-
-		i2s_user_lock();
-		uint8_t i2c_address = u8x8_GetI2CAddress(u8x8);
-		handle_i2c = i2c_cmd_link_create();
-		ESP_LOGD(TAG, "Start I2C transfer to %02X.", i2c_address >> 1);
-		ESP_ERROR_CHECK(i2c_master_start(handle_i2c));
-		ESP_ERROR_CHECK(i2c_master_write_byte(handle_i2c, i2c_address | I2C_MASTER_WRITE, ACK_CHECK_EN));
-		break;
-	}
-
-	case U8X8_MSG_BYTE_END_TRANSFER:
-	{
-
-		i2s_user_unlock();
-		ESP_LOGD(TAG, "End I2C transfer.");
-		ESP_ERROR_CHECK(i2c_master_stop(handle_i2c));
-			ESP_ERROR_CHECK(i2c_master_cmd_begin(I2C_MASTER_NUM, handle_i2c, pdMS_TO_TICKS(I2C_TIMEOUT_MS)));
-			i2c_cmd_link_delete(handle_i2c);
-			break;
+		used = 0;
+		started = true;
+		return 1;
+	case U8X8_MSG_BYTE_SEND:
+		if (!started || !arg_ptr || arg_int > sizeof(bytes) - used) {
+			started = false;
+			return 0;
 		}
+		memcpy(bytes + used, arg_ptr, arg_int);
+		used += arg_int;
+		return 1;
+	case U8X8_MSG_BYTE_END_TRANSFER:
+		if (!started) return 0;
+		started = false;
+		return used && oled_i2c_submit(bytes, used);
+	default:
+		return 0;
 	}
-	return 0;
 } // u8g2_esp32_i2c_byte_cb
 
 /*

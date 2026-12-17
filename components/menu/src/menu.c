@@ -523,6 +523,7 @@ uint8_t menu_selection2(u8g2_t *u8g2, menu_t current_menu)
 
     for (;;)
     {
+      if (!oled_service(false)) return 0;
       if (menu_event == MENU_SELECT)
       {
         ESP_LOGI("MENU", "select");
@@ -545,6 +546,7 @@ uint8_t menu_selection2(u8g2_t *u8g2, menu_t current_menu)
         u8sl_Prev(&u8sl);
         break;
       }
+      vTaskDelay(pdMS_TO_TICKS(10));
     }
     menu_event = MENU_NONE;
   }
@@ -564,6 +566,7 @@ void menu_screen()
   while (true)
   {
     selection = menu_selection2(&u8g2, menu_array[current_menu]);
+    if (!oled_online()) return;
     if (selection == 0)
     {
       current_menu = prev_menu;

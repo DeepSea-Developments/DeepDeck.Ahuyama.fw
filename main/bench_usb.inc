@@ -4,6 +4,47 @@
 #include "esp_wifi.h"
 extern void bench_start_hotspot(void);
 extern void bench_net_fault(bool lease);
+#include <stdatomic.h>
+#include "esp_attr.h"
+#include "esp_system.h"
+
+// Test-only transfer faults, scoped to the selected peripheral. No NVS writes.
+// The next-boot request is consumed once, even if this firmware is restarted.
+static RTC_NOINIT_ATTR uint32_t boot_i2c;
+#define BENCH_I2C_MAGIC 0x1c2c2a30u
+static atomic_uint i2c_fault_mask;
+static atomic_uint i2c_started;
+
+static void bench_i2c_set(unsigned mask)
+{
+    atomic_store(&i2c_started,xTaskGetTickCount());
+    atomic_store(&i2c_fault_mask,mask);
+}
+
+void bench_i2c_start(void)
+{
+    if (esp_reset_reason()==ESP_RST_SW && (boot_i2c & ~3u)==BENCH_I2C_MAGIC)
+        bench_i2c_set(boot_i2c & 3u);
+    boot_i2c=0;
+}
+
+// Called while holding the bus lock, in place of submitting to ESP-IDF.
+esp_err_t dd_bench_i2c_fault(uint8_t address)
+{
+    unsigned mask=atomic_load(&i2c_fault_mask);
+    if (!mask) return ESP_OK;
+    if (xTaskGetTickCount()-atomic_load(&i2c_started)>=pdMS_TO_TICKS(45000)) {
+        atomic_store(&i2c_fault_mask,0);
+        return ESP_OK;
+    }
+    if (address==0x3c && (mask & 1u)) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        return ESP_ERR_TIMEOUT;
+    }
+    if (address==APDS9960_I2C_ADDRESS && (mask & 2u)) return ESP_FAIL;
+    return ESP_OK;
+}
+
 // Fixed readback of the 16 LED transmit words on the original ESP32.
 // Each GRB pixel consists of 24 pulses, a one has a longer high interval.
 static void bench_led_frame(void)
@@ -83,6 +124,17 @@ static void bench_task(void *unused)
         }
         line[len]=0;
         if(!strcmp(line,"DD STOP")) break;
+        if(len==8 && !memcmp(line,"DD I2C ",7) && line[7]>='0' && line[7]<='3'){
+            bench_i2c_set(line[7]-'0');
+            printf("DD I2C %c\n",line[7]);
+        }
+        if(len==12 && !memcmp(line,"DD I2CBOOT ",11) && line[11]>='0' && line[11]<='3'){
+            boot_i2c=BENCH_I2C_MAGIC | (line[11]-'0');
+            printf("DD I2CBOOT %c\n",line[11]);
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(80));
+            esp_restart();
+        }
         if(!strcmp(line,"DD NOIP") || !strcmp(line,"DD REJECT")){
             printf("DD NET TEST\n");
             fflush(stdout);
@@ -128,5 +180,6 @@ static void bench_task(void *unused)
         fflush(stdout);
         len=0;
     }
+    bench_i2c_set(0);
     vTaskDelete(NULL);
 }

@@ -13,6 +13,7 @@
 #include <freertos/queue.h>
 #include <esp_log.h>
 #include "u8g2.h"
+#include "i2c_bus.h"
 
 // rotation defines
 #define LANDSCAPE U8G2_R0
@@ -25,7 +26,10 @@ extern u8g2_t u8g2; // a structure which will contain all the data for one displ
 /** @brief Setup the oled screen
  * @param rotation - Set rotation
  * */
-void init_oled(const u8g2_cb_t *rotation);
+void init_oled(const u8g2_cb_t *rotation, i2c_bus_handle_t bus);
+bool oled_online(void);
+// Only the OLED task may service the panel, including while in a menu.
+bool oled_service(bool blanked);
 
 /** @brief deinitialize the oled screen
  * */

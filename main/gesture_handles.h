@@ -30,43 +30,12 @@
 extern TaskHandle_t xGesture;
 extern TaskHandle_t xOledTask;
 extern SemaphoreHandle_t xSemaphore;
-//extern dd_layer *key_layouts;
 
-extern apds9960_handle_t apds9960;
-
-//interrup callback to handle apds9960 pint interrup
-void IRAM_ATTR gesture_isr_handler(void *arg);
-
-//software timer to block gesture detection ehile using right rotary encoder
-esp_err_t set_timer(void);
-
-
-
-/**
- * @brief How to process encoder activity
- *
- * @param
- * @return
- *      - gesture_state_t: TODO
- */
-void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE]);
-
-
-
-void apds9960_test_gesture();
-// deinit apds9960 sensor - delete sensor for i2c bus
-void apds9960_deinit();
-// test to free apds9960 after Ole-menu-config
-void apds9960_free();
-// Config and startup  gesture sensor
-//void apds9960_init();
+bool gesture_online(void);
+bool gesture_service(void);
 void apds9960_init(i2c_bus_handle_t *i2cbus);
-// read  apds9960 gesture
-void read_gesture();
-//configure interrup input pin for gesture detection
-void config_interrup_pin(void);
-void disable_interrup_pin(void);
-
+void read_gesture(void);
+void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE]);
 
 void proximity_wake_set(bool enabled, uint8_t threshold);
 void proximity_wake_get(bool *enabled, uint8_t *threshold);
