@@ -34,6 +34,7 @@ jobs:
       - run: python tools/test_editor.py
       - run: python tools/test_macros.py
       - run: python tools/test_layers.py
+      - run: python tools/test_history.py
       - uses: actions/upload-artifact@v4
         with:
           name: editor

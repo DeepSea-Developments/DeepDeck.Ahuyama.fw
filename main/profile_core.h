@@ -76,7 +76,7 @@ static inline bool dd_known(const dd_profile *p,uint16_t k)
 static inline bool dd_share_code(const dd_profile *p,uint16_t code,bool needed[DD_LIMIT_MACRO])
 {
     if(!code || dd_usage(code) || (code>=168 && code<=174) ||
-       (code>=240 && code<=250) || (code>=400 && code<=402))return true;
+       (code>=240 && code<=255) || (code>=400 && code<=402))return true;
     for(int i=0;i<p->macros;i++)if(code==p->macro[i].keycode){
         needed[i]=true;
         return true;

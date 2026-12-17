@@ -2,6 +2,7 @@
   import {Wifi, Monitor, Download, ShieldCheck, Bluetooth, Eye, EyeOff, ChevronDown, Moon, Hand} from '@lucide/svelte'
   import type {Editor} from './state.svelte'
   import Diagnostics from './Diagnostics.svelte'
+  import History from './History.svelte'
   import {downloadBackup,wifiValid,request,load} from './api'
   let {e}:{e:Editor}=$props()
   let ssid=$state(''), pass=$state(''), reveal=$state(false)
@@ -159,6 +160,7 @@
       <input hidden type="file" bind:this={picker} aria-label="Backup file" accept=".ddp" onchange={()=>{begin('Restore backup',picker.files?.[0]);picker.value=''}}/>
       <button class="neutral" disabled={blocked} onclick={()=>picker.click()}>Import backup</button>
     </div>
+    <History {e} preview={file=>begin('Restore backup',file)}/>
     {#if problem}<p class="warn" role="alert">{problem}</p>{/if}
     <p>The deck retains the previous save across restarts. Each new save replaces that undo slot.</p>
     <div class="backup">
