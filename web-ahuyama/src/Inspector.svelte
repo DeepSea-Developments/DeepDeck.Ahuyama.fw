@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp } from '@lucide/svelte'
   import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
+  import {chordName} from './macros'
   import {motions,named,type Editor} from './state.svelte'
   let {editor:e,back}:{editor:Editor,back:()=>void}=$props()
   let results=$derived(e.catalog.filter(a=>(e.category==='All'||a.group===e.category)&&
-    (a.name+' '+a.group+' '+a.code).toLowerCase().includes(e.query.trim().toLowerCase())))
+    (a.name+' '+a.group+' '+a.code+(a.chord?' '+chordName(a.chord):'')).toLowerCase().includes(e.query.trim().toLowerCase())))
   let list:HTMLElement
   function step(delta:number){
     if(e.selection.kind==='key')e.select({kind:'key',index:(e.selection.index+16+delta)%16})
@@ -35,7 +36,7 @@
     </div>
     <div class="spread current">
       <div><h2>{e.current.name}</h2>
-        {#if e.current.chord}<small>{e.current.chord.map(code=>action(code).name).join(' + ')}</small>
+        {#if e.current.chord}<small>{chordName(e.current.chord)}</small>
         {:else}<small>{e.current.group} · {e.current.code}</small>{/if}
       </div>
       {#if e.key}
@@ -61,8 +62,12 @@
   <div class="actions" bind:this={list}>
     {#each results as a (a.code)}
       {@const Icon=a.icon}
-      <button aria-pressed={e.code===a.code} onclick={()=>e.assign(a.code)}>
-        {#if Icon}<Icon size={16}/>{/if}{a.name}{#if e.code===a.code}<Check size={14}/>{/if}
+      <button aria-label={a.name} aria-pressed={e.code===a.code} onclick={()=>e.assign(a.code)}>
+        {#if Icon}<Icon size={16}/>{/if}
+        {#if a.chord}
+          <span class="shortcut">{a.name}<small>{chordName(a.chord)}</small></span>
+        {:else}{a.name}{/if}
+        {#if e.code===a.code}<Check size={14}/>{/if}
       </button>
     {:else}
       <div class="empty">No matching actions. <button class="small" onclick={()=>e.resetSearch()}>Clear filters</button></div>
@@ -83,4 +88,6 @@
   .wave-grid small {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .wave-grid button:is(:hover,[aria-pressed=true]) {background:var(--selected);border-color:var(--accent);color:var(--accent)}
   p {font-size:13px;line-height:1.5}
+  .shortcut{display:grid;text-align:left;min-width:0;padding-block:5px}
+  .shortcut small{font-size:11px;overflow-wrap:anywhere}
 </style>

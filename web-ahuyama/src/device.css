@@ -36,6 +36,7 @@
   .ocean .paint label{gap:5px}
 }
 @container design (max-width:375px){
+  .ocean header nav button{font-size:11px;padding-inline:0}
   .ocean .paint,.ocean .paint label,.ocean .paint button{font-size:12px;gap:5px}
 }
 

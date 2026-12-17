@@ -1,7 +1,7 @@
 <script lang="ts">
   import {tick} from 'svelte'
   import {Bluetooth, Cpu, Wifi, Layers, Sun, LayoutGrid, Keyboard, ChevronDown,
-    LogOut, RefreshCw, Tag, PencilLine, ArrowRight, Settings, Palette} from '@lucide/svelte'
+    LogOut, RefreshCw, Tag, PencilLine, ArrowRight, Settings, Palette, Command} from '@lucide/svelte'
   import type {Slot} from './deck'
   import {num,type Editor,type Page} from './state.svelte'
   import Hardware from './Hardware.svelte'
@@ -9,6 +9,7 @@
   import Inspector from './Inspector.svelte'
   import Lighting from './Lighting.svelte'
   import LayerList from './Layers.svelte'
+  import Macros from './Macros.svelte'
   import Device from './Device.svelte'
   import Mark from './Mark.svelte'
   let {editor:e}:{editor:Editor}=$props()
@@ -39,6 +40,7 @@
   <nav aria-label="Pages">
     <button aria-current={e.page==='Home'?'page':undefined} onclick={()=>nav('Home')}><LayoutGrid size={17}/>Home</button>
     <button aria-current={e.edit?'page':undefined} onclick={()=>nav('Keymap')}><Keyboard size={18}/>Keymap</button>
+    <button aria-current={e.page==='Macros'?'page':undefined} onclick={()=>nav('Macros')}><Command size={17}/>Macros</button>
     <button aria-current={e.page==='Lighting'?'page':undefined} onclick={()=>nav('Lighting')}><Palette size={17}/>Lighting</button>
     <button aria-current={e.page==='Device'?'page':undefined} onclick={()=>nav('Device')}><Settings size={17}/>Device</button>
   </nav>
@@ -81,6 +83,8 @@
   </div></header>
   {#if e.page==='Device'}
     <Device {e}/>
+  {:else if e.page==='Macros'}
+    <Macros {e}/>
   {:else}
   <main class:lighting={e.page==='Lighting'}>
     <section class="bay" bind:this={controls}>

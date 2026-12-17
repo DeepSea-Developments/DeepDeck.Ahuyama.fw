@@ -57,7 +57,7 @@
   </main>
 {:else}
   <View editor={e}/>
-  {#if e.error&&!e.pending}
+  {#if e.error&&!e.pending&&!(e.page==='Macros'&&e.dirty&&!e.stale)}
     <div class="banner" role="alert">{e.error}
        {#if e.lightState==='failed'&&!e.stale}<button onclick={()=>e.retryLights()}>Retry</button>{/if}
       <button disabled={e.busy} onclick={()=>e.guard(()=>e.connect())}>Reload</button>
@@ -67,12 +67,12 @@
 {/if}
 <dialog class="ocean" bind:this={confirm} oncancel={ev=>{ev.preventDefault();if(!e.busy)e.pending=null}}>
   <h2>Save changes?</h2>
-  <p>{e.edit?'You edited '+e.layer?.name+'.':e.page==='Device'?'You changed display settings.':'You changed lighting settings.'}</p>
+  <p>{e.edit?'You edited '+e.layer?.name+'.':e.page==='Macros'?(e.macroError||'You changed a macro.'):e.page==='Device'?'You changed display settings.':'You changed lighting settings.'}</p>
   {#if e.error}<p role="alert">{e.error}</p>{/if}
   <div class="decide">
     <button disabled={e.busy} onclick={()=>e.pending=null}>Cancel</button>
     <button class="neutral" disabled={e.busy} onclick={()=>e.discard()}>Discard</button>
-    <button class="cta" disabled={e.busy||e.stale} onclick={()=>e.save()}>Save</button>
+    <button class="cta" disabled={e.busy||e.stale||(e.page==='Macros'&&!!e.macroError)} onclick={()=>e.save()}>Save</button>
   </div>
 </dialog>
 <style>

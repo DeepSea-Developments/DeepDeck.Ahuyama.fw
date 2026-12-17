@@ -63,6 +63,42 @@ static void reboot(void){
     free(live);live=NULL;current_layout=0;recovery=false;
     assert(profile_init()==ESP_OK && dd_valid(live));
 }
+static void exercise_macro_edits(void){
+    dd_profile *p=profile_copy();assert(p);
+    p->layer[0].key_map[0][0]=500;
+    for(unsigned i=0;i<ENCODER_SIZE;i++){
+        p->layer[0].right_encoder_map[i]=500;
+        p->layer[0].left_encoder_map[i]=500;
+    }
+    assert(!profile_commit(p));
+    free(p);
+    // Change the saved Ctrl+C macro in place, remove the first key, then clear it.
+    // Each press and encoder tap must resolve the live ID, even after restart.
+    for(unsigned length=2;;length--){
+        p=profile_copy();assert(p);
+        p->macro[0]=(dd_saved_macro){.keycode=500,.length=length,.name="Edited"};
+        if(length)p->macro[0].key[length-1]=4;
+        if(length==2)p->macro[0].key[0]=225;
+        assert(!profile_commit(p));free(p);
+        reboot();
+        dd_layer l;profile_current(&l);
+        dd_chord key=dd_resolve(l.key_map[0][0],dd_macros_list);
+        assert(key.length==length);
+        uint8_t out[REPORT_LEN],expected[REPORT_LEN]={0};
+        if(length)expected[2]=4;
+        if(length==2)expected[0]=2;
+        dd_held held={0};held.slot[0]=key;
+        assert(dd_compose(&held,NULL,out)&&!memcmp(out,expected,sizeof out));
+        memset(&held,0,sizeof held);
+        for(unsigned i=0;i<ENCODER_SIZE;i++){
+            assert(l.left_encoder_map[i]==500&&l.right_encoder_map[i]==500);
+            dd_chord tap=dd_resolve(l.right_encoder_map[i],dd_macros_list);
+            assert(tap.length==length&&dd_compose(&held,&tap,out)&&!memcmp(out,expected,sizeof out));
+        }
+        if(!length)break;
+    }
+    puts("PASS edited, shortened and empty macros on keys and knobs after reboot");
+}
 static void exercise_reports(void){
     uint8_t out[REPORT_LEN];dd_held held={0};
     dd_macros_lst_t table=dd_macros_list;
@@ -290,6 +326,8 @@ int main(void){
     profile_defaults(p);p->macro[0].length=13;assert(profile_commit(p)!=0);
     profile_defaults(p);p->macros=0;p->layer[0].key_map[0][0]=500;assert(profile_commit(p)!=0);
     assert(profile_commit(NULL)==ESP_ERR_NO_MEM);
-    free(p);free(live);
+    free(p);
+    exercise_macro_edits();
+    free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
 }

@@ -50,11 +50,15 @@ class Bridge(BaseHTTPRequestHandler):
             if not 0<n<=8192 or self.headers.get_content_type()!=mime:return self.reply(400)
             payload=self.rfile.read(n)
             obj=None if binary else json.loads(payload)
+            if self.path=='/api/macros' and set(obj)!={'keycode','name','key'}:return self.reply(400)
             if self.path=='/api/pair' and obj.get('remember') is not False:return self.reply(400)
             if self.path.startswith('/api/led') and not set(obj)<={'mode','brightness','color','S','speed'}:return self.reply(400)
             if self.path=='/api/proximity' and not set(obj)<={'enabled','threshold','timeout'}:return self.reply(400)
         headers={'Content-Type':self.headers.get_content_type()}
-        if 'If-Match' in self.headers:headers['If-Match']=self.headers['If-Match']
+        if 'If-Match' in self.headers:
+            tag=self.headers['If-Match']
+            if not re.fullmatch(r'"[0-9]{1,10}"',tag):return self.reply(400)
+            headers['If-Match']=tag
         session=SimpleCookie(self.headers.get('Cookie','')).get(self.server.key)
         if session and self.server.sid and secrets.compare_digest(session.value,self.server.sid):
             headers['Cookie']=self.server.token

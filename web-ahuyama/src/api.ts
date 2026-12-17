@@ -1,5 +1,6 @@
 import {currentEffect,payload,type Effect,type Bank,type Wake} from './lighting'
-import {standard, rows, waves, knobActions, type Layer, type Action} from './deck'
+import {waves, rows, knobActions, type Layer} from './deck'
+import {macroData, sameMacro, type MacroList, type Macro} from './macros'
 
 export type Health = {
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
@@ -7,8 +8,7 @@ export type Health = {
   testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
 }
-type Macro = {name:string,keycode:number,key:number[]}
-export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake, catalog:Action[]}
+export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake} & ReturnType<typeof macroData>
 export class Locked extends Error {}
 export const stale = 'Settings changed on the deck. Reload before editing further.'
 
@@ -26,6 +26,7 @@ export async function request<T>(path:string, method='GET', body?:unknown, revis
     })
     if(response.status===412||response.status===409)throw Error(stale)
     if(response.status===403)throw new Locked(path==='pair'?'Check the six digits or request a new code.':'Approval expired. Sign in again.')
+    if(response.status===409||response.status===412)throw Error(stale)
     if(!response.ok)throw Error('DeepDeck returned '+response.status+'. Check the connection and settings.')
     return await response.json()
   }catch(error){
@@ -67,20 +68,32 @@ export async function load():Promise<Snapshot>{
   if(names.data.length!==first.layers||new Set(names.data.map(l=>l.uuid)).size!==first.layers)throw Error(stale)
   const layers:Layer[]=[]
   for(const {uuid} of names.data)layers.push(await readLayer(uuid))
-  const {macros}=await request<{macros:Macro[]}>('macros')
-  const catalog:Action[]=[...standard]
-  if(macros.length!==first.macros)throw Error(stale)
-  for(const {name,keycode,key} of macros){
-    if(!name||!validCode(keycode)||!Array.isArray(key)||catalog.some(a=>a.code===keycode))throw Error('Invalid shortcut data.')
-    catalog.push({name,code:keycode,group:'Shortcuts',chord:key.filter(Boolean)})
-  }
+  const data=macroData(await request<MacroList>('macros'))
+  if(data.macros.length!==first.macros)throw Error(stale)
   const led=await readLights()
   const wake=await request<Wake>('proximity')
   const {brightness}=led
   if(!Number.isInteger(brightness)||brightness<0||brightness>100)throw Error('Invalid brightness.')
   const last=await health()
   if(last.revision!==first.revision)throw Error(stale)
-  return {health:last,layers,catalog,led,wake,management}
+  return {health:last,layers,...data,led,wake,management}
+}
+
+export async function saveMacro(draft:Macro,create:boolean,revision:number){
+  await checkRevision(revision)
+  // An interrupted response may follow a successful commit. Verify before offering a retry.
+  let failure:unknown
+  try{
+    await request('macros',create?'POST':'PUT',draft,revision)
+  }catch(err){
+    if(err instanceof Locked||(err instanceof Error&&err.message===stale))throw err
+    failure=err
+  }
+  const data=macroData(await request<MacroList>('macros'))
+  const h=await health()
+  if(h.revision===revision)throw failure||Error('Macro was not saved. Try again.')
+  if(h.revision!==revision+1||h.macros!==data.macros.length||!data.macros.some(m=>sameMacro(m,draft)))throw Error(stale)
+  return {...data,health:h}
 }
 
 export async function saveLayer(next:Layer, previous:Layer, revision:number){

@@ -7,6 +7,12 @@ static esp_err_t macro_api(httpd_req_t *req)
     if(req->method==HTTP_GET){
         dd_macros_lst_t list=nvs_get_macros_lst();
         cJSON *o=cJSON_CreateObject(), *rows=cJSON_AddArrayToObject(o,"macros");
+        cJSON *limits=cJSON_AddObjectToObject(o,"limits");
+        cJSON_AddNumberToObject(limits,"slots",DD_LIMIT_MACRO);
+        cJSON_AddNumberToObject(limits,"keys",MACRO_LEN);
+        cJSON_AddNumberToObject(limits,"nameBytes",USER_MACRO_NAME_LEN-1);
+        cJSON_AddNumberToObject(limits,"minId",MACRO_BASE_VAL);
+        cJSON_AddNumberToObject(limits,"maxId",MACRO_HOLD_MAX_VAL);
         for(size_t i=0;i<list.size;i++){
             dd_macros *m=&list.item[i];
             cJSON *row=cJSON_CreateObject();

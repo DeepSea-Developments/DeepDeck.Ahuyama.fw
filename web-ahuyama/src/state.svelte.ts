@@ -1,6 +1,7 @@
 import {action, directions, encoder, keys, label, type Slot, type Motion, knobActions} from './deck'
 import {currentEffect,type Effect,type Wake} from './lighting'
-export type Page='Home'|'Keymap'|'Lighting'|'Device'
+import {macroProblem,sameMacro,type Macro} from './macros'
+export type Page='Home'|'Keymap'|'Lighting'|'Device'|'Macros'
 import * as api from './api'
 
 const PREVIEW_MS=85
@@ -17,6 +18,26 @@ export class Editor {
   layer=$state<api.Snapshot['layers'][number]>(undefined!)
   health=$derived(this.snapshot?.health)
   catalog=$derived(this.snapshot?.catalog)
+  macro=$state<Macro>()
+  savedMacro=$derived(this.snapshot?.macros.find(m=>m.keycode===this.macro?.keycode))
+  macroError=$derived(this.macro&&this.snapshot?macroProblem(this.macro,this.snapshot.limits):'')
+  private get nextId(){
+    const {limits,macros}=this.snapshot
+    if(macros.length<limits.slots){
+      for(let id=limits.minId;id<=limits.maxId;id++)if(!macros.some(m=>m.keycode===id))return id
+    }
+    return undefined
+  }
+  get canCreate(){return this.nextId!==undefined}
+  chooseMacro(id?:number){
+    this.guard(()=>{
+      if(id===undefined){
+        const keycode=this.nextId
+        if(keycode===undefined)return
+        this.macro={keycode,name:'',key:[]}
+      }else this.macro=structuredClone(this.snapshot.macros.find(m=>m.keycode===id))
+    })
+  }
   page=$state<Page>('Home')
   edit=$derived(this.page==='Keymap')
   light=$state<Effect>(undefined!)
@@ -97,6 +118,7 @@ export class Editor {
   code=$derived(this.selection.kind==='gesture'?this.layer.gesture_map[this.selection.direction]:this.selection.kind==='knob'?encoder(this.layer,this.selection.side)[this.selection.motion]:this.key!.key_code)
   current=$derived(action(this.code,this.catalog))
   dirty=$derived(!!this.snapshot&&(
+    (this.page==='Macros'&&this.macro&&(this.savedMacro?!sameMacro(this.macro,this.savedMacro):!!(this.macro.name||this.macro.key.length)))||
     JSON.stringify(this.layer)!==JSON.stringify(this.snapshot.layers[this.active])||
     this.lightState==='syncing'||this.lightState==='failed'||
     JSON.stringify(this.wake)!==JSON.stringify(this.snapshot.wake)))
@@ -168,11 +190,14 @@ export class Editor {
     }))
   }
   save(){
-    if(!this.dirty||this.stale)return
+    if(!this.dirty||this.stale||this.page==='Macros'&&this.macroError)return
     if(this.change){this.afterSave=()=>this.finish();this.retryLights();return}
     return this.run(async()=>{
       const old=this.snapshot
-      if(this.page==='Device'){
+      if(this.page==='Macros'){
+        const result=await api.saveMacro($state.snapshot(this.macro!),!this.savedMacro,old.health.revision)
+        this.snapshot={...old,...result}
+      }else if(this.page==='Device'){
         const result=await api.saveWake(this.wake,old.wake,old.health.revision)
         this.snapshot={...old,...result}
         this.wake=structuredClone(result.wake)
@@ -192,6 +217,8 @@ export class Editor {
     clearTimeout(this.lightTimer)
     this.change=this.previewed=this.afterSave=undefined
     this.lightState='idle'
+    this.macro=structuredClone(this.savedMacro??this.snapshot.macros[0])
+    if(this.page==='Macros'&&!this.stale)this.error=''
     this.layer=structuredClone(this.snapshot.layers[this.active])
     this.light=currentEffect(this.snapshot.led)
     this.wake=structuredClone(this.snapshot.wake)
