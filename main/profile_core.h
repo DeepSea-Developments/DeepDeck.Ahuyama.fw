@@ -1,5 +1,5 @@
 #pragma once
-// Pointer-free, fixed-width little-endian Ahuyama profile. Version 2 is
+// Pointer-free, fixed-width little-endian Ahuyama profile. Version 3 is
 // deliberately independent of credentials, radio bonds and diagnostic state.
 #include <stddef.h>
 #include <stdint.h>
@@ -10,6 +10,8 @@
 #define DD_LIMIT_MACRO 40
 #define DD_EFFECTS 15
 #define DD_V1_BYTES 4228
+#define DD_V2_BYTES 4368
+#include "program_bank.h"
 static inline bool dd_mode(unsigned id) { return id<DD_EFFECTS && id!=6 && id!=7; }
 typedef struct {
     uint16_t keycode, key[MACRO_LEN];
@@ -27,10 +29,17 @@ typedef struct {
     // v1 CRC is consumed before migration. v2 originally zeroed these four bytes.
     union { uint32_t old_crc; uint32_t gestures; };
     rgb_mode_t effects[DD_EFFECTS];
+    dd_program_bank programs;
+    uint8_t behaviors[1024];
     uint32_t crc;
 } dd_profile;
 _Static_assert(offsetof(dd_profile,effects)==DD_V1_BYTES, "Keep v1 byte layout");
-_Static_assert(sizeof(dd_profile)==4368, "Update schema and migration");
+_Static_assert(offsetof(dd_profile,programs)==DD_V2_BYTES-4,"Keep v2 byte layout");
+_Static_assert(sizeof(dd_profile)==7520, "Update schema and migration");
+static inline unsigned dd_program_size(const dd_profile *p,unsigned i)
+{
+    return p->programs.length[i];
+}
 static inline uint32_t dd_crc(const dd_profile *p, size_t bytes)
 {
     uint32_t crc=UINT32_MAX;
@@ -44,7 +53,7 @@ static inline uint32_t dd_crc(const dd_profile *p, size_t bytes)
 static inline void dd_seal(dd_profile *p, uint32_t generation)
 {
     p->magic=DD_MAGIC;
-    p->version=2;
+    p->version=3;
     p->bytes=sizeof(*p);
     p->generation=generation;
     if (dd_mode(p->led.mode)) p->effects[p->led.mode]=p->led;
@@ -98,7 +107,7 @@ static inline bool dd_share_dependencies(const dd_profile *p,const dd_layer *l,b
 }
 static inline bool dd_valid(const dd_profile *p)
 {
-    if (!dd_wave_valid(p->gestures) || p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=sizeof(*p) ||
+    if (!dd_wave_valid(p->gestures) || p->magic!=DD_MAGIC || p->version!=3 || p->bytes!=sizeof(*p) ||
         p->crc!=dd_crc(p,offsetof(dd_profile,crc)) || !p->count || p->count>MAX_LAYER ||
         p->macros>DD_LIMIT_MACRO || p->enabled>1 || p->threshold<5 ||
         p->threshold>40 || !dd_mode(p->led.mode) ||
@@ -106,6 +115,13 @@ static inline bool dd_valid(const dd_profile *p)
     for (unsigned i=0;i<DD_EFFECTS;i++) {
         const rgb_mode_t *v=&p->effects[i];
         if (dd_mode(i) && (v->mode!=i || v->brightness>100 || v->S>100 || v->V!=100 || !v->speed)) return false;
+    }
+    unsigned pos=0;
+    for(unsigned i=0;i<DD_LIMIT_MACRO;i++){
+        unsigned n=dd_program_size(p,i);
+        if(n && (i>=p->macros || p->macro[i].length || n>DD_PROGRAM_BYTES-pos ||
+                 !dd_program_valid(p->programs.data+pos,n)))return false;
+        pos+=n;
     }
     for (int i=0;i<p->macros;i++) {
         const dd_saved_macro *m=&p->macro[i];
@@ -162,8 +178,26 @@ static inline bool dd_decode(dd_profile *p,size_t n)
         if (p->magic!=DD_MAGIC || p->version!=1 || p->bytes!=n ||
             p->old_crc!=dd_crc(p,offsetof(dd_profile,old_crc)) || !dd_seed_effects(p)) return false;
         dd_seal(p,p->generation);
+    } else if(n==DD_V2_BYTES){
+        uint32_t crc;
+        memcpy(&crc,(uint8_t*)p+n-4,4);
+        if(p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=n || crc!=dd_crc(p,n-4))return false;
+        memset((uint8_t*)p+n-4,0,sizeof *p-n+4);
+        dd_seal(p,p->generation);
     } else if (n!=sizeof *p) return false;
     return dd_valid(p);
+}
+// A removed ID must have no assignments. dd_valid verifies every layer.
+static inline bool dd_remove_macro(dd_profile *p,unsigned i)
+{
+    if(i>=p->macros)return false;
+    if(!dd_program_set(&p->programs,i,NULL,0))return false;
+    unsigned last=--p->macros;
+    memmove(p->macro+i,p->macro+i+1,(last-i)*sizeof *p->macro);
+    memset(p->macro+last,0,sizeof *p->macro);
+    memmove(p->programs.length+i,p->programs.length+i+1,(last-i)*sizeof(uint16_t));
+    p->programs.length[last]=0;
+    return true;
 }
 static inline bool dd_edit(dd_profile *p,const dd_layer *l,const dd_palette *colors,bool create)
 {

@@ -342,6 +342,14 @@ int main(void){
     reboot();assert(!recovery && profile_revision()==1);
     exercise_reports();
     dd_profile prior=*live;
+    prior.version=2;prior.bytes=DD_V2_BYTES;
+    uint32_t crc_v2=dd_crc(&prior,DD_V2_BYTES-4);
+    memset(&prior.programs,0xff,sizeof prior.programs);
+    memcpy((uint8_t*)&prior+DD_V2_BYTES-4,&crc_v2,4);
+    prior.gestures^=1;assert(!dd_decode(&prior,DD_V2_BYTES));prior.gestures^=1;
+    assert(dd_decode(&prior,DD_V2_BYTES) && prior.version==3);
+    assert(!memcmp(&prior,live,sizeof prior));
+    puts("PASS v2 profile migration, CRC and preservation of all existing fields");
     prior.version=1;prior.bytes=DD_V1_BYTES;
     prior.led=(rgb_mode_t){.mode=3,.speed=20,.brightness=10,.V=50,.S=80};
     prior.old_crc=dd_crc(&prior,offsetof(dd_profile,old_crc));

@@ -29,7 +29,7 @@
     file=source
     if(op!=='Restore backup'){confirm.showModal();return}
     if(!source)return
-    if(![4228,e.health.profileBytes].includes(source.size)){
+    if(![4228,4368,e.health.profileBytes].includes(source.size)){
       problem='Unexpected backup size. Choose a DeepDeck v1 or v2 .ddp file.'
       return
     }
