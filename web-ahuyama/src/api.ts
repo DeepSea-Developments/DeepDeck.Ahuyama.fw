@@ -6,6 +6,7 @@ import {macroData, sameMacro, type MacroList, type Macro} from './macros'
 export type Health = {
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
+  uptime?:number,reset?:number,freeHeap?:number,lowHeap?:number,largest?:number,recovery?:boolean,
   testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
   mouseV2?:boolean
@@ -104,7 +105,15 @@ export async function saveLayer(next:Layer, previous:Layer, revision:number){
   const result=await request<{saved:boolean,uuid:string}>('layers','PUT',next,revision)
   if(!result.saved||result.uuid!==next.uuid||JSON.stringify(await readLayer(next.uuid))!==JSON.stringify(next))
     throw Error('Save could not be verified. Reload to check the deck.')
-  return health()
+  return confirmedRevision(revision)
+}
+
+// A newer generation after our readback may include somebody else's edits.
+// Do not adopt that revision while keeping an older copy of the other settings.
+async function confirmedRevision(revision:number,allowSame=false){
+  const h=await health()
+  if(h.revision!==revision+1&&!(allowSame&&h.revision===revision))throw Error(stale)
+  return h
 }
 
 type Management = {limit:number,nameBytes:number,share?:number}
@@ -206,7 +215,7 @@ export async function saveLights(effect:Effect,revision:number,home:boolean,isCu
   for(const [key,value] of Object.entries(patch)){
     if(actual[key as keyof Effect]!==value)throw Error('Lighting was not confirmed. Reload to check the deck.')
   }
-  return {led,queued:result.lightingQueued,health:await health()}
+  return {led,queued:result.lightingQueued,health:await confirmedRevision(revision,true)}
 }
 
 export async function saveWake(next:Wake,previous:Wake,revision:number){
@@ -216,7 +225,7 @@ export async function saveWake(next:Wake,previous:Wake,revision:number){
   const wake=await request<Wake>('proximity','POST',patch,revision)
   if(wake.enabled!==next.enabled||wake.threshold!==next.threshold||wake.timeout!==next.timeout)
     throw Error('Wake settings were not confirmed. Reload to check the deck.')
-  return {wake,health:await health()}
+  return {wake,health:await confirmedRevision(revision)}
 }
 
 export function wifiValid(ssid:string,pass:string){

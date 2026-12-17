@@ -81,6 +81,9 @@
     <button aria-label="Reload from deck" title="Reload from deck" onclick={()=>e.guard(()=>e.connect())}><RefreshCw size={16}/></button>
     <button onclick={()=>e.logout()}><LogOut size={16}/>Sign out</button>
   </div></header>
+  {#if e.health.recovery||e.health.errors}
+    <p class="storage" role="alert">Storage needs attention. Download a profile backup in Device before editing.</p>
+  {/if}
   {#if e.page==='Device'}
     <Device {e}/>
   {:else if e.page==='Macros'}
@@ -117,3 +120,7 @@
 </div>
 
 </div>
+
+<style>
+  .storage{margin:12px auto;padding:10px 18px;max-width:960px;border-left:3px solid #ffb54a;color:#ffd69a;font-size:14px}
+</style>

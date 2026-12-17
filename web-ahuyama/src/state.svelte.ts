@@ -175,8 +175,20 @@ export class Editor {
     try{
       const h=await api.health()
       if(this.busy||this.change||this.snapshot!==old)return
-      if(h.revision!==old.health.revision)throw Error(api.stale)
-      this.snapshot={...old,health:h}
+      if(h.revision===old.health.revision){
+        this.snapshot={...old,health:h}
+        return
+      }
+      if(this.dirty||this.pending)throw Error(api.stale)
+      const fresh=await api.load()
+      // The owner could have begun editing or saved during the network round trip.
+      if(this.busy||this.change||this.snapshot!==old||this.locked)return
+      if(this.dirty||this.pending)throw Error(api.stale)
+      const selected=fresh.layers.findIndex(l=>l.uuid===old.layers[this.active].uuid)
+      this.active=selected<0?fresh.health.layer:selected
+      this.snapshot=fresh
+      this.undo()
+      this.message('Updated from the deck')
     }catch(err){if(!this.busy&&!this.change&&this.snapshot===old)this.fail(err)}
     finally{this.polling=false}
   }

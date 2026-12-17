@@ -168,7 +168,21 @@
       <button class="neutral" disabled={blocked} onclick={()=>begin('Reset mappings')}>Reset mappings</button>
     </div>
   </section>
-  <section><Diagnostics {e}/></section>
+  <section>
+    <Diagnostics {e}/>
+    <details>
+      <summary>Memory &amp; restart <ChevronDown size={16}/></summary>
+      <p>Firmware {e.health.version} · {e.health.errors} storage errors</p>
+      {#if e.health.uptime!=null}
+        <p>Running for {Math.floor(e.health.uptime/60)} min · Reset code {e.health.reset}</p>
+        <p>Free heap {e.health.freeHeap} B · Minimum {e.health.lowHeap} B · Largest block {e.health.largest} B</p>
+      {/if}
+    </details>
+    <details>
+      <summary>Browser access <ChevronDown size={16}/></summary>
+      <p>{e.health.trusted?'Sign out to revoke access for this browser.':'A temporary session lasts 15 minutes.'} To revoke all approvals, hold both knobs and choose <b>Forget browsers → Forget all</b> on the deck.</p>
+    </details>
+  </section>
   <dialog bind:this={confirm} aria-label={operation}>
     <h2>{operation}?</h2>
     {#if operation==='Reset mappings'}
