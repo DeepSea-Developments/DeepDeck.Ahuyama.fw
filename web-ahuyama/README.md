@@ -33,6 +33,14 @@ Forgetting the current network disconnects the editor and tries the remaining ne
 
 Use **Device → Local address** to choose a short hostname. The initial name is **deepdeck.local**. When two decks request the same name, mDNS adds or increments a suffix such as **deepdeck-2.local**. Check the effective name and numeric IP in the deck’s **Wi-Fi setup** menu. If the client cannot resolve .local, open the IP instead. Approval is tied to the browser address, so changing it can require another Edit code.
 
+## Deck and display
+
+On Home and Keymap, click the OLED to enlarge its 128 × 64 layout. The first 16 rows are yellow. The layer name and 16 key labels use the blue area below. The diagram previews the selected layer, including unsaved labels. It does not stream temporary messages or lock indicators.
+
+Click the gesture sensor next to the screen to choose a direction, Near or Far. Click a knob to select its left turn, right turn, press, double press or hold. Select a mapping and save the layer. Use **Device → Test controls** to check the physical input without sending it to your computer.
+
+Hold both knobs to enter settings. Turn the left knob to browse or press it to select. Turn the right knob to page or press it to go back. Open **Device info** for Bluetooth, Wi-Fi and system pages. Use **Bluetooth** to select a saved host, disconnect, pair or forget. Select **Pair new** on the deck before pairing another host and enable Bluetooth on that host. Switching targets a single host for up to 60 seconds. Forgetting a bond may require removing the old DeepDeck entry on the host before pairing again. To leave without changing a selection, go back or wait for the menu timeout.
+
 ## Keymap and macros
 
 Open **Macros** and choose **New macro** or edit a saved one. Name it, add keys and modifiers, then use the arrows to reorder them or × to remove any entry. A chord holds its keys together while pressed. **Save macro** accepts an empty chord to clear a slot while preserving its ID and assignments. Use **Delete macro** to remove an unassigned entry and release its storage. The firmware keeps up to 40 slots, 12 keys per chord and 9 UTF-8 bytes per name.
@@ -43,9 +51,9 @@ All sequences share 2,048 bytes. Each step uses three bytes plus one per charact
 
 **Preview** highlights steps without sending input. To verify on a paired computer, save the macro and assign it in **Keymap**. Open **Test with deck** to monitor its status, focus an empty document and use the assigned control. Press any deck key to cancel playback. Stopping the monitor only ends the browser status display. Playback also works with the editor closed. Release held keys before starting. A second trigger, layer change or Bluetooth interruption cancels the sequence. Reconnecting does not resume it.
 
-On **Keymap**, select a key, a knob motion or a wave, then find the macro by name. The shortcut preview shows its keys. Edit labels and colors, review changes and choose **Save edits**. **Mouse** includes horizontal scroll and three pointer speeds. **Lights** provides seven local controls including toggle, effect changes, speed and brightness.
+On **Keymap**, select a key, a knob motion or a wave, then find the macro by name. The Macros filter shows the full chord or a summary of each sequence. Edit labels and colors, review changes and choose **Save edits**. **Mouse** includes horizontal scroll and three pointer speeds. **Lights** provides seven local controls including toggle, effect changes, speed and brightness.
 
-**Device → Control test** collects up to 32 distinct inputs during a 60-second pause in shortcut output. Release all controls before starting. The deck ends the test automatically even if the browser disconnects. Memory, restart and storage details appear below the test.
+**Device → Test controls** collects up to 32 distinct inputs during a 60-second pause in shortcut output. Release all controls before starting. The deck ends the test automatically even if the browser disconnects. Memory, restart and storage details appear below the test.
 
 An idle editor checks the deck every 12 seconds and when the tab becomes visible. It refreshes a clean view and preserves the selected layer when possible. A conflicting save leaves your draft open. Record changes you want to keep before reloading. There is no automatic merge.
 

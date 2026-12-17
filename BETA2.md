@@ -6,7 +6,9 @@ Run `python3 tests/host.py` with Ubuntu 24.04 and GCC 13. This extracts types an
 
 Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` and check it with `python3 tests/image.py beta build/DeepDeck.bin`. Build a temporary fixture separately with `idf.py -B build-test -DDEEPDECK_BENCH=ON build`. Verify with `python3 tests/image.py beta-test build-test/DeepDeck.bin`. Only use that second image on an isolated development board. Its USB testing commands include session approval and synthetic keyboard input. Never distribute it. Release builds contain none of these commands.
 
-## Profile v2
+See the [verification matrices](TEST-MATRIX.md) for automated results and physical checks.
+
+## Profile v3
 
 New builds migrate layers, palettes, macros, RGB, proximity and OLED timeout once. The original namespaces are retained. Each profile has two alternating NVS slots, monotonically increasing generations and CRC32. The highest valid generation wins. A prior valid generation enables one-level undo. Restoring an old application shows its legacy settings. A later return to beta 2 resumes the newer slots. Export before downgrading.
 
