@@ -142,6 +142,8 @@ def hotspot_test(browser):
     print('PASS simulated hotspot, UTF-8 byte limit, cancel and explicit restart, old timer fallback')
 
 def test():
+    layers['aa0001']['name']='12345678901234'
+    macros[-1]['key']=list(range(4,16))
     with ThreadingHTTPServer(('127.0.0.1',0),Device) as mock,server(mock.server_address) as bridge,sync_playwright() as pw:
         for srv in (mock,bridge):threading.Thread(target=srv.serve_forever,daemon=True).start()
         browser=pw.chromium.launch(channel='chrome',headless=True)
@@ -176,9 +178,22 @@ def test():
             scan('home')
             def position():
                 return p.locator('.pcb').bounding_box()
+            title=p.locator('.layer-title')
+            assert title.text_content()=='12345678901234'
+            assert title.evaluate('''e=>{
+                const ctx=document.createElement('canvas').getContext('2d')
+                ctx.font=getComputedStyle(e).font
+                return e.getBBox().width<=128 && 26-ctx.measureText(e.textContent).actualBoundingBoxAscent>=16
+            }''')
+            assert p.locator('.glass text').count()==19
             anchor=position()
             click('Keymap')
             assert position()==anchor
+            click('Filter macros')
+            entry=p.locator('button:has(.shortcut)').filter(has_text='CustomMacro')
+            assert ' + '.join('ABCDEFGHIJKL') in entry.inner_text()
+            assert entry.evaluate('(e)=>e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1')
+            click('All')
             click('Gesture sensor')
             assert p.locator('.wave-grid button').count()==6 and position()==anchor
             click('left knob')
