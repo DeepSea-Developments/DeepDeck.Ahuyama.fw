@@ -182,7 +182,12 @@ void media_control_send(uint16_t keycode)
 		SET_BIT(media_state[0], 7);
 	}
 
-	xQueueSend(media_q, (void *)&media_state, (TickType_t)0);
+	if (xQueueSend(media_q, (void *)&media_state, (TickType_t)0) == pdTRUE) {
+        const char *label = keycode==KC_AUDIO_VOL_UP ? "Volume +" :
+            keycode==KC_AUDIO_VOL_DOWN ? "Volume -" :
+            keycode==KC_AUDIO_MUTE ? "Mute toggle" : NULL;
+        if(label)oled_feedback(label,650);
+    }
 }
 
 void media_control_release(void)

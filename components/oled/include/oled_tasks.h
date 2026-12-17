@@ -36,27 +36,11 @@ bool oled_service(bool blanked);
 
 void deinit_oled(void);
 
-/** @brief connecting waiting animation
- * */
-void waiting_oled(void);
-
-/** @brief connected graphic
- * */
-void ble_connected_oled(void);
-
-// /** @brief connected graphic
-//  * */
-// void ble_slave_oled(void);
-
-/**
- * @brief
- *
- */
-void wifi_connected_oled(char *ip_char);
-
-/** @brief running oled task
- * */
-void update_oled(void);
+// Dashboard rendering belongs to the OLED task. The other functions copy
+// a short status or a temporary, non-sensitive message from another task.
+void oled_dashboard(bool connected,bool force);
+void wifi_connected_oled(const char *status);
+void oled_feedback(const char *message,unsigned duration_ms);
 
 /** @brief Generate Splash Screen
  * */
@@ -83,5 +67,4 @@ extern QueueHandle_t led_recieve_q;
 
 #define SPLASH_BMPWIDTH 128
 
-bool oled_wifi_status_changed(void);
 #endif /* OLED_TASKS_H_ */

@@ -37,257 +37,85 @@
 
 #include "u8g2_esp32_hal.h"
 #include "keyboard_config.h"
-#include "battery_monitor.h"
 #include "nvs_keymaps.h"
 #include "server_nvs.h"
 
 static const char *TAG = "	OLED";
 
 u8g2_t u8g2; // a structure which will contain all the data for one display
-uint8_t prev_led = 0;
-
 QueueHandle_t layer_recieve_q;
 QueueHandle_t led_recieve_q;
 
-uint32_t battery_percent = 0;
-uint32_t prev_battery_percent = 0;
+// Status and feedback are copied between tasks. Only the OLED task draws.
+static portMUX_TYPE banner_mux=portMUX_INITIALIZER_UNLOCKED;
+static char network[19]="Wi-Fi offline", notice[19];
+static TickType_t notice_until;
+static bool dirty=true;
+static uint8_t locks;
 
-uint8_t curr_layout = 0;
-uint8_t current_led = 0;
-
-int BATT_FLAG = 0;
-int DROP_H = 0;
-
-int offset_x_batt = 0;
-int offset_y_batt = 0;
-
-char current_ip[16] = "...";
-
-#define BT_ICON 0x5e
-#define BATT_ICON 0x5b
-#define LOCK_ICON 0xca
-
-// Erasing area from oled
-void erase_area(uint8_t x, uint8_t y, uint8_t w, uint8_t h)
+void wifi_connected_oled(const char *status)
 {
-	u8g2_SetDrawColor(&u8g2, 0);
-	u8g2_DrawBox(&u8g2, x, y, w, h);
-	u8g2_SetDrawColor(&u8g2, 1);
+    portENTER_CRITICAL(&banner_mux);
+    strlcpy(network,status,sizeof network);
+    dirty=true;
+    portEXIT_CRITICAL(&banner_mux);
 }
 
-// Function for updating the OLED
-void update_oled(void)
+void oled_feedback(const char *message,unsigned duration_ms)
 {
-#ifdef BATT_STAT
-	battery_percent = get_battery_level();
-#endif
-
-	if (layer_recieve_q && xQueueReceive(layer_recieve_q, &curr_layout, (TickType_t)0))
-	{
-
-		erase_area(0, 13, 128, 22);
-		u8g2_SetFont(&u8g2, u8g2_font_courB18_tf);
-
-		dd_layer selected; profile_current(&selected);
-		u8g2_DrawStr(&u8g2, 0, 33, selected.name);
-
-		erase_area(0, 35, 128, 29);
-		u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-		for (int i = 0; i < MATRIX_COLS; i++)
-		{
-			for (int j = 0; j < MATRIX_ROWS; j++)
-			{
-				u8g2_DrawStr(&u8g2, j * 32, 42 + i * 7, selected.key_map_names[i][j]);
-			}
-		}
-
-		u8g2_SendBuffer(&u8g2);
-	}
-	if (led_recieve_q && xQueueReceive(led_recieve_q, &current_led, (TickType_t)0))
-	{
-		erase_area(0, 24, 127, 8);
-		if (CHECK_BIT(current_led, 0) != 0)
-		{
-			u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-			u8g2_DrawStr(&u8g2, 0, 31, "NUM");
-			u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t);
-			u8g2_DrawGlyph(&u8g2, 16, 32, LOCK_ICON);
-		}
-
-		if (CHECK_BIT(current_led, 1) != 0)
-		{
-			u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-			u8g2_DrawStr(&u8g2, 27, 31, "CAPS");
-			u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t);
-			u8g2_DrawGlyph(&u8g2, 48, 32, LOCK_ICON);
-		}
-		if (CHECK_BIT(current_led, 2) != 0)
-		{
-			u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-			u8g2_DrawStr(&u8g2, 57, 31, "SCROLL");
-			u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t);
-			u8g2_DrawGlyph(&u8g2, 88, 32, LOCK_ICON);
-		}
-		u8g2_SendBuffer(&u8g2);
-	}
-
-	if (battery_percent != prev_battery_percent)
-	{
-		u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-		char buf[sizeof(uint32_t)];
-		snprintf(buf, sizeof(uint32_t), "%lu", battery_percent);
-		u8g2_DrawStr(&u8g2, 103 + offset_x_batt, 7 + offset_y_batt, "%");
-		if (battery_percent < 100)
-		{
-			BATT_FLAG = 0;
-			erase_area(85 + offset_x_batt, 0 + offset_y_batt, 15, 7);
-			u8g2_DrawStr(&u8g2, 90 + offset_x_batt, 7 + offset_y_batt, buf);
-			u8g2_SendBuffer(&u8g2);
-		}
-		if ((battery_percent > 100) && (BATT_FLAG == 0))
-		{
-			erase_area(85 + offset_x_batt, 0 + offset_y_batt, 15, 7);
-			u8g2_DrawStr(&u8g2, 85 + offset_x_batt, 7 + offset_y_batt, "100");
-			BATT_FLAG = 1;
-			u8g2_SendBuffer(&u8g2);
-		}
-		if (battery_percent == 100)
-		{
-			erase_area(85 + offset_x_batt, 0 + offset_y_batt, 15, 7);
-			u8g2_DrawStr(&u8g2, 85 + offset_x_batt, 7 + offset_y_batt, "100");
-			u8g2_SendBuffer(&u8g2);
-		}
-		prev_battery_percent = battery_percent;
-	}
+    TickType_t now=xTaskGetTickCount();
+    portENTER_CRITICAL(&banner_mux);
+    strlcpy(notice,message?message:"",sizeof notice);
+    notice_until=now+pdMS_TO_TICKS(duration_ms);
+    dirty=true;
+    portEXIT_CRITICAL(&banner_mux);
 }
 
-// oled on connection
-void ble_connected_oled(void)
+void oled_dashboard(bool connected,bool force)
 {
+    char status[sizeof network],feedback[sizeof notice];
+    TickType_t now=xTaskGetTickCount();
+    portENTER_CRITICAL(&banner_mux);
+    if(notice[0] && (int32_t)(now-notice_until)>=0){
+        notice[0]=0;
+        dirty=true;
+    }
+    force|=dirty;
+    dirty=false;
+    memcpy(status,network,sizeof status);
+    memcpy(feedback,notice,sizeof feedback);
+    portEXIT_CRITICAL(&banner_mux);
 
-	dd_layer selected; profile_current(&selected);
-	u8g2_ClearBuffer(&u8g2);
-	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-	u8g2_DrawStr(&u8g2, 0, 6, GATTS_TAG);
+    static bool last_connection;
+    force|=last_connection!=connected;
+    last_connection=connected;
+    uint8_t unused;
+    while(layer_recieve_q && xQueueReceive(layer_recieve_q,&unused,0))force=true;
+    while(led_recieve_q && xQueueReceive(led_recieve_q,&locks,0))force=true;
+    if(!force)return;
 
-	// u8g2_DrawStr(&u8g2, 0, 14, layer_names_arr[current_layout]);
-	// u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t);
-	// u8g2_DrawGlyph(&u8g2, 110 + offset_x_batt, 8 + offset_y_batt, BATT_ICON);
-	// u8g2_DrawGlyph(&u8g2, 120 + offset_x_batt, 8 + offset_y_batt, BT_ICON);
-
-	// Print Wifi status
-	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-	u8g2_DrawStr(&u8g2, 40 + offset_x_batt, 8 + offset_y_batt, current_ip);
-
-	u8g2_SetFont(&u8g2, u8g2_font_courB18_tf);
-	u8g2_DrawStr(&u8g2, 0, 33, selected.name);
-
-	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-	for (int i = 0; i < MATRIX_COLS; i++)
-	{
-		for (int j = 0; j < MATRIX_ROWS; j++)
-		{
-			u8g2_DrawStr(&u8g2, j * 32, 42 + i * 7, selected.key_map_names[i][j]);
-		}
-	}
-
-	//	if(CHECK_BIT(curr_led,0)!=0){
-	//		u8g2_SetFont(&u8g2, u8g2_font_5x7_tf );
-	//		u8g2_DrawStr(&u8g2, 0,31,"NUM");
-	//		u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t );
-	//		u8g2_DrawGlyph(&u8g2, 16,32,LOCK_ICON);
-	//	}
-	//
-	//	if(CHECK_BIT(curr_led,1)!=0){
-	//		u8g2_SetFont(&u8g2, u8g2_font_5x7_tf );
-	//		u8g2_DrawStr(&u8g2, 27,31,"CAPS");
-	//		u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t );
-	//		u8g2_DrawGlyph(&u8g2,48,32,LOCK_ICON);
-	//	}
-	//	if(CHECK_BIT(curr_led,2)!=0){
-	//		u8g2_SetFont(&u8g2, u8g2_font_5x7_tf );
-	//		u8g2_DrawStr(&u8g2, 57,31,"SCROLL");
-	//		u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t );
-	//		u8g2_DrawGlyph(&u8g2,88,32,LOCK_ICON);
-	//	}
-
-	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-	char buf[sizeof(uint32_t)];
-	snprintf(buf, sizeof(uint32_t), "%lu", battery_percent);
-	u8g2_DrawStr(&u8g2, +offset_x_batt, +offset_y_batt, "%");
-	if (battery_percent < 100)
-	{
-		u8g2_DrawStr(&u8g2, +offset_x_batt, 7 + offset_y_batt, buf);
-	}
-	else
-	{
-		u8g2_DrawStr(&u8g2, 85 + offset_x_batt, 7 + offset_y_batt, "100");
-	}
-	u8g2_SendBuffer(&u8g2);
-}
-
-static volatile bool wifi_status_dirty;
-void wifi_connected_oled(char *ip_char)
-{
-	strncpy(current_ip, ip_char, sizeof(current_ip) - 1);
-	current_ip[sizeof(current_ip) - 1] = '\0';
-	wifi_status_dirty = true;
-}
-bool oled_wifi_status_changed(void)
-{
-	if (wifi_status_dirty == false)
-	{
-		return false;
-	}
-	wifi_status_dirty = false;
-	return true;
-}
-
-// Waiting for connecting animation
-void waiting_oled(void)
-{
-	char waiting[] = "Waiting for ";
-	char conn[] = "connection";
-
-#ifdef BATT_STAT
-	battery_percent = get_battery_level();
-#endif
-
-	u8g2_ClearBuffer(&u8g2);
-	// u8g2_SetFont(&u8g2, u8g2_font_open_iconic_all_1x_t);
-	// u8g2_DrawGlyph(&u8g2, 110 + offset_x_batt, 8 + offset_y_batt, BATT_ICON);
-	// u8g2_DrawGlyph(&u8g2, 120 + offset_x_batt, 8 + offset_y_batt, BT_ICON);
-	u8g2_SetFont(&u8g2, u8g2_font_5x7_tf);
-	u8g2_DrawStr(&u8g2, 0, 6, GATTS_TAG);
-
-	// char buf[sizeof(uint32_t)];
-	// snprintf(buf, sizeof(uint32_t), "%d", battery_percent);
-	// u8g2_DrawStr(&u8g2, 103 + offset_x_batt, 7 + offset_y_batt, "%");
-	// if ((battery_percent < 100) && (battery_percent - prev_battery_percent >= 2))
-	// {
-	// 	u8g2_DrawStr(&u8g2, 90 + offset_x_batt, 7 + offset_y_batt, buf);
-	// }
-	// if (battery_percent < 100)
-	// {
-	// 	u8g2_DrawStr(&u8g2, 90 + offset_x_batt, 7 + offset_y_batt, buf);
-	// }
-	// else
-	// {
-	// 	u8g2_DrawStr(&u8g2, 85 + offset_x_batt, 7 + offset_y_batt, "100");
-	// }
-
-	u8g2_DrawStr(&u8g2, 0, 26, waiting);
-	u8g2_DrawStr(&u8g2, 0, 40, conn);
-	u8g2_SendBuffer(&u8g2);
-
-	// for (int i = 0; i < 3; i++)
-	// {
-	// 	u8g2_DrawStr(&u8g2, 0, 26, waiting);
-	// 	u8g2_DrawStr(&u8g2, 0, 40, conn);
-	// 	u8g2_SendBuffer(&u8g2);
-	// 	vTaskDelay(100 / portTICK_PERIOD_MS);
-	// 	strcat(conn, ".");
-	// }
+    dd_layer selected;
+    profile_current(&selected);
+    // 128 x 64 pixels. Status allows 18 network characters after the BT label.
+    u8g2_ClearBuffer(&u8g2);
+    u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
+    u8g2_DrawStr(&u8g2,0,7,connected?"BT on":"BT off");
+    u8g2_DrawStr(&u8g2,35,7,status);
+    u8g2_DrawHLine(&u8g2,0,10,128);
+    if(feedback[0]){
+        u8g2_DrawStr(&u8g2,0,22,feedback);
+    }else{
+        u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
+        u8g2_DrawUTF8(&u8g2,0,23,selected.name);
+        u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
+        if(locks&1)u8g2_DrawStr(&u8g2,108,22,"N");
+        if(locks&2)u8g2_DrawStr(&u8g2,115,22,"C");
+        if(locks&4)u8g2_DrawStr(&u8g2,122,22,"S");
+    }
+    // At most six UTF-8 bytes per label. Each row has a 32 x 9 cell.
+    for(int r=0;r<MATRIX_ROWS;r++)for(int c=0;c<MATRIX_COLS;c++)
+        u8g2_DrawUTF8(&u8g2,32*c,35+9*r,selected.key_map_names[r][c]);
+    u8g2_SendBuffer(&u8g2);
 }
 
 // shut down OLED

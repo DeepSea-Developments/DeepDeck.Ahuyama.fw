@@ -64,6 +64,12 @@ with tempfile.TemporaryDirectory() as tmp:
             '-I',str(wd),'-I',str(root/'components/bus/include'),'-I',str(root/'components/apds9960/include'),
             str(root/'tests/peripherals.c'),'-lm','-o','peripherals')
         print(run('./peripherals'))
+        (wd/'dashboard.inc').write_text(extract('components/oled/oled_tasks.c',
+            'static portMUX_TYPE banner_mux=', 'u8g2_SendBuffer(&u8g2);\n}'))
+        run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror',
+            '-fsanitize=address,undefined','-fno-sanitize-recover=all',
+            '-I',str(wd),str(root/'tests/dashboard.c'),'-o','dashboard')
+        print(run('./dashboard'))
         print(run('./unit'))
         for section in run('gcov','-b','unit.gcno').split('\n\n'):
             if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h')):

@@ -120,6 +120,7 @@ static int64_t now_ms(void) { return esp_timer_get_time()/1000; }
 
 static void attempt(dd_net *state)
 {
+    wifi_connected_oled("Wi-Fi connecting");
     dd_join(state,now_ms());
     esp_err_t err;
 #ifdef DD_BENCH_USB
@@ -130,7 +131,10 @@ static void attempt(dd_net *state)
 #endif
     err=esp_wifi_connect();
     printf("DD WIFI START %d\n",err);
-    if(err!=ESP_OK) dd_failed(state,now_ms());
+    if(err!=ESP_OK) {
+        wifi_connected_oled("Wi-Fi offline");
+        dd_failed(state,now_ms());
+    }
 }
 
 // Return to setup only after repeated failures before the first lease.
@@ -158,6 +162,7 @@ static void run_station(const wifi_config_t *saved)
             } else if(state.phase==DD_PAUSE) {
                 attempt(&state);
             } else {
+                wifi_connected_oled("Wi-Fi offline");
                 printf("DD WIFI TIMEOUT %d\n",state.phase);
                 esp_wifi_disconnect();
                 dd_failed(&state,now_ms());
@@ -187,10 +192,12 @@ static void run_station(const wifi_config_t *saved)
         }
         case LEASE_LOST:
             if(state.phase!=DD_ONLINE) break;
+            wifi_connected_oled("Wi-Fi offline");
             esp_wifi_disconnect();
             dd_failed(&state,now_ms());
             break;
         case LINK_DOWN:
+            wifi_connected_oled("Wi-Fi offline");
             dd_failed(&state,now_ms());
             break;
         }
@@ -221,7 +228,7 @@ static void wifi_init_softap(void)
 
 	wifi_ap_mode = true;
 	printf("DD WIFI AP\n");
-	wifi_connected_oled("AP_MODE");
+	wifi_connected_oled("AP 192.168.4.1");
 }
 //////////////////////////////////////////////////////////////////////////
 
@@ -314,7 +321,7 @@ static void setup_window(bool retry)
         wifi_ap_mode=false;
         ESP_ERROR_CHECK(esp_wifi_stop());
         printf("DD WIFI RESUME\n");
-        wifi_connected_oled("Connecting...");
+        wifi_connected_oled("Wi-Fi connecting");
         return;
     }
 }

@@ -392,9 +392,7 @@ uint16_t check_key_modifier(uint16_t key)
 // How to process encoder activity
 void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
 {
-    uint8_t type = encoder_commands[0];
     uint16_t action;
-    uint8_t media_state[2] = {0, 0};
 
     if (command != ENC_IDLE && command <= ENCODER_SIZE)
     {
@@ -403,41 +401,8 @@ void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
         // Review media actions
         if (action >= KC_MEDIA_NEXT_TRACK && action <= KC_MEDIA_REWIND)
         {
-            switch (action)
-            {
-            case KC_MEDIA_NEXT_TRACK:
-                media_state[1] = 10;
-                break;
-
-            case KC_MEDIA_PREV_TRACK:
-                media_state[1] = 11;
-                break;
-
-            case KC_MEDIA_STOP:
-                media_state[1] = 12;
-                break;
-
-            case KC_MEDIA_PLAY_PAUSE:
-                media_state[1] = 5;
-                break;
-
-            case KC_AUDIO_MUTE:
-                media_state[1] = 1;
-                break;
-
-            case KC_AUDIO_VOL_UP:
-                SET_BIT(media_state[0], 6);
-                break;
-
-            case KC_AUDIO_VOL_DOWN:
-                SET_BIT(media_state[0], 7);
-                break;
-            }
-
-            xQueueSend(media_q, (void *)&media_state, (TickType_t)0); // Send Command
-            media_state[0] = 0;
-            media_state[1] = 0;
-            xQueueSend(media_q, (void *)&media_state, (TickType_t)0); // Reset command
+            media_control_send(action);
+            media_control_release();
         }
         else if (action >= KC_MS_UP && action <= KC_MS_ACCEL2)
             dd_mouse_tap(action);

@@ -116,8 +116,7 @@ uint16_t screensaver_get_timeout_sec(void)
 void oled_task(void *pvParameters)
 {
 	deepdeck_status = S_NORMAL; // sSet the status of the screen.
-	if (oled_online()) ble_connected_oled();
-	bool CON_LOG_FLAG = false; // Just because I don't want it to keep logging the same thing a billion times
+	bool redraw = true;
 	bool oled_powered_down = false;
 
 	while (1)
@@ -126,12 +125,12 @@ void oled_task(void *pvParameters)
 		if (!oled_service(deepdeck_status == S_SCREENSAVER)) {
 			// Never trap controls in an invisible settings menu.
 			if (deepdeck_status == S_SETTINGS) deepdeck_status = S_NORMAL;
-			CON_LOG_FLAG = true;
+			redraw = true;
 			vTaskDelay(pdMS_TO_TICKS(100));
 			continue;
 		}
 		if (!was_online) {
-			CON_LOG_FLAG = true;
+			redraw = true;
 			oled_powered_down = deepdeck_status == S_SCREENSAVER;
 		}
 		// The panel has to be awake before anything is drawn, whichever state
@@ -142,6 +141,7 @@ void oled_task(void *pvParameters)
 		{
 			u8g2_SetPowerSave(&u8g2, 0);
 			oled_powered_down = false;
+			redraw = true;
 		}
 
 		switch (deepdeck_status)
@@ -157,31 +157,15 @@ void oled_task(void *pvParameters)
                 u8g2_SetFont(&u8g2,u8g2_font_courB18_tf);
                 u8g2_DrawStr(&u8g2,1,42,message);
                 u8g2_SendBuffer(&u8g2);
-                CON_LOG_FLAG=true;
+                redraw=true;
             }
-            else if (halBLEIsConnected() == 0)
-			{
-				if (CON_LOG_FLAG == false)
-				{
-					ESP_LOGI(TAG, "Not connected, waiting for connection ");
-				}
-				waiting_oled();
-				DEEP_SLEEP = false;
-				CON_LOG_FLAG = true;
-			}
-			else
-			{
-				/* The wifi address usually arrives seconds after the BLE
-				 * connection, long after the banner was last drawn, so a
-				 * redraw has to be triggered when it changes or the screen
-				 * keeps showing the placeholder. */
-				if (CON_LOG_FLAG == true || oled_wifi_status_changed())
-				{
-					ble_connected_oled();
-				}
-				update_oled();
-				CON_LOG_FLAG = false;
-			}
+            else
+            {
+                bool connected = halBLEIsConnected();
+                if (!connected) DEEP_SLEEP = false;
+                oled_dashboard(connected,redraw);
+                redraw = false;
+            }
 			break;
 		case S_SETTINGS: // Settings mode, showing the internal menu
 			menu_init();
@@ -189,7 +173,7 @@ void oled_task(void *pvParameters)
 			vTaskDelay(pdMS_TO_TICKS(200));
 
 			menu_screen();
-			ble_connected_oled();
+			redraw = true;
 
 			deepdeck_status = S_NORMAL;
 			break;
