@@ -110,6 +110,7 @@ void profile_current(dd_layer *);
 void profile_read_begin(void);
 void profile_read_end(void);
 void profile_step(int);
+bool profile_switch(const char *uuid);
 uint32_t profile_revision(void);
 uint32_t profile_failures(void);
 bool profile_recovered(void);

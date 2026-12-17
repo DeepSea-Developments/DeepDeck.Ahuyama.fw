@@ -55,6 +55,16 @@ void profile_current(dd_layer *out)
     *out=live->layer[current_layout];
     _lock_release(&profile_lock);
 }
+// Like a physical layer change, selection is volatile and does not consume undo.
+bool profile_switch(const char *uuid)
+{
+    _lock_acquire(&profile_lock);
+    int i=dd_find(live,uuid);
+    bool ok=i>=0 && live->layer[i].active;
+    if(ok)current_layout=(uint8_t)i;
+    _lock_release(&profile_lock);
+    return ok;
+}
 void profile_step(int direction)
 {
     _lock_acquire(&profile_lock);

@@ -149,6 +149,62 @@ static void exercise_wifi(void){
     dd_online(&s);dd_failed(&s,now);assert(s.deadline-now==1000);
     puts("PASS Wi-Fi deadlines, duplicate disconnects, fallback, bounded retries and lease recovery");
 }
+static void exercise_layers(void)
+{
+    dd_profile layout=*live;
+    assert(layout.count==1 && !strcmp(layout.layer[0].uuid_str,"aaa"));
+    dd_layer copy=layout.layer[0];
+    dd_palette colors=layout.palette[0];
+    colors.layer_color.r=12;
+    colors.key_map_colors[3][0].b=200;
+    copy.gesture_map[4]=500;
+    copy.right_encoder_map[2]=7;
+    copy.left_encoder_map[3]=42;
+    copy.key_map[2][1]=225;
+    strcpy(copy.key_map_names[2][1],"Shift");
+    strcpy(copy.uuid_str,"dup");
+    assert(dd_edit(&layout,&copy,&colors,true));
+    copy.active=false;
+    for(unsigned i=2;i<MAX_LAYER;i++){
+        snprintf(copy.uuid_str,sizeof copy.uuid_str,"id%u",i);
+        assert(dd_edit(&layout,&copy,&colors,true));
+    }
+    strcpy(copy.uuid_str,"extra");
+    assert(!dd_edit(&layout,&copy,&colors,true) && layout.count==MAX_LAYER);
+    assert(profile_commit(&layout)==ESP_OK);
+    assert(!profile_switch("missing") && !profile_switch("id2") && !current_layout);
+    assert(profile_switch("dup") && current_layout==1 && profile_revision()==layout.generation);
+    assert(!dd_move(&layout,"missing",0) && !dd_move(&layout,"dup",1));
+    assert(!dd_move(&layout,"dup",-1) && !dd_move(&layout,"dup",MAX_LAYER));
+    assert(dd_move(&layout,"dup",MAX_LAYER-1));
+    unsigned count=profile_failures();
+    fail=1;
+    assert(profile_commit(&layout)!=ESP_OK && current_layout==1 && dd_find(live,"dup")==1);
+    fail=0;
+    assert(profile_failures()==count+1);
+    layout=*live;
+    assert(dd_move(&layout,"dup",MAX_LAYER-1) && !profile_commit(&layout));
+    assert(current_layout==MAX_LAYER-1 && !memcmp(&live->palette[current_layout],&colors,sizeof colors));
+    assert(dd_move(&layout,"dup",0) && !profile_commit(&layout));
+    assert(current_layout==0 && !strcmp(live->layer[1].uuid_str,"aaa"));
+    dd_profile backup=*live;
+    assert(dd_decode(&backup,sizeof backup));
+    assert(dd_remove(&layout,"dup") && !profile_commit(&layout));
+    assert(!strcmp(live->layer[current_layout].uuid_str,"aaa"));
+    backup.generation=profile_revision();
+    assert(!profile_commit(&backup));
+    reboot();
+    assert(live->count==MAX_LAYER && !memcmp(backup.layer,live->layer,sizeof backup.layer));
+    assert(!memcmp(backup.palette,live->palette,sizeof backup.palette));
+    assert(!profile_undo() && live->count==MAX_LAYER-1);
+    layout=*live;
+    assert(!dd_remove(&layout,"aaa")); // Last enabled layer.
+    layout=*live;
+    while(layout.count>1)assert(dd_remove(&layout,layout.layer[1].uuid_str));
+    assert(!profile_commit(&layout));
+    reboot();
+    puts("PASS active layer by ID, reorder, rollback, capacity, backup, reboot and undo");
+}
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -172,6 +228,7 @@ int main(void){
     assert(!profile_effect(3,&v) && v.S==80);
     prior=*live;prior.effects[4].brightness=101;assert(profile_commit(&prior)!=ESP_OK);
     puts("PASS v1 migration, old CRC rejection, per-effect memory, reboot and undo");
+    exercise_layers();
     dd_layer temp={.uuid_str="bbb",.name="Temporary",.active=true};
     dd_palette colors={.layer_color={10,20,30}};
     for(int i=0;i<1000;i++){
@@ -190,13 +247,13 @@ int main(void){
         reboot();assert(live->count==1 && current_layout==0);
     }
     puts("PASS 1000 create, select, update, delete, reload cycles");
-    unsigned before=profile_revision();
+    unsigned before=profile_revision(), failures=profile_failures();
     for(fail=1;fail<=2;fail++){
         assert(nvs_save_screensaver_secs(30)!=ESP_OK);
         reboot();assert(profile_revision()==before && live->timeout==60);
     }
     fail=0;
-    assert(profile_failures()==2);
+    assert(profile_failures()==failures+2);
     assert(!nvs_save_screensaver_secs(30));assert(!profile_undo() && live->timeout==60);
     disk[slot].crc^=1;reboot();assert(profile_recovered()&&live->timeout==30);
     disk[slot].crc^=1;reboot();assert(profile_recovered());

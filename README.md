@@ -38,7 +38,7 @@ Here are the features:
     - 📝 Gesture sensor - 6 gestures: Swipe up, down, left right, approaching, getting away)
     - 💬 Color sensor
 - ✅ Layers
-    - ✅ Based on memory estimations around the limit is 15
+    - ✅ Up to 10 saved layers. Each name can use up to 14 UTF-8 bytes.
     - ✅ Each layers contains the info of
         - ✅ The name of the layer
         - ✅ 16 keys

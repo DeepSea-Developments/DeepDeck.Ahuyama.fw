@@ -23,6 +23,12 @@ Open the local address shown on the deck. Hold both knobs, choose **Edit code** 
 - A failed save keeps the edited value for retry. If another editor saved first, reload the deck settings before editing again.
 - **Keymap** and wake settings on **Device** still use explicit saves. Wi-Fi setup is available in hotspot mode and requires confirmation before restart. Profile downloads contain private key mappings.
 
+## Layers
+
+On **Home**, select a layer to view or edit it. **Switch on deck** separately activates an enabled layer for the current session. A reboot starts with the first enabled layer. If a physical control switches layers during editing, the **On deck** indicator follows the deck while your selection stays put.
+
+Open **Manage layers** to create a blank layer, duplicate one, rename, enable, disable or delete it. Drag a row onto its destination or use the selected layer’s up and down buttons. The device keeps 10 slots, requires at least one enabled layer and accepts up to 14 UTF-8 bytes per name. Reordering preserves the active layer by ID. Disabling or deleting it selects the first enabled layer. An older firmware without management support still allows browsing.
+
 ## Test
 
 Use Python 3.11, Playwright for Python and Chrome. Run from this directory after building the page.
@@ -30,6 +36,7 @@ Use Python 3.11, Playwright for Python and Chrome. Run from this directory after
 ```sh
 python -m pip install playwright==1.66.0
 python tools/test_editor.py
+python tools/test_layers.py
 python tools/check_image.py ../build/DeepDeck.bin
 ```
 

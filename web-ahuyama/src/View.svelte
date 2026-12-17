@@ -1,6 +1,6 @@
 <script lang="ts">
   import {tick} from 'svelte'
-  import {Bluetooth, Cpu, Wifi, Layers, Sun, LayoutGrid, Keyboard, CircleCheck, ChevronDown,
+  import {Bluetooth, Cpu, Wifi, Layers, Sun, LayoutGrid, Keyboard, ChevronDown,
     LogOut, RefreshCw, Tag, PencilLine, ArrowRight, Settings, Palette} from '@lucide/svelte'
   import type {Slot} from './deck'
   import {num,type Editor,type Page} from './state.svelte'
@@ -8,6 +8,7 @@
   import './ahuyama.css'
   import Inspector from './Inspector.svelte'
   import Lighting from './Lighting.svelte'
+  import LayerList from './Layers.svelte'
   import Device from './Device.svelte'
   import Mark from './Mark.svelte'
   let {editor:e}:{editor:Editor}=$props()
@@ -60,18 +61,6 @@
     </select><ChevronDown size={14}/>
   </label>
 {/snippet}
-{#snippet layers()}
-  <div class="layers">
-    {#each e.snapshot.layers as l,i}
-
-      <button aria-pressed={e.active===i} onclick={()=>e.switchLayer(i)}>
-        <span class="layericon" style:--paint={l.layer_color}>{num(i)}</span><span class="layer-name">{l.name}</span>
-        {#if i===e.health.layer}<span class="on">On deck <CircleCheck size={17}/></span>
-        {:else}<span class="muted">{!l.active?'Disabled':i===e.active?'Viewing':''}</span>{/if}
-      </button>
-    {/each}
-  </div>
-{/snippet}
 {#snippet status()}
   <div class="statuses">
     <span><Bluetooth size={17}/>Bluetooth <b>{e.health.bluetooth?'Connected':'Offline'}</b></span>
@@ -107,11 +96,12 @@
         <Lighting {e} {levels} {syncStatus}/>
       {:else if e.edit}
         <div class="spread"><h1>Keymap</h1>{@render chooser()}</div>
+        {#if e.active!==e.health.layer}<small role="status">On deck · {e.snapshot.layers[e.health.layer].name}</small>{/if}
         {@render bindingsPanel()}
       {:else}
         <div><div class="kicker">Device overview</div><h1>Ahuyama</h1></div>
         {@render status()}
-        <div class="stack"><h2>Layers <small>{String(e.snapshot.layers.length).padStart(2,'0')}</small></h2>{@render layers()}</div>
+        <LayerList {e}/>
         <div class="home-levels">{@render levels()}
           {#if e.lightState!=='idle'}{@render syncStatus()}{/if}
         </div>

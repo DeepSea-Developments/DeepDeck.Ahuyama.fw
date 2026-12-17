@@ -8,7 +8,7 @@ export type Health = {
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
 }
 type Macro = {name:string,keycode:number,key:number[]}
-export type Snapshot = {health:Health, layers:Layer[], led:Bank, wake:Wake, catalog:Action[]}
+export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake, catalog:Action[]}
 export class Locked extends Error {}
 export const stale = 'Settings changed on the deck. Reload before editing further.'
 
@@ -62,7 +62,8 @@ async function readLayer(uuid:string){
 }
 export async function load():Promise<Snapshot>{
   const first=await health()
-  const names=await request<{data:{uuid:string}[]}>('layers/layer_names')
+  const names=await request<LayerIndex>('layers/layer_names')
+  const management=names.limit&&names.nameBytes?{limit:names.limit,nameBytes:names.nameBytes}:undefined
   if(names.data.length!==first.layers||new Set(names.data.map(l=>l.uuid)).size!==first.layers)throw Error(stale)
   const layers:Layer[]=[]
   for(const {uuid} of names.data)layers.push(await readLayer(uuid))
@@ -79,7 +80,7 @@ export async function load():Promise<Snapshot>{
   if(!Number.isInteger(brightness)||brightness<0||brightness>100)throw Error('Invalid brightness.')
   const last=await health()
   if(last.revision!==first.revision)throw Error(stale)
-  return {health:last,layers,catalog,led,wake}
+  return {health:last,layers,catalog,led,wake,management}
 }
 
 export async function saveLayer(next:Layer, previous:Layer, revision:number){
@@ -90,6 +91,76 @@ export async function saveLayer(next:Layer, previous:Layer, revision:number){
   if(!result.saved||result.uuid!==next.uuid||JSON.stringify(await readLayer(next.uuid))!==JSON.stringify(next))
     throw Error('Save could not be verified. Reload to check the deck.')
   return health()
+}
+
+type Management = {limit:number,nameBytes:number}
+type LayerIndex = Partial<Management>&{data:{uuid:string}[]}
+export type LayerOp = 'switch'|'move'|'delete'|'rename'|'enable'|'disable'|'duplicate'|'new'
+
+function makeLayer(source:Layer, name:string, blank:boolean){
+  const layer=structuredClone(source)
+  layer.uuid=''
+  layer.name=name
+  layer.active=true
+  if(blank){
+    layer.layer_color='#71dbfa'
+    for(const row of rows)layer[row]=layer[row].map(()=>({name:'',key_code:0,color:'#000000'}))
+    for(const map of [layer.left_encoder_map,layer.right_encoder_map,layer.gesture_map]){
+      for(const k of Object.keys(map))Object.assign(map,{[k]:0})
+    }
+  }
+  return layer
+}
+
+// Reads use the saved IDs even when a physical control changed the active index.
+export async function manageLayer(snapshot:Snapshot, selected:number, op:LayerOp, name='', to?:number){
+  const {management,health:{revision}}=snapshot
+  const layers=snapshot.layers.slice()
+  const source=layers[selected]
+  const uuid=source.uuid
+  const enabled=layers.filter(l=>l.active).length
+  if(!management||((op==='new'||op==='duplicate')&&layers.length>=management.limit)||
+    (op==='switch'&&!source.active)||((op==='delete'||op==='disable')&&source.active&&enabled===1))
+    throw Error('Check the available and enabled layers.')
+  await checkRevision(revision)
+  let active=selected
+  if(op==='new'||op==='duplicate'){
+    const layer=makeLayer(source,name,op==='new')
+    const result=await request<{saved:boolean,uuid:string}>('layers','POST',layer,revision)
+    if(!result.saved||!result.uuid||layers.some(l=>l.uuid===result.uuid))throw Error(stale)
+    const saved=await readLayer(result.uuid)
+    if(!sameLayer({...layer,uuid:result.uuid},saved))throw Error(stale)
+    active=layers.push(saved)-1
+  }else if(op==='enable'||op==='disable'||op==='rename'){
+    const next=op==='rename'?{...source,name}:{...source,active:op==='enable'}
+    await saveLayer(next,source,revision)
+    layers[selected]=next
+  }else{
+    const result=await request<{saved?:boolean,layer?:number}>('layers/manage','POST',{op,uuid,to},revision)
+    if(op==='switch'){
+      if(result.layer!==selected)throw Error('Layer changed on the deck. Check the current layer.')
+    }else{
+      if(!result.saved)throw Error(stale)
+      layers.splice(selected,1)
+      if(op==='move'){
+        layers.splice(to!,0,source)
+        active=to!
+      }
+    }
+  }
+  const index=await request<LayerIndex>('layers/layer_names')
+  const h=await health()
+  if(h.revision!==revision+(op==='switch'?0:1)||h.layers!==layers.length||
+    index.data.length!==layers.length||layers.some((l,i)=>l.uuid!==index.data[i].uuid))throw Error(stale)
+  if(op==='delete')active=h.layer
+  return {active,snapshot:{...snapshot,layers,health:h}}
+}
+
+// Firmware emits key fields in a fixed order. Create payloads may use another order.
+function sameLayer(a:Layer,b:Layer){
+  const sorted=(layer:Layer)=>JSON.stringify(layer,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+    ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+  return sorted(a)===sorted(b)
 }
 
 async function readLights(){

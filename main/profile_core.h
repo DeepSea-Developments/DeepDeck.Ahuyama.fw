@@ -151,6 +151,22 @@ static inline bool dd_edit(dd_profile *p,const dd_layer *l,const dd_palette *col
     p->palette[i]=*colors;
     return dd_pick(p,"")>=0;
 }
+// The palette belongs to the layer ID. Move the two arrays in lockstep.
+static inline bool dd_move(dd_profile *p,const char *id,int to)
+{
+    int from=dd_find(p,id);
+    if(from<0 || to<0 || to>=p->count || from==to)return false;
+    dd_layer layer=p->layer[from];
+    dd_palette colors=p->palette[from];
+    int step=from<to ? 1 : -1;
+    for(int i=from;i!=to;i+=step){
+        p->layer[i]=p->layer[i+step];
+        p->palette[i]=p->palette[i+step];
+    }
+    p->layer[to]=layer;
+    p->palette[to]=colors;
+    return true;
+}
 static inline bool dd_remove(dd_profile *p,const char *id)
 {
     int i=dd_find(p,id);

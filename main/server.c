@@ -434,6 +434,7 @@ httpd_handle_t start_webserver(void)
         {.uri="/api/led/preview", .method=HTTP_POST, .handler=led_api},
         {.uri="/api/proximity", .method=HTTP_GET, .handler=proximity_api},
         {.uri="/api/proximity", .method=HTTP_POST, .handler=proximity_api},
+        {.uri="/api/layers/manage", .method=HTTP_POST, .handler=manage_layer_api},
         {.uri="/api/layers/layer_names", .method=HTTP_GET, .handler=layer_names},
         {.uri="/api/layers", .method=HTTP_GET, .handler=layer_api},
         {.uri="/api/layers", .method=HTTP_DELETE, .handler=layer_api},

@@ -51,6 +51,8 @@ static esp_err_t layer_names(httpd_req_t *req)
 {
     dd_layer_lst_t list=nvs_get_layer_lst();
     cJSON *o=cJSON_CreateObject(),*data=cJSON_AddArrayToObject(o,"data");
+    cJSON_AddNumberToObject(o,"limit",MAX_LAYER);
+    cJSON_AddNumberToObject(o,"nameBytes",MAX_LAYOUT_NAME_LENGTH-1);
     for(size_t i=0;i<list.size;i++){
         dd_layer *l=list.item+i;
         cJSON *row=cJSON_CreateObject();
@@ -61,6 +63,33 @@ static esp_err_t layer_names(httpd_req_t *req)
         cJSON_AddStringToObject(row,"uuid",l->uuid_str);
     }
     return respond_json(req,o);
+}
+static esp_err_t manage_layer_api(httpd_req_t *req)
+{
+    cJSON *obj=read_object(req,192);
+    const char *op=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj,"op"));
+    const char *id=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj,"uuid"));
+    cJSON *to=cJSON_GetObjectItemCaseSensitive(obj,"to");
+    if(!op || !id || !id[0] || strlen(id)>=SHORT_UUID_STR_LEN)goto bad;
+    if(!strcmp(op,"switch")){
+        if(!profile_switch(id))goto bad;
+        cJSON_Delete(obj);
+        keyboard_config();
+        if(layer_recieve_q)xQueueSend(layer_recieve_q,&current_layout,0);
+        return health_api(req);
+    }
+    bool move=!strcmp(op,"move");
+    if(move ? !in_range(to,0,MAX_LAYER-1) : strcmp(op,"delete")!=0)goto bad;
+    dd_profile *p=profile_copy();
+    if(!p){cJSON_Delete(obj);return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");}
+    bool ok=move ? dd_move(p,id,to->valueint) : dd_remove(p,id);
+    cJSON_Delete(obj);
+    esp_err_t e=ok ? profile_write(req,p) : ESP_ERR_INVALID_ARG;
+    free(p);
+    return apply_result(req,e,NULL);
+bad:
+    cJSON_Delete(obj);
+    return bad_input(req);
 }
 static esp_err_t layer_api(httpd_req_t *req)
 {
