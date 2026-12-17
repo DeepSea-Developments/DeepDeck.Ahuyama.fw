@@ -45,12 +45,15 @@ export function label(code:number,catalog:Action[]){
 export const knobActions = {single_press:'Press',cw:'Turn right',ccw:'Turn left',double_press:'Double press',long_press:'Long press'}
 export type Motion = keyof typeof knobActions
 export type Side = 'left'|'right'
-export type Slot = {kind:'key',index:number}|{kind:'knob',side:Side,motion:Motion}
+export const directions = {up:'Up',down:'Down',left:'Left',right:'Right',near:'Near',far:'Far'}
+export type Direction = keyof typeof directions
+export const waves = Object.keys(directions) as Direction[]
+export type Slot = {kind:'gesture',direction:Direction}|{kind:'key',index:number}|{kind:'knob',side:Side,motion:Motion}
 export type Key = {name:string,key_code:number,color:string}
 export const rows = ['row0','row1','row2','row3'] as const
 export type Layer = Record<typeof rows[number],Key[]> & {
   uuid:string, name:string, active:boolean, layer_color:string,
-  gesture_map:Record<string,number>, left_encoder_map:Record<Motion,number>,right_encoder_map:Record<Motion,number>
+  gesture_map:Record<Direction,number>, left_encoder_map:Record<Motion,number>,right_encoder_map:Record<Motion,number>
 }
 export const keys = (layer:Layer)=>rows.flatMap(r=>layer[r])
 export const encoder = (layer:Layer,side:Side)=>side==='left'?layer.left_encoder_map:layer.right_encoder_map

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp } from '@lucide/svelte'
-  import {action, trimLabel, groups, knobActions, type Motion} from './deck'
+  import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
   import {motions,named,type Editor} from './state.svelte'
   let {editor:e,back}:{editor:Editor,back:()=>void}=$props()
   let results=$derived(e.catalog.filter(a=>(e.category==='All'||a.group===e.category)&&
@@ -13,6 +13,18 @@
 </script>
 <div class="inspector">
   <button class="back small" onclick={back}><ChevronsUp size={16}/>Back to deck</button>
+  <details class="waves">
+    <summary>Gestures · {e.layer.name}</summary>
+    <div class="wave-grid">
+      {#each waves as direction}
+        <button aria-label={'Wave '+directions[direction]} aria-pressed={e.selection.kind==='gesture'&&e.selection.direction===direction}
+          onclick={()=>e.select({kind:'gesture',direction})}>
+          <strong>{directions[direction]}</strong><small>{action(e.layer.gesture_map[direction],e.catalog).name}</small>
+        </button>
+      {/each}
+    </div>
+    <p>One gesture triggers one action. Choose Unassigned to disable it. Wake on approach is separate.</p>
+  </details>
   <div class="selection">
     <div class="spread">
       <span class="kicker">{named(e.selection)} · {e.layer.name}</span>
@@ -62,3 +74,13 @@
     <button class="cta" aria-label="Save edits" disabled={!e.dirty||e.busy||e.stale} onclick={()=>e.save()}>{e.busy?'Saving…':'Save edits'}</button>
   </div>
 </div>
+
+<style>
+  .waves {background:var(--card);border:1px solid var(--edge);border-radius:var(--r);padding:10px 15px}
+  summary {cursor:pointer;color:var(--accent);font-size:14px}
+  .wave-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
+  .wave-grid button {flex-direction:column;align-items:start;gap:3px;min-width:0;padding:8px;border:1px solid var(--edge);border-radius:8px;font-size:13px}
+  .wave-grid small {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wave-grid button:is(:hover,[aria-pressed=true]) {background:var(--selected);border-color:var(--accent);color:var(--accent)}
+  p {font-size:13px;line-height:1.5}
+</style>

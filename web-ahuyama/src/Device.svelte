@@ -1,13 +1,77 @@
 <script lang="ts">
   import {Wifi, Monitor, Download, ShieldCheck, Bluetooth, Eye, EyeOff, ChevronDown, Moon, Hand} from '@lucide/svelte'
   import type {Editor} from './state.svelte'
-  import {downloadBackup,wifiValid} from './api'
+  import Diagnostics from './Diagnostics.svelte'
+  import {downloadBackup,wifiValid,request,load} from './api'
   let {e}:{e:Editor}=$props()
   let ssid=$state(''), pass=$state(''), reveal=$state(false)
   let prompt:HTMLDialogElement
   const times=[[0,'Never'],[30,'30 seconds'],[60,'1 minute'],[600,'10 minutes'],[1800,'30 minutes']] as const
   const duration=$derived(times.find(([t])=>t===e.wake.timeout)?.[1]??e.wake.timeout+' seconds')
   const proxy=['localhost','127.0.0.1'].includes(location.hostname)
+  let picker:HTMLInputElement
+  type Preview={layers:number,macros:number,names:string[],brightness:number,version?:number,revision?:number}
+  type Operation='Restore backup'|'Reset mappings'|'Undo last save'
+  let confirm:HTMLDialogElement
+  let operation=$state<Operation>('Restore backup')
+  let preview=$state<Preview>()
+  let file=$state<File>()
+  let problem=$state('')
+  let revision=0
+  const blocked=$derived(e.dirty||e.busy||e.stale)
+  function begin(op:Operation,source?:File){
+    if(blocked)return
+    problem=''
+    preview=undefined
+    revision=e.health.revision
+    operation=op
+    file=source
+    if(op!=='Restore backup'){confirm.showModal();return}
+    if(!source)return
+    if(![4228,e.health.profileBytes].includes(source.size)){
+      problem='Unexpected backup size. Choose a DeepDeck v1 or v2 .ddp file.'
+      return
+    }
+    void e.run(async()=>{
+      try{
+        preview=await request<Preview>('profile','POST',source,revision)
+        confirm.showModal()
+      }catch(err){
+        if(err instanceof Error&&err.message.includes('400'))problem='Invalid or damaged backup. No changes made.'
+        else throw err
+      }
+    })
+  }
+  function apply(){
+    if(blocked)return
+    confirm.close()
+    void e.run(async()=>{
+      try{
+        const result=await (operation==='Restore backup'
+          ? request<{saved:boolean}>('profile','PUT',file,revision)
+          :operation==='Reset mappings'
+            ? request<{saved:boolean}>('layers/restore','PUT',{confirm:true},revision)
+            : request<{saved:boolean}>('undo','POST',{},revision))
+        if(!result.saved)throw Error('Could not verify this change. Reload the deck.')
+      }catch(err){
+        if(operation==='Undo last save'&&err instanceof Error&&err.message.includes('400')){
+          problem='No earlier profile is available on this deck.'
+          return
+        }
+        throw err
+      }
+      file=undefined
+      preview=undefined
+      // Never repeat a write if the response or subsequent reload is lost.
+      e.stale=true
+      const fresh=await load()
+      e.snapshot=fresh
+      e.active=fresh.health.layer
+      e.undo()
+      e.stale=false
+      e.message('Profile updated')
+    })
+  }
   function submit(){
     prompt.close()
     const password=pass
@@ -86,12 +150,39 @@
       <button disabled={!e.dirty||e.stale} class="cta" onclick={()=>e.save()}>Save wake</button>
     </div>
   </section>
-  <section class="backup">
-    <div><h2><ShieldCheck size={21}/>Profile backup</h2>
-      <p>{e.health.layers} layers · {e.health.macros} shortcuts · Firmware {e.health.version}</p>
+  <section>
+    <h2><ShieldCheck size={21}/>Profile backup</h2>
+    <p>{e.health.layers} layers · {e.health.macros} shortcuts · Revision {e.health.revision}</p>
+    <p>Keep .ddp files private. They include mappings, macros, lighting and wake settings. Wi-Fi, Bluetooth bonds, approved browsers, Tap Dance, Mod-Tap and Leader Key definitions stay on the deck.</p>
+    <div class="backup">
+      <button class="neutral" disabled={!e.health.profileBytes||blocked} onclick={()=>e.run(()=>downloadBackup(e.health.profileBytes))}><Download size={16}/>Download backup</button>
+      <input hidden type="file" bind:this={picker} aria-label="Backup file" accept=".ddp" onchange={()=>{begin('Restore backup',picker.files?.[0]);picker.value=''}}/>
+      <button class="neutral" disabled={blocked} onclick={()=>picker.click()}>Import backup</button>
     </div>
-    <button class="neutral" disabled={!e.health.profileBytes||e.dirty} onclick={()=>e.run(()=>downloadBackup(e.health.profileBytes))}><Download size={16}/>Download backup</button>
+    {#if problem}<p class="warn" role="alert">{problem}</p>{/if}
+    <p>The deck retains the previous save across restarts. Each new save replaces that undo slot.</p>
+    <div class="backup">
+      <button class="neutral" disabled={blocked} onclick={()=>begin('Undo last save')}>Undo last save</button>
+      <button class="neutral" disabled={blocked} onclick={()=>begin('Reset mappings')}>Reset mappings</button>
+    </div>
   </section>
+  <section><Diagnostics {e}/></section>
+  <dialog bind:this={confirm} aria-label={operation}>
+    <h2>{operation}?</h2>
+    {#if operation==='Reset mappings'}
+      <p>Replace all layers, key colors and macros with defaults. Keep lighting, display, Wi-Fi and Bluetooth settings.</p>
+    {:else if operation==='Undo last save'}
+      <p>Replace revision {e.health.revision} with the previous saved profile, including its lighting and wake settings.</p>
+    {:else if preview}
+      <b>{file?.name}</b>
+      <p>DeepDeck v{preview.version??(file?.size===4228?1:2)} · {preview.layers} layers · {preview.macros} macros · {preview.brightness}% brightness</p>
+      <p>{preview.names.join(' · ')}</p>
+      <p>This replaces your layers, macros, colors, lighting and wake settings. The deck converts v1 backups to v2. Older firmware needs a v1 backup.</p>
+    {/if}
+    <div class="spread"><button class="neutral" onclick={()=>confirm.close()}>Cancel</button>
+      <button class="cta" disabled={blocked} onclick={apply}>{operation}</button>
+    </div>
+  </dialog>
   <dialog bind:this={prompt} aria-label="Confirm network change">
     <h2>Restart and connect?</h2>
     <p>This replaces the saved network with <b>{ssid}</b> and restarts the deck. The setup hotspot will disconnect.</p>
@@ -100,7 +191,7 @@
 </main>
 <style>
   main.device-panel{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;max-width:1020px}
-  .intro,.backup{grid-column:1/-1}
+  .intro{grid-column:1/-1} dialog b{overflow-wrap:anywhere} .backup{gap:10px}
   .kicker,h2 :global(svg),summary,a,.intro small :global(svg){color:var(--accent)}
   h1{margin-top:6px}
   section,dialog{display:flex;flex-direction:column;gap:18px;padding:clamp(18px,2.3vw,30px);border-radius:18px;background:var(--card);border:1px solid var(--edge);color:var(--ink);min-width:0}
@@ -119,7 +210,7 @@
   details{border-top:1px solid var(--edge);padding-top:16px}
   details[open] :global(svg){rotate:180deg}
   p{line-height:1.55}
-  details p,.backup p{margin-top:10px}
+  details p{margin-top:10px}
   .save{margin-top:auto;background:transparent}
   .warn{color:#ffce80}
   form,form label{display:grid;gap:10px}

@@ -98,11 +98,12 @@ esp_err_t profile_commit(dd_profile *p)
     _lock_release(&writer_lock);
     return e;
 }
-esp_err_t profile_undo(void)
+esp_err_t profile_undo_at(uint32_t revision)
 {
     dd_profile *p=profile_copy();
     if(!p)return ESP_ERR_NO_MEM;
     uint32_t rev=p->generation;
+    if(rev!=revision){free(p);return ESP_ERR_INVALID_STATE;}
     esp_err_t e=read_slot(slot==0?1:0,p);
     if(e==ESP_OK && p->generation<rev){
         p->generation=rev;
@@ -111,6 +112,7 @@ esp_err_t profile_undo(void)
     free(p);
     return e;
 }
+esp_err_t profile_undo(void){return profile_undo_at(profile_revision());}
 void profile_defaults(dd_profile *p)
 {
     memset(p->macro,0,sizeof p->macro);
@@ -219,14 +221,16 @@ esp_err_t profile_effect(unsigned id,rgb_mode_t *v)
     _lock_release(&profile_lock);
     return ESP_OK;
 }
-esp_err_t nvs_save_led_mode(rgb_mode_t v)
+esp_err_t profile_led_at(rgb_mode_t v,uint32_t revision)
 {
     dd_profile *p=profile_copy();if(!p)return ESP_ERR_NO_MEM;
+    if(p->generation!=revision){free(p);return ESP_ERR_INVALID_STATE;}
     // A repeat save can end a preview without using flash or replacing Undo.
     if (!memcmp(&p->led, &v, sizeof(v))) {free(p);return ESP_OK;}
     p->led=v;
     esp_err_t e=profile_commit(p);free(p);return e;
 }
+esp_err_t nvs_save_led_mode(rgb_mode_t v){return profile_led_at(v,profile_revision());}
 esp_err_t nvs_load_proximity_wake(bool *enabled,uint8_t *threshold)
 {
     _lock_acquire(&profile_lock);

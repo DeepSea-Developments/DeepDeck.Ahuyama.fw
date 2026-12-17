@@ -396,6 +396,7 @@ static esp_err_t private_api(httpd_req_t *req)
     const httpd_uri_t *route=req->user_ctx;
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
     if(!approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Sign in to the deck");
+    if(req->method!=HTTP_GET && !matches_revision(req,profile_revision()))return revision_conflict(req);
     return route->handler(req);
 }
 

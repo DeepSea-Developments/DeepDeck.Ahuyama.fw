@@ -1,9 +1,10 @@
 import {currentEffect,payload,type Effect,type Bank,type Wake} from './lighting'
-import {standard, rows, knobActions, type Layer, type Action} from './deck'
+import {standard, rows, waves, knobActions, type Layer, type Action} from './deck'
 
 export type Health = {
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
+  testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
 }
 type Macro = {name:string,keycode:number,key:number[]}
@@ -11,15 +12,19 @@ export type Snapshot = {health:Health, layers:Layer[], led:Bank, wake:Wake, cata
 export class Locked extends Error {}
 export const stale = 'Settings changed on the deck. Reload before editing further.'
 
-async function request<T>(path:string, method='GET', body?:unknown):Promise<T>{
+export async function request<T>(path:string, method='GET', body?:unknown, revision?:number):Promise<T>{
   const controller=new AbortController()
   const timeout=setTimeout(()=>controller.abort(),9000)
   try{
+    const headers:Record<string,string>={}
+    if(revision!=null)headers['If-Match']='"'+revision+'"'
+    const binary=body instanceof Blob
+    if(body!==undefined)headers['Content-Type']=binary?'application/octet-stream':'application/json'
     const response=await fetch('/api/'+path,{
       method,credentials:'same-origin',cache:'no-store',mode:'same-origin',redirect:'error',
-      signal:controller.signal,body:body===undefined?undefined:JSON.stringify(body),
-      headers:body===undefined?{}:{'Content-Type':'application/json'}
+      signal:controller.signal,headers,body:binary?body:JSON.stringify(body)
     })
+    if(response.status===412||response.status===409)throw Error(stale)
     if(response.status===403)throw new Locked(path==='pair'?'Check the six digits or request a new code.':'Approval expired. Sign in again.')
     if(!response.ok)throw Error('DeepDeck returned '+response.status+'. Check the connection and settings.')
     return await response.json()
@@ -51,7 +56,7 @@ async function readLayer(uuid:string){
     !rows.every(r=>data[r]?.length===4&&data[r].every(k=>validCode(k.key_code)&&typeof k.name==='string'&&color(k.color)))||
     ![data.left_encoder_map,data.right_encoder_map].every(map=>map&&Object.keys(map).length===5&&
        Object.keys(knobActions).every(k=>validCode(map[k as keyof typeof map])))||
-    !data.gesture_map||Object.keys(data.gesture_map).length!==6||!Object.values(data.gesture_map).every(validCode))
+    !data.gesture_map||Object.keys(data.gesture_map).length!==6||!waves.every(id=>validCode(data.gesture_map[id])))
     throw Error('Incomplete layer data. Reload before editing.')
   return {...data,uuid}
 }
@@ -81,7 +86,7 @@ export async function saveLayer(next:Layer, previous:Layer, revision:number){
   const current=await readLayer(next.uuid)
   const h=await health()
   if(h.revision!==revision||JSON.stringify(current)!==JSON.stringify(previous))throw Error(stale)
-  const result=await request<{saved:boolean,uuid:string}>('layers','PUT',next)
+  const result=await request<{saved:boolean,uuid:string}>('layers','PUT',next,revision)
   if(!result.saved||result.uuid!==next.uuid||JSON.stringify(await readLayer(next.uuid))!==JSON.stringify(next))
     throw Error('Save could not be verified. Reload to check the deck.')
   return health()
@@ -108,7 +113,7 @@ export async function saveLights(effect:Effect,revision:number,home:boolean,isCu
   await checkRevision(revision)
   if(!isCurrent())return
   const patch=home?{brightness:effect.brightness}:payload(effect)
-  const result=await request<{lightingQueued:boolean}>('led','POST',patch)
+  const result=await request<{lightingQueued:boolean}>('led','POST',patch,revision)
   const led=await readLights()
   const actual=currentEffect(led)
   for(const [key,value] of Object.entries(patch)){
@@ -121,7 +126,7 @@ export async function saveWake(next:Wake,previous:Wake,revision:number){
   await checkRevision(revision)
   const patch={enabled:next.enabled,threshold:next.threshold,
     ...(previous.timeoutEditable&&previous.timeout!==next.timeout?{timeout:next.timeout}:{})}
-  const wake=await request<Wake>('proximity','POST',patch)
+  const wake=await request<Wake>('proximity','POST',patch,revision)
   if(wake.enabled!==next.enabled||wake.threshold!==next.threshold||wake.timeout!==next.timeout)
     throw Error('Wake settings were not confirmed. Reload to check the deck.')
   return {wake,health:await health()}

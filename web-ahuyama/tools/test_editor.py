@@ -43,7 +43,8 @@ class Device(BaseHTTPRequestHandler):
     def do_GET(self):
         authenticated=Device.approved and self.headers.get('Cookie')=='dd='+'a'*64
         path=self.path[5:]
-        body=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))) or b'{}')
+        raw=self.rfile.read(int(self.headers.get('Content-Length','0')))
+        body=raw if path=='profile' else json.loads(raw or b'{}')
         if path=='health':return self.reply(dict(status,unlocked=authenticated))
         if path=='pair':
             if body!={'code':123456,'remember':False}:return self.reply({},403)
@@ -62,7 +63,18 @@ class Device(BaseHTTPRequestHandler):
             previews.append(body)
             return self.reply(dict(lightingQueued=True,saved=False))
         if path=='proximity' and self.command=='GET':return self.reply(wake)
-        if path=='profile':return self.reply(1234)
+        if path=='test':
+            status.update(testing=body['start'],event=0,seen=0,testSeconds=60)
+            return self.reply(dict(status,unlocked=True))
+        if path=='profile' and self.command=='GET':return self.reply(1234)
+        if self.headers.get('If-Match')!='"%d"'%status['revision']:return self.reply({},412)
+        if path=='profile' and self.command=='POST':
+            if body!=b'1234':return self.reply({},400)
+            return self.reply(dict(names=['Studio'],layers=1,macros=2,brightness=60,version=2))
+        if path in ('profile','layers/restore','undo'):
+            status['revision']+=1
+            writes.append((path,body))
+            return self.reply({'saved':True})
         if Device.fail:return self.reply({},500)
         writes.append(copy.deepcopy(body))
         status['revision']+=1
@@ -287,6 +299,42 @@ def test():
             assert writes[-1]==dict(enabled=True,threshold=8,timeout=600)
             with p.expect_download() as download:click('Download backup')
             assert download.value.path().read_bytes()==b'1234'
+            click('Test controls')
+            stop=p.get_by_role('button',name='Stop test')
+            stop.wait_for()
+            status.update(event=64+32,seen=0xFFFFFFFF)
+            p.get_by_text('32 / 32',exact=True).wait_for()
+            assert p.get_by_text('Wave Far',exact=True).count()==1
+            stop.click()
+            stop.wait_for(state='hidden')
+            assert not status['testing']
+            count=len(writes)
+            picker=p.get_by_label('Backup file')
+            def choose(data):
+                picker.set_input_files(dict(name='test.ddp',mimeType='application/octet-stream',buffer=data))
+            choose(b'0000')
+            p.get_by_text('Invalid or damaged backup.',exact=False).wait_for()
+            choose(b'1234')
+            p.get_by_role('dialog',name='Restore backup').get_by_text('Cancel').click()
+            assert len(writes)==count
+            choose(b'1234')
+            p.get_by_role('dialog').get_by_role('button',name='Restore backup').click()
+            p.get_by_text('Profile updated').wait_for()
+            assert writes[-1]==('profile',b'1234')
+            for op,path in [('Reset mappings','layers/restore'),('Undo last save','undo')]:
+                click(op)
+                p.get_by_role('dialog').get_by_role('button',name=op).click()
+                p.get_by_role('button',name='Test controls').wait_for()
+                p.locator('.shell:not([inert])').wait_for()
+                assert writes[-1][0]==path
+            click('Keymap')
+            p.locator('summary').filter(has_text='Gestures').click()
+            click('Wave Up')
+            click('Unassigned')
+            click('Save edits')
+            p.locator('.shell:not([inert])').wait_for()
+            assert writes[-1]['gesture_map']==dict(gestures,up=0)
+            print('PASS gesture edit, control test, backup preview, cancel, restore, reset, undo')
             click('Sign out')
             p.locator('.code input').wait_for()
             assert not errors,errors

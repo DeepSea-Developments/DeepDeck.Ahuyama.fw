@@ -41,7 +41,7 @@ static esp_err_t macro_api(httpd_req_t *req)
     if(req->method==HTTP_POST && i==p->macros && i<DD_LIMIT_MACRO)p->macros++;
     else if(req->method!=HTTP_PUT || i==p->macros){free(p);return bad_input(req);}
     p->macro[i]=m;
-    esp_err_t e=profile_commit(p);free(p);
+    esp_err_t e=profile_write(req,p);free(p);
     return apply_result(req,e,NULL);
 bad:
     cJSON_Delete(obj);return bad_input(req);
@@ -71,7 +71,7 @@ static esp_err_t layer_api(httpd_req_t *req)
         if(!approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing");
         dd_profile *p=profile_copy();
         if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
-        esp_err_t e=dd_remove(p,id)?profile_commit(p):ESP_ERR_INVALID_ARG;
+        esp_err_t e=dd_remove(p,id)?profile_write(req,p):ESP_ERR_INVALID_ARG;
         free(p);return apply_result(req,e,NULL);
     }
     dd_layer_lst_t list=nvs_get_layer_lst();

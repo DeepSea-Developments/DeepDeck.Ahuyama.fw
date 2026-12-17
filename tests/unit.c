@@ -215,6 +215,8 @@ int main(void){
     assert(!nvs_load_screensaver_secs(&seconds));
     dd_profile *stale=profile_copy();
     assert(!nvs_save_screensaver_secs(60));
+    assert(profile_led_at(led,stale->generation)==ESP_ERR_INVALID_STATE);
+    assert(profile_undo_at(stale->generation)==ESP_ERR_INVALID_STATE);
     assert(profile_commit(stale)==ESP_ERR_INVALID_STATE);free(stale);
     dd_profile *p=profile_copy();assert(p);profile_defaults(p);
     assert(dd_known(p,500)&&!dd_known(p,501));

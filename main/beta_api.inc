@@ -37,6 +37,28 @@ static bool in_range(cJSON *v, int min, int max)
     return cJSON_IsNumber(v) && v->valueint>=min && v->valueint<=max && v->valuedouble==v->valueint;
 }
 
+// Only accept a strong, quoted decimal generation. Older clients may omit it.
+// Test it on the candidate copy as well as at entry. profile_commit then
+// compares that same generation against live under the writer lock.
+static bool matches_revision(httpd_req_t *req,uint32_t revision)
+{
+    if(!httpd_req_get_hdr_value_len(req,"If-Match"))return true;
+    char tag[16],expected[16];
+    snprintf(expected,sizeof expected,"\"%lu\"",(unsigned long)revision);
+    return httpd_req_get_hdr_value_str(req,"If-Match",tag,sizeof tag)==ESP_OK && !strcmp(tag,expected);
+}
+static esp_err_t revision_conflict(httpd_req_t *req)
+{
+    httpd_resp_set_status(req,"412 Precondition Failed");
+    httpd_resp_set_type(req,"text/plain");
+    httpd_resp_set_hdr(req,"Connection","close");
+    httpd_resp_sendstr(req,"Profile changed. Reload before saving.");
+    return ESP_FAIL; // An early rejection may have an unread request body.
+}
+static esp_err_t profile_write(httpd_req_t *req,dd_profile *p)
+{
+    return matches_revision(req,p->generation)?profile_commit(p):ESP_ERR_INVALID_STATE;
+}
 #include "owner.inc"
 #include "mapping_api.inc"
 
@@ -73,6 +95,8 @@ static bool merge_led(cJSON *obj, rgb_mode_t *led)
 static esp_err_t led_api(httpd_req_t *req)
 {
     if(req->method!=HTTP_GET && !approved(req))return httpd_resp_send_err(req,HTTPD_403_FORBIDDEN,"Unlock editing");
+    uint32_t revision=profile_revision();
+    if(req->method==HTTP_POST && !matches_revision(req,revision))return revision_conflict(req);
     rgb_mode_t led;
     if (nvs_load_led_mode(&led)!=ESP_OK) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED read failed");
     bool queued=true;
@@ -82,8 +106,11 @@ static esp_err_t led_api(httpd_req_t *req)
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid LED settings");
         const bool preview=!strcmp(req->uri,"/api/led/preview");
-        if (!preview && nvs_save_led_mode(led)!=ESP_OK)
-            return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED save failed");
+        if (!preview) {
+            esp_err_t e=profile_led_at(led,revision);
+            if(e==ESP_ERR_INVALID_STATE)return revision_conflict(req);
+            if(e!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED save failed");
+        }
         queued=rgb_publish(&led,preview);
         if (preview) {
             if (!queued) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Lighting busy");
@@ -142,17 +169,15 @@ static esp_err_t proximity_api(httpd_req_t *req)
         if (th) threshold=th->valueint;
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid proximity settings");
-        if(set_timer) {
-            // One profile commit keeps the timeout and wake threshold in sync.
-            dd_profile *p=profile_copy();
-            if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
-            p->enabled=enabled;p->threshold=threshold;p->timeout=seconds;
-            esp_err_t result=profile_commit(p);
-            free(p);
-            if(result!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Save failed");
-            screensaver_set_timeout_sec(seconds);
-        } else if (nvs_save_proximity_wake(enabled,threshold)!=ESP_OK)
-            return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Save failed");
+        dd_profile *p=profile_copy();
+        if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
+        p->enabled=enabled;p->threshold=threshold;
+        if(set_timer)p->timeout=seconds;
+        esp_err_t result=profile_write(req,p);
+        free(p);
+        if(result==ESP_ERR_INVALID_STATE)return revision_conflict(req);
+        if(result!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Save failed");
+        if(set_timer)screensaver_set_timeout_sec(seconds);
         proximity_wake_set(enabled,threshold);
     }
     cJSON *o=cJSON_CreateObject();
@@ -240,7 +265,7 @@ static esp_err_t save_layer_api(httpd_req_t *req)
     cJSON_Delete(obj);
     dd_profile *data=profile_copy();
     if(!data)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
-    esp_err_t result=dd_edit(data,&l,&p,create)?profile_commit(data):ESP_ERR_INVALID_ARG;
+    esp_err_t result=dd_edit(data,&l,&p,create)?profile_write(req,data):ESP_ERR_INVALID_ARG;
     free(data);
     return apply_result(req,result,l.uuid_str);
 }

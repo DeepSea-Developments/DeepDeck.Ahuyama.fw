@@ -1,4 +1,4 @@
-import {action, encoder, keys, label, type Slot, type Motion, knobActions} from './deck'
+import {action, directions, encoder, keys, label, type Slot, type Motion, knobActions} from './deck'
 import {currentEffect,type Effect,type Wake} from './lighting'
 export type Page='Home'|'Keymap'|'Lighting'|'Device'
 import * as api from './api'
@@ -9,7 +9,7 @@ type Change = {effect:Effect, home:boolean, due:number}
 
 export const motions=Object.keys(knobActions) as Motion[]
 export const num=(n:number)=>String(n+1).padStart(2,'0')
-export const named=(id:Slot)=>id.kind==='key'?'Key '+num(id.index):(id.side==='left'?'Left':'Right')+' knob'
+export const named=(id:Slot)=>id.kind==='gesture'?'Wave '+directions[id.direction]:id.kind==='key'?'Key '+num(id.index):(id.side==='left'?'Left':'Right')+' knob'
 
 export class Editor {
   snapshot=$state.raw<api.Snapshot>(undefined!)
@@ -94,7 +94,7 @@ export class Editor {
   }
   selection=$state<Slot>({kind:'key',index:0})
   key=$derived(this.selection.kind==='key'?keys(this.layer)[this.selection.index]:null)
-  code=$derived(this.selection.kind==='knob'?encoder(this.layer,this.selection.side)[this.selection.motion]:this.key!.key_code)
+  code=$derived(this.selection.kind==='gesture'?this.layer.gesture_map[this.selection.direction]:this.selection.kind==='knob'?encoder(this.layer,this.selection.side)[this.selection.motion]:this.key!.key_code)
   current=$derived(action(this.code,this.catalog))
   dirty=$derived(!!this.snapshot&&(
     JSON.stringify(this.layer)!==JSON.stringify(this.snapshot.layers[this.active])||
@@ -222,6 +222,7 @@ export class Editor {
   }
   assign(code:number){
     if(this.selection.kind==='knob')encoder(this.layer,this.selection.side)[this.selection.motion]=code
+    else if(this.selection.kind==='gesture')this.layer.gesture_map[this.selection.direction]=code
     else if(this.key){this.key.key_code=code;this.key.name=label(code,this.catalog)}
   }
 }

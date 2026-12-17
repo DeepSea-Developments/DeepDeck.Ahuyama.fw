@@ -3,6 +3,7 @@
 #include "hal_ble.h"
 static portMUX_TYPE control_mux=portMUX_INITIALIZER_UNLOCKED;
 static unsigned pair_pin, tries, last_input;
+static uint32_t tested_inputs;
 static int64_t pin_until, test_until;
 #include "browser_trust.inc"
 
@@ -27,6 +28,7 @@ void dd_test_begin(bool active)
 {
     portENTER_CRITICAL(&control_mux);
     last_input=0;
+    tested_inputs=0;
     test_until=active?esp_timer_get_time()+60000000LL:0;
     portEXIT_CRITICAL(&control_mux);
     dd_request_release();
@@ -37,7 +39,10 @@ bool dd_input_test(unsigned id)
     portENTER_CRITICAL(&control_mux);
     int64_t now=esp_timer_get_time();
     bool capture=now<test_until;
-    if(capture && id && id<=32)last_input=((last_input&~63U)+64U)|id;
+    if(capture && id && id<=32){
+        last_input=((last_input&~63U)+64U)|id;
+        tested_inputs|=UINT32_C(1)<<(id-1);
+    }
     portEXIT_CRITICAL(&control_mux);
     return capture;
 }
@@ -84,12 +89,20 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddNumberToObject(o,"layers",nvs_get_layer_lst().size);
     cJSON_AddNumberToObject(o,"macros",nvs_get_macros_lst().size);
     cJSON_AddNumberToObject(o,"profileBytes",sizeof(dd_profile));
-    cJSON_AddBoolToObject(o,"testing",allowed && dd_testing());
-    cJSON_AddNumberToObject(o,"event",allowed?dd_test_event():0);
+    // Sample in one critical section. The mask keeps fast events between polls.
+    portENTER_CRITICAL(&control_mux);
+    int64_t remaining=test_until-esp_timer_get_time();
+    uint32_t event=last_input, seen=tested_inputs;
+    portEXIT_CRITICAL(&control_mux);
+    cJSON_AddBoolToObject(o,"testing",remaining>0);
+    cJSON_AddNumberToObject(o,"event",remaining>0?event:0);
+    cJSON_AddNumberToObject(o,"seen",remaining>0?seen:0);
+    cJSON_AddNumberToObject(o,"testSeconds",remaining>0?(remaining+999999)/1000000:0);
     return respond_json(req,o);
 }
 static esp_err_t apply_result(httpd_req_t *req,esp_err_t e,const char *uuid)
 {
+    if(e==ESP_ERR_INVALID_STATE)return revision_conflict(req);
     if(e==ESP_ERR_INVALID_ARG || e==ESP_ERR_NOT_FOUND)
         return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid mapping, missing undo or no active layer");
     if(e!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Profile not saved. Reload and check storage.");
@@ -124,7 +137,11 @@ static esp_err_t profile_api(httpd_req_t *req)
         dd_test_begin(start);
         return health_api(req);
     }
-    if(!strcmp(req->uri,"/api/undo"))return apply_result(req,profile_undo(),NULL);
+    if(!strcmp(req->uri,"/api/undo")){
+        uint32_t revision=profile_revision();
+        if(!matches_revision(req,revision))return revision_conflict(req);
+        return apply_result(req,profile_undo_at(revision),NULL);
+    }
     dd_profile *p=profile_copy();
     if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
     if(req->method==HTTP_GET){
@@ -151,6 +168,8 @@ static esp_err_t profile_api(httpd_req_t *req)
         if(!dd_decode(p,n))goto invalid;
         if(req->method==HTTP_POST){
             cJSON *o=cJSON_CreateObject();
+            cJSON_AddNumberToObject(o,"version",n==DD_V1_BYTES?1:2);
+            cJSON_AddNumberToObject(o,"revision",p->generation);
             cJSON_AddNumberToObject(o,"layers",p->count);
             cJSON_AddNumberToObject(o,"macros",p->macros);
             cJSON_AddNumberToObject(o,"brightness",p->led.brightness);
@@ -161,7 +180,7 @@ static esp_err_t profile_api(httpd_req_t *req)
         }
         p->generation=revision;
     }
-    esp_err_t e=profile_commit(p);
+    esp_err_t e=profile_write(req,p);
     free(p);return apply_result(req,e,NULL);
 invalid:
     free(p);return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid backup or missing confirmation");

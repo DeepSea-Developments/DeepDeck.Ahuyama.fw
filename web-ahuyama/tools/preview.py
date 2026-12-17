@@ -11,7 +11,7 @@ import secrets
 
 ROOT = Path(__file__).resolve().parents[1]
 READ = re.compile(r'/api/(health|layers/layer_names|layers\?uuid=[a-zA-Z0-9_-]{1,36}|macros|led|proximity|profile)')
-POST = {'/api/pair', '/api/lock', '/api/led', '/api/led/preview', '/api/proximity'}
+POST = {'/api/pair', '/api/lock', '/api/led', '/api/led/preview', '/api/proximity','/api/test','/api/undo','/api/profile','/api/layers','/api/layers/manage','/api/macros'}
 
 
 class Bridge(BaseHTTPRequestHandler):
@@ -42,16 +42,19 @@ class Bridge(BaseHTTPRequestHandler):
             payload=None
         else:
             if self.headers.get('Origin')!='http://'+host:return self.reply(403)
-            if not ((self.command=='POST' and self.path in POST) or (self.command=='PUT' and self.path=='/api/layers')):
+            if not ((self.command=='POST' and self.path in POST) or (self.command=='PUT' and self.path in ('/api/layers','/api/macros','/api/profile','/api/layers/restore'))):
                 return self.reply(404)
             n=int(self.headers.get('Content-Length','0'))
-            if not 0<n<=8192 or self.headers.get_content_type()!='application/json':return self.reply(400)
+            binary=self.path=='/api/profile'
+            mime='application/octet-stream' if binary else 'application/json'
+            if not 0<n<=8192 or self.headers.get_content_type()!=mime:return self.reply(400)
             payload=self.rfile.read(n)
-            obj=json.loads(payload)
+            obj=None if binary else json.loads(payload)
             if self.path=='/api/pair' and obj.get('remember') is not False:return self.reply(400)
             if self.path.startswith('/api/led') and not set(obj)<={'mode','brightness','color','S','speed'}:return self.reply(400)
             if self.path=='/api/proximity' and not set(obj)<={'enabled','threshold','timeout'}:return self.reply(400)
-        headers={'Content-Type':'application/json'}
+        headers={'Content-Type':self.headers.get_content_type()}
+        if 'If-Match' in self.headers:headers['If-Match']=self.headers['If-Match']
         session=SimpleCookie(self.headers.get('Cookie','')).get(self.server.key)
         if session and self.server.sid and secrets.compare_digest(session.value,self.server.sid):
             headers['Cookie']=self.server.token
