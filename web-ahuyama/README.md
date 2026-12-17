@@ -21,7 +21,17 @@ Open the local address shown on the deck. Hold both knobs, choose **Edit code** 
 - **Home** changes brightness for the active mode. **Lighting** applies mode, color, brightness, speed and saturation as you edit them.
 - The first input sends a temporary update to RAM. Subsequent updates are spaced at least 85 ms apart. After 450 ms of inactivity the editor checks the profile revision, saves the latest settings and reads them back. Changing pages flushes the pending save. Wait for **Saved on deck** before disconnecting.
 - A failed save keeps the edited value for retry. If another editor saved first, reload the deck settings before editing again.
-- **Keymap**, gesture and wake settings on **Device** still use explicit saves. Wi-Fi setup is available in hotspot mode and requires confirmation before restart. Profile downloads contain private key mappings.
+- **Keymap**, gesture and wake settings on **Device** still use explicit saves. Profile downloads contain private key mappings. They exclude Wi-Fi credentials.
+
+## Networks and local addresses
+
+Use **Device → Manage networks** in the embedded editor to save up to four password-protected 2.4 GHz networks. Scan for nearby access points or type a hidden name. Selecting a saved network reuses its password. To change one, enter the same name and its new password. Use a trusted network because the browser sends settings over local HTTP.
+
+**Test & connect** temporarily disconnects the editor. Only a successful association and IP address on the chosen network replace the saved settings. A failed connection returns to the previous working network or the setup hotspot. On startup the deck tries the last confirmed choice first, then cycles through the saved list. After six unsuccessful startup attempts it opens the hotspot and retries saved networks following an idle minute. Use **Wi-Fi setup → Start hotspot** on the deck for immediate recovery. Join **AHUYAMA** and open [192.168.4.1](http://192.168.4.1/).
+
+Forgetting the current network disconnects the editor and tries the remaining networks. Removing the last one leaves the setup hotspot. Upgrading from single-network firmware keeps the existing entry.
+
+Use **Device → Local address** to choose a short hostname. The initial name is **deepdeck.local**. When two decks request the same name, mDNS adds or increments a suffix such as **deepdeck-2.local**. Check the effective name and numeric IP in the deck’s **Wi-Fi setup** menu. If the client cannot resolve .local, open the IP instead. Approval is tied to the browser address, so changing it can require another Edit code.
 
 ## Keymap and macros
 

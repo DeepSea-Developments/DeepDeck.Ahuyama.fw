@@ -124,7 +124,7 @@ typedef struct { link_event type; esp_ip4_addr_t address; } link_status;
 #define esp_wifi_disconnect() ((void)0)
 static char connecting[32];
 static unsigned started, received;
-enum scenario { GOOD, MISSING, WRONG_KEY, NO_DHCP, STALE_IP, FALLBACK };
+enum scenario { GOOD, MISSING, WRONG_KEY, NO_DHCP, STALE_IP, FALLBACK, OUTAGE };
 static enum scenario scenario;
 static int esp_wifi_set_config(int id, wifi_config_t *conf)
 {
@@ -136,6 +136,10 @@ static int esp_wifi_connect(void)
 {
     received=0;
     ++started;
+    if (scenario==OUTAGE) {
+        assert(started<=12);
+        if (started>=2 && (started<9 || strcmp(connecting,"Second"))) return ESP_FAIL;
+    }
     if (scenario==MISSING || (scenario==FALLBACK && !strcmp(connecting,"Second"))) return ESP_FAIL;
     association=scenario==STALE_IP ? "Other" : connecting;
     return ESP_OK;
@@ -159,6 +163,10 @@ static int xQueueReceive(unsigned queue, link_status *event, int wait)
     if (received==2 && scenario!=NO_DHCP) {
         event->type=LEASE_READY;
         event->address.addr=1;
+        return 1;
+    }
+    if (scenario==OUTAGE && started==1 && current_ip[0]) {
+        event->type=LINK_DOWN;
         return 1;
     }
     // End successful runs via the same route as an approved owner switch.
@@ -204,6 +212,10 @@ int main(void)
     assert(run_station(false)==USE_SAVED && started==2 && !strcmp(current_ssid,"First"));
     try_network("First",NULL,GOOD);
     assert(!strcmp(saved.items[0].name,"First"));
+    // Retry backoff saturates at six failures. Selection must keep cycling.
+    started=0;
+    scenario=OUTAGE;
+    assert(run_station(false)==USE_SAVED && started>=9 && !strcmp(current_ssid,"Second"));
     try_network("Third","samplekey3",GOOD);
     try_network("Fourth","samplekey4",GOOD);
     assert(!dd_wifi_try("Fifth","samplekey5") && saved.count==4);

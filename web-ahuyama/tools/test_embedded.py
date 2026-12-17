@@ -16,6 +16,11 @@ def check(host):
             assert res.status == 200 and res.getheader('Content-Type').startswith('text/html')
             assert res.getheader('Content-Encoding') == 'gzip'
             assert res.read() == packed
+        connection.request('GET','/api/networks')
+        res=connection.getresponse()
+        assert res.status==403
+        res.read()
+        connection.close()
         connection.request('GET', '/main.js')
         res = connection.getresponse()
         assert res.status == 404

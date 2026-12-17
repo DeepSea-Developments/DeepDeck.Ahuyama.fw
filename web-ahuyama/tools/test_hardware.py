@@ -56,7 +56,19 @@ def test(host):
             nav('Device')
             page.get_by_label('Sleep after').wait_for()
             assert page.get_by_label('Sleep after').locator('option').count()>=5
-            assert not page.get_by_label('Password',exact=True).count()
+            networks=get('networks').json()
+            assert health['wifiNetworks'] and networks['current']==health['network']
+            assert networks['current'] in networks['saved']
+            assert len(networks['saved'])<=networks['limit']==4
+            assert all(isinstance(name,str) for name in networks['saved'])
+            assert not {'pass','password'} & networks.keys()
+            menu=page.locator('summary').filter(has_text='Manage networks')
+            menu.click()
+            password=page.get_by_label('Password',exact=True)
+            assert password.is_visible() and password.input_value()==''
+            assert btn('Connect to Wi-Fi').is_disabled()
+            menu.click()
+            print('PASS approved Wi-Fi management and empty credential form',flush=True)
             assert page.get_by_label('Wake threshold').is_visible()
             with page.expect_download() as backup:btn('Download backup').click()
             assert hashlib.sha256(backup.value.path().read_bytes()).digest()==before
