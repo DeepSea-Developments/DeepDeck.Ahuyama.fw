@@ -33,12 +33,12 @@ small,.muted{font-size:13px;color:var(--hint)}
 .neutral{background:var(--card);border:1px solid var(--edge);color:var(--hint)}
 .cta:enabled:hover{filter:brightness(1.12)}
 .small{color:var(--accent);font-size:14px}
-.choose{position:relative}
+.choose{position:relative;min-width:0}
 .choose svg{position:absolute;left:12px;pointer-events:none}
 .choose svg:last-child{left:auto;right:12px}
 .design select,.current input,.search{cursor:pointer;appearance:none;background:var(--card);border-radius:var(--r);border:1px solid var(--edge);font-size:14px;height:41px}
 .design select{padding:0 12px}
-.choose select{padding:0 35px 0 37px;font-weight:600}
+.choose select{padding:0 35px 0 37px;font-weight:600;width:100%;text-overflow:ellipsis}
 .layers{display:grid;gap:9px}
 .layers button{padding:10px 16px 10px 12px;border-radius:var(--r);border:1px solid var(--edge);background:var(--card);font-size:16px;font-weight:550;gap:14px}
 .layers button[aria-pressed=true],.categories [aria-pressed=true],.actions button[aria-pressed=true]{background:var(--selected);color:var(--accent);border-color:var(--accent)}
@@ -115,6 +115,8 @@ small,.muted{font-size:13px;color:var(--hint)}
  .brightness input{height:38px}
 }
 @container design (max-width:375px){
+ .map-head{flex-wrap:wrap}
+ .map-head .choose{flex:1 0 100%}
  .selection{padding:11px}
  .current h2{font-size:19px}
  .current input{width:76px}

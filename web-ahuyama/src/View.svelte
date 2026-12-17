@@ -102,7 +102,7 @@
       {#if e.page==='Lighting'}
         <Lighting {e} {levels} {syncStatus}/>
       {:else if e.edit}
-        <div class="spread"><h1>Keymap</h1>{@render chooser()}</div>
+        <div class="spread map-head"><h1>Keymap</h1>{@render chooser()}</div>
         {#if e.active!==e.health.layer}<small role="status">On deck · {e.snapshot.layers[e.health.layer].name}</small>{/if}
         {@render bindingsPanel()}
       {:else}
