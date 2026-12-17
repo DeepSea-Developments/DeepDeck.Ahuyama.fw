@@ -51,9 +51,9 @@ static esp_err_t revision_conflict(httpd_req_t *req)
 {
     httpd_resp_set_status(req,"412 Precondition Failed");
     httpd_resp_set_type(req,"text/plain");
-    httpd_resp_set_hdr(req,"Connection","close");
-    httpd_resp_sendstr(req,"Profile changed. Reload before saving.");
-    return ESP_FAIL; // An early rejection may have an unread request body.
+    // Let ESP-IDF drain any unread upload on success. Closing early can
+    // reset a large PUT before the client receives the conflict response.
+    return httpd_resp_sendstr(req,"Profile changed. Reload before saving.");
 }
 static esp_err_t profile_write(httpd_req_t *req,dd_profile *p)
 {
