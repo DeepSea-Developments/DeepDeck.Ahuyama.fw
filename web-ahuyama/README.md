@@ -37,6 +37,14 @@ A `.ddlayer` file is UTF-8 JSON, up to 8 KiB. Version 1 uses `format: "deepdeck-
 
 Device-specific advanced actions and text sequences cannot be shared in this format. Unsupported bindings block transfer and identify the control to change. No network credentials, Bluetooth bonds, browser approvals or unrelated layers are included.
 
+## Snapshot history
+
+In **Device → Profile backup → Snapshot history**, choose **Save snapshot** to keep the current saved profile in this browser. No snapshots are created automatically. The list shows the timestamp, firmware version, revision and layer count. **Preview snapshot** asks the connected deck to check the saved file before offering a restore. A confirmed restore creates a new profile revision. **Download** exports the original `.ddp` file. Deleting a snapshot requires confirmation and affects the browser copy only.
+
+The newest five snapshots share a single IndexedDB store per browser profile and site address, including protocol and port. Saving a sixth removes the oldest in the same transaction. A failed save keeps the previous five. One current profile occupies 4,368 bytes, so five require 21,840 bytes plus browser metadata. Saving uses a profile download and consumes no additional ESP32 flash writes. The device keeps its separate one-step undo.
+
+Snapshots contain private mappings and macros. Wi-Fi credentials, browser approvals and Bluetooth bonds are excluded. The browser holds these files without extra encryption and keeps them after sign-out or a deck reboot. Avoid saving on shared computers or temporary network addresses that another device might reuse. Changing browser or deck address starts a separate list. Clearing site data, private browsing and storage eviction can erase local copies. Download important backups separately.
+
 ## Test
 
 Use Python 3.11, Playwright for Python and Chrome. Run from this directory after building the page.
@@ -45,6 +53,7 @@ Use Python 3.11, Playwright for Python and Chrome. Run from this directory after
 python -m pip install playwright==1.66.0
 python tools/test_editor.py
 python tools/test_layers.py
+python tools/test_history.py
 python tools/check_image.py ../build/DeepDeck.bin
 ```
 
