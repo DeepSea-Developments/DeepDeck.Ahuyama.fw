@@ -340,7 +340,7 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 	uint8_t iteration_times = 1; // Aux variable to iterate several times
 
 #ifdef RGB_LEDS
-	rgb_key_led_press(row, col); // report the pressed key. --> This should be somewhere else. ToDo.
+	if (key_event.event == KEY_PRESSED) rgb_key_led_press(row, col);
 #endif
 
 	if (key_event.key_pos >= MATRIX_ROWS * MATRIX_COLS) return;

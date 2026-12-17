@@ -58,6 +58,11 @@ enum
     RGB_MODE_SOLID_MAPPED = 5,
     RGB_MODE_KEY_COLOR = 8,
     RGB_MODE_LAYER_COLOR = 9,
+    RGB_MODE_REACTIVE = 10,
+    RGB_MODE_RIPPLE = 11,
+    RGB_MODE_BREATHING = 12,
+    RGB_MODE_WAVE = 13,
+    RGB_MODE_HEATMAP = 14,
 };
 
 
@@ -69,22 +74,7 @@ void rgb_key_led_press(uint8_t row, uint8_t col);
 
 void hsv2rgb(uint32_t h, uint32_t s, uint32_t v, uint32_t *r, uint32_t *g, uint32_t *b);
 
-// Todo list:
-// Integrate the LED modes into the configuration. Tasks:
-// [] Review QMK way of manage leds with keys (mode, speed, color?)
-// [] Create an structure that manage LEDs characteristics
-// [] Create function that controls 2 mode LEDs
-// [] Create way of changing LED characteristic via key definitios OR via embedded settings menu.
-// 
-
-
 void key_led_modes(void);
-
-typedef struct rbg_key {
-        uint16_t h;
-        int8_t s;
-        int8_t v;
-    }rbg_key; 
 
 typedef struct rgb_mode_t {
         uint8_t mode;
@@ -93,7 +83,7 @@ typedef struct rgb_mode_t {
         uint8_t V;
         uint8_t speed;
         uint8_t rgb[3];
-        uint8_t brightness;     // 0-100, scales the output of every mode
+        uint8_t brightness;     // 0-100, scales the current effect
 
     }rgb_mode_t;
 
@@ -111,9 +101,5 @@ bool rgb_publish(const rgb_mode_t *mode, bool preview);
  * @param led_mode
  */
 void rgb_mode_defaults(rgb_mode_t *led_mode);
-
-//pulsating keys
-extern rbg_key rgb_key_status[RGB_LED_KEYBOARD_NUMBER];
-
 
 #endif /* RGB_LED_H_ */

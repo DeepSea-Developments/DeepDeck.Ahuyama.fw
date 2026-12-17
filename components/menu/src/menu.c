@@ -156,7 +156,12 @@ menu_item_t m_main_array[] =
 // };
 
 // ------------------LED modes -------------------------------
-char menu_led_mode[8][MENU_CHAR_NUM] =
+static menu_ret menu_reactive(void){return menu_send_rgb_mode(RGB_MODE_REACTIVE);}
+static menu_ret menu_ripple(void){return menu_send_rgb_mode(RGB_MODE_RIPPLE);}
+static menu_ret menu_breathing(void){return menu_send_rgb_mode(RGB_MODE_BREATHING);}
+static menu_ret menu_wave(void){return menu_send_rgb_mode(RGB_MODE_WAVE);}
+static menu_ret menu_heatmap(void){return menu_send_rgb_mode(RGB_MODE_HEATMAP);}
+char menu_led_mode[13][MENU_CHAR_NUM] =
     {
         "Off",
         "Pulsating",
@@ -165,6 +170,11 @@ char menu_led_mode[8][MENU_CHAR_NUM] =
         "Solid",
         "Layer color",
         "Key colors",
+        "Reactive",
+        "Ripple",
+        "Breathing",
+        "Wave",
+        "Heatmap",
         "Back"};
 /* Mode number behind each row above, so menu_rgb_mode_current() can map the
    stored mode back to a row. Kept in the same order, Back excluded. */
@@ -176,6 +186,8 @@ static const uint8_t menu_led_mode_values[] = {
     RGB_MODE_SOLID,
     RGB_MODE_LAYER_COLOR,
     RGB_MODE_KEY_COLOR,
+    RGB_MODE_REACTIVE, RGB_MODE_RIPPLE, RGB_MODE_BREATHING,
+    RGB_MODE_WAVE, RGB_MODE_HEATMAP,
 };
 
 menu_item_t m_led_array[] =
@@ -188,7 +200,12 @@ menu_item_t m_led_array[] =
         {menu_led_mode[4], MA_FUNCTION, NONE, &menu_rgb_mode_4},
         {menu_led_mode[5], MA_FUNCTION, NONE, &menu_rgb_mode_layer_color},
         {menu_led_mode[6], MA_FUNCTION, NONE, &menu_rgb_mode_key_color},
-        {menu_led_mode[7], MA_FUNCTION, NONE, &menu_goto_main},
+        {menu_led_mode[7], MA_FUNCTION, NONE, &menu_reactive},
+        {menu_led_mode[8], MA_FUNCTION, NONE, &menu_ripple},
+        {menu_led_mode[9], MA_FUNCTION, NONE, &menu_breathing},
+        {menu_led_mode[10], MA_FUNCTION, NONE, &menu_wave},
+        {menu_led_mode[11], MA_FUNCTION, NONE, &menu_heatmap},
+        {menu_led_mode[12], MA_FUNCTION, NONE, &menu_goto_main},
         {0, MA_END, 0, 0}};
 
 // ------------------LED brightness -------------------------------
@@ -720,14 +737,7 @@ menu_ret menu_send_rgb_mode(uint8_t mode)
 {
   rgb_mode_t led_mode;
 
-  /* Defaults first: nvs_load_led_mode() only overwrites the keys that are
-     actually in NVS, so on a device that has never saved them this used to
-     leave most of the struct as whatever was on the stack. */
-  rgb_mode_defaults(&led_mode);
-  nvs_load_led_mode(&led_mode);
-
-  led_mode.mode = mode;
-
+  if (profile_effect(mode, &led_mode)!=ESP_OK) return mret_none;
   if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
   rgb_publish(&led_mode, false);
 

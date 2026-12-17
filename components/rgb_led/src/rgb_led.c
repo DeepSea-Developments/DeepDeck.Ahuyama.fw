@@ -28,7 +28,11 @@ static const char *TAG = "RGB_LEDs";
 
 led_strip_t *rgb_key;
 led_strip_t *rgb_notif;
-rbg_key rgb_key_status[RGB_LED_KEYBOARD_NUMBER];
+#include "effects.h"
+
+// Key scanning publishes an edge mask. Only this task owns the animation clock.
+static portMUX_TYPE press_lock=portMUX_INITIALIZER_UNLOCKED;
+static uint16_t presses;
 
 // 384 data symbols plus a stop symbol must fit before transmission starts.
 // Otherwise delayed Wi-Fi/flash interrupts can starve the refill halfway through.
@@ -208,14 +212,6 @@ void rgb_key_led_init(void)
     // Clear LED strip (turn off all LEDs)
     ESP_ERROR_CHECK(rgb_key->clear(rgb_key, 100));
 
-    // Init rgb_keystatus
-    for (uint8_t i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-    {
-        rgb_key_status[i].h = 180;
-        rgb_key_status[i].s = 100;
-        rgb_key_status[i].v = 0;
-    }
-
     /* Queue to send the key led modes */
     keyled_q = xQueueCreate(
         /* The number of items the queue can hold. */
@@ -227,8 +223,10 @@ void rgb_key_led_init(void)
 
 void rgb_key_led_press(uint8_t row, uint8_t col)
 {
-    uint8_t key = (row << 2) + col;
-    rgb_key_status[key].v = 100;
+    if (row>=4 || col>=4) return;
+    portENTER_CRITICAL(&press_lock);
+    presses |= 1u << (row*4+col);
+    portEXIT_CRITICAL(&press_lock);
 }
 
 /**
@@ -253,9 +251,7 @@ static dd_key_color_t key_color_for(const dd_palette *layer, uint8_t row, uint8_
 /**
  * @brief Paint the modes that hold a still image rather than animating
  *
- * Modes 1 to 3 redraw on every pass of the loop because they are animations.
- * These four only change when the settings or the active layer change, so they
- * are painted on demand instead of every 20ms.
+ * Static modes only repaint on changes to lighting or layout.
  *
  * @param mode      the mode to paint. Anything else is ignored.
  * @param led_mode  current settings, for the modes that use a fixed colour
@@ -318,17 +314,8 @@ static void paint_static_mode(uint8_t mode, const rgb_mode_t *led_mode)
 
 void key_led_modes(void)
 {
-    uint32_t red = 0;
-    uint32_t green = 0;
-    uint32_t blue = 0;
-    uint32_t red2 = 0;
-    uint32_t green2 = 0;
-    uint32_t blue2 = 0;
-
-    uint16_t hue = 0;
-    uint16_t hue2 = 0;
-    uint16_t start_rgb = 0;
-
+    dd_animation animation={0};
+    int64_t last=esp_timer_get_time();
     rgb_mode_t led_mode;
     nvs_load_led_mode(&led_mode);
     uint8_t modes = led_mode.mode;
@@ -361,7 +348,8 @@ void key_led_modes(void)
                 fade = 0;
             }
             if (next.mode.mode != modes) {
-                if (next.mode.mode == RGB_MODE_OFF || next.mode.mode == RGB_MODE_PULSATING)
+                animation=(dd_animation){0};
+                if (next.mode.mode == RGB_MODE_OFF)
                     ESP_ERROR_CHECK(rgb_key->clear(rgb_key, 100));
                 ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
             }
@@ -389,74 +377,25 @@ void key_led_modes(void)
             repaint = false;
         }
 
-        if (modes == RGB_MODE_PULSATING) // Pulsating
-        {
-            hue += 1;
-            // Check matrix to pulsate the leds
-            for (uint8_t i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-            {
-                rbg_key *rgb = &rgb_key_status[i];
-                if (rgb->v > 0)
-                {
-                    rgb->v -= (led_mode.speed / 10);
-                    if (rgb->v < 0)
-                    {
-                        rgb->v = 0;
-                    }
-
-                    hsv2rgb(hue, rgb->s, rgb->v, &red, &green, &blue);
-                    ESP_ERROR_CHECK(key_set_pixel(i, red, green, blue));
-                }
+        int64_t now=esp_timer_get_time();
+        unsigned dt=(unsigned)((now-last)/1000);
+        last=now;
+        portENTER_CRITICAL(&press_lock);
+        uint16_t hits=presses;
+        presses=0;
+        portEXIT_CRITICAL(&press_lock);
+        if (!dd_animated(modes)) continue;
+        dd_advance(&animation, &led_mode, hits, dt);
+        for (unsigned i=0; i<RGB_LED_KEYBOARD_NUMBER; i++) {
+            uint32_t r,g,b;
+            dd_pixel(&animation, &led_mode, i, &r,&g,&b);
+            ESP_ERROR_CHECK(key_set_pixel(i,r,g,b));
+            if (modes==RGB_MODE_PROGRESSIVE && i==0) {
+                for(unsigned k=0;k<RGB_LED_NOTIFICATION_NUMBER;k++)
+                    ESP_ERROR_CHECK(notif_set_pixel(k,r,g,b));
+                ESP_ERROR_CHECK(rgb_notif->refresh(rgb_notif,100));
             }
-            ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-            if (led_mode.speed < 20)
-                vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-            else
-                vTaskDelay(pdMS_TO_TICKS(led_mode.speed));
         }
-
-        if (modes == RGB_MODE_PROGRESSIVE) // Progresive
-        {
-            hue += 1;
-            hue2 += 12;
-            for (int i = 0; i < RGB_LED_KEYBOARD_NUMBER; i++)
-            {
-                /* hsv2rgb() takes (hue, saturation, value). These two calls
-                 * used to pass V where S belongs and vice versa, which is why
-                 * the stored saturation appeared to control brightness. */
-                hsv2rgb(hue, led_mode.S, led_mode.V, &red, &green, &blue);
-                hsv2rgb(hue2, led_mode.S, led_mode.V, &red2, &green2, &blue2);
-                // Write RGB values to strip driver
-                ESP_ERROR_CHECK(key_set_pixel(i, red, green, blue));
-            }
-            ESP_ERROR_CHECK(notif_set_pixel(0, red, green, blue));
-            ESP_ERROR_CHECK(notif_set_pixel(1, red, green, blue));
-
-            // Flush RGB values to LEDs
-            ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-            ESP_ERROR_CHECK(rgb_notif->refresh(rgb_notif, 100));
-            vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-        }
-
-        if (modes == RGB_MODE_SPARKS) // Rainbow
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                for (int j = i; j < RGB_LED_KEYBOARD_NUMBER; j += 3)
-                {
-                    // Build RGB values
-                    hue = j * 360 / RGB_LED_KEYBOARD_NUMBER + start_rgb;
-                    hsv2rgb(hue, led_mode.S, led_mode.V, &red, &green, &blue);
-                    // Write RGB values to strip driver
-                    ESP_ERROR_CHECK(key_set_pixel(j, red, green, blue));
-                }
-                // Flush RGB values to LEDs
-                ESP_ERROR_CHECK(rgb_key->refresh(rgb_key, 100));
-                vTaskDelay(pdMS_TO_TICKS(led_mode.speed));
-                rgb_key->clear(rgb_key, 50);
-                vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
-            }
-            start_rgb += 60;
-        }
+        ESP_ERROR_CHECK(rgb_key->refresh(rgb_key,100));
     }
 }

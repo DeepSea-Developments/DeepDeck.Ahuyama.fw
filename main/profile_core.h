@@ -1,5 +1,5 @@
 #pragma once
-// Pointer-free, fixed-width little-endian Ahuyama profile. Version 1 is
+// Pointer-free, fixed-width little-endian Ahuyama profile. Version 2 is
 // deliberately independent of credentials, radio bonds and diagnostic state.
 #include <stddef.h>
 #include <stdint.h>
@@ -7,6 +7,9 @@
 #include <string.h>
 #define DD_MAGIC 0x31445044u
 #define DD_LIMIT_MACRO 40
+#define DD_EFFECTS 15
+#define DD_V1_BYTES 4228
+static inline bool dd_mode(unsigned id) { return id<DD_EFFECTS && id!=6 && id!=7; }
 typedef struct {
     uint16_t keycode, key[MACRO_LEN];
     uint8_t length;
@@ -20,14 +23,17 @@ typedef struct {
     dd_layer layer[MAX_LAYER];
     dd_palette palette[MAX_LAYER];
     dd_saved_macro macro[DD_LIMIT_MACRO];
+    uint32_t old_crc; // v1 ended here
+    rgb_mode_t effects[DD_EFFECTS];
     uint32_t crc;
 } dd_profile;
-_Static_assert(sizeof(dd_profile)==4228, "Change the schema and migrate existing backups");
-static inline uint32_t dd_checksum(const dd_profile *p)
+_Static_assert(offsetof(dd_profile,effects)==DD_V1_BYTES, "Keep v1 byte layout");
+_Static_assert(sizeof(dd_profile)==4368, "Update schema and migration");
+static inline uint32_t dd_crc(const dd_profile *p, size_t bytes)
 {
     uint32_t crc=UINT32_MAX;
     const unsigned char *data=(const unsigned char *)p;
-    for (size_t i=0;i<offsetof(dd_profile,crc);i++) {
+    for (size_t i=0;i<bytes;i++) {
         crc^=data[i];
         for (int j=0;j<8;j++) crc=(crc>>1)^((crc&1)?0xedb88320u:0);
     }
@@ -36,10 +42,11 @@ static inline uint32_t dd_checksum(const dd_profile *p)
 static inline void dd_seal(dd_profile *p, uint32_t generation)
 {
     p->magic=DD_MAGIC;
-    p->version=1;
+    p->version=2;
     p->bytes=sizeof(*p);
     p->generation=generation;
-    p->crc=dd_checksum(p);
+    if (dd_mode(p->led.mode)) p->effects[p->led.mode]=p->led;
+    p->crc=dd_crc(p,offsetof(dd_profile,crc));
 }
 static inline bool dd_usage(int k)
 {
@@ -66,12 +73,15 @@ static inline bool dd_known(const dd_profile *p,uint16_t k)
 }
 static inline bool dd_valid(const dd_profile *p)
 {
-    if (p->magic!=DD_MAGIC || p->version!=1 || p->bytes!=sizeof(*p) ||
-        p->crc!=dd_checksum(p) || !p->count || p->count>MAX_LAYER ||
+    if (p->magic!=DD_MAGIC || p->version!=2 || p->bytes!=sizeof(*p) ||
+        p->crc!=dd_crc(p,offsetof(dd_profile,crc)) || !p->count || p->count>MAX_LAYER ||
         p->macros>DD_LIMIT_MACRO || p->enabled>1 || p->threshold<5 ||
-        p->threshold>40 || p->led.brightness>100 || p->led.S>100 ||
-        p->led.V>100 || !p->led.speed ||
-        (p->led.mode>5 && p->led.mode!=8 && p->led.mode!=9)) return false;
+        p->threshold>40 || !dd_mode(p->led.mode) ||
+        memcmp(&p->led,&p->effects[p->led.mode],sizeof(p->led))) return false;
+    for (unsigned i=0;i<DD_EFFECTS;i++) {
+        const rgb_mode_t *v=&p->effects[i];
+        if (dd_mode(i) && (v->mode!=i || v->brightness>100 || v->S>100 || v->V!=100 || !v->speed)) return false;
+    }
     for (int i=0;i<p->macros;i++) {
         const dd_saved_macro *m=&p->macro[i];
         if (m->length>MACRO_LEN || !memchr(m->name,0,sizeof m->name) ||
@@ -97,6 +107,38 @@ static inline bool dd_valid(const dd_profile *p)
             if (!dd_known(p,l->gesture_map[k])) return false;
     }
     return dd_pick(p,"")>=0;
+}
+// Preserve v1 colors and effective peak levels. The two HSV effects used
+// to multiply V by a second brightness percentage. No flash write on boot.
+static inline bool dd_seed_effects(dd_profile *p)
+{
+    rgb_mode_t old=p->led;
+    if (old.mode>9 || !dd_mode(old.mode) || old.brightness>100 ||
+        old.S>100 || old.V>100 || !old.speed) return false;
+    memset((uint8_t *)p+offsetof(dd_profile,old_crc),0,sizeof(*p)-offsetof(dd_profile,old_crc));
+    for (unsigned i=0;i<DD_EFFECTS;i++) {
+        if (!dd_mode(i)) continue;
+        rgb_mode_t *v=&p->effects[i];
+        *v=old;
+        v->mode=i;
+        if (i==2 || i==3) v->brightness=(old.brightness*old.V+50)/100;
+        v->V=100;
+        if (i==1 || i>=10) {
+            v->rgb[0]=0; v->rgb[1]=206; v->rgb[2]=255;
+            v->speed=128;
+        }
+    }
+    p->led=p->effects[old.mode];
+    return true;
+}
+static inline bool dd_decode(dd_profile *p,size_t n)
+{
+    if (n==DD_V1_BYTES) {
+        if (p->magic!=DD_MAGIC || p->version!=1 || p->bytes!=n ||
+            p->old_crc!=dd_crc(p,offsetof(dd_profile,old_crc)) || !dd_seed_effects(p)) return false;
+        dd_seal(p,p->generation);
+    } else if (n!=sizeof *p) return false;
+    return dd_valid(p);
 }
 static inline bool dd_edit(dd_profile *p,const dd_layer *l,const dd_palette *colors,bool create)
 {

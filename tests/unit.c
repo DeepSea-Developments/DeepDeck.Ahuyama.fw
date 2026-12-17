@@ -11,6 +11,7 @@
 typedef struct {dd_macros *item;size_t size;} dd_macros_lst_t;
 typedef struct {dd_layer *item;size_t size;} dd_layer_lst_t;
 #include "profile_core.h"
+#include "../components/rgb_led/src/effects.h"
 #include "macro_lookup.h"
 #include "report.h"
 
@@ -85,9 +86,64 @@ static void exercise_reports(void){
     assert(!dd_resolve(500,(dd_macros_lst_t){&m,1}).length);
     m.key=NULL;assert(!dd_resolve(500,(dd_macros_lst_t){&m,1}).length);
 }
+static void exercise_lighting(void){
+    rgb_mode_t v={.speed=128,.rgb={255,120,90},.mode=RGB_MODE_REACTIVE};
+    dd_animation a={0};
+    dd_advance(&a,&v,1,20);
+    assert(dd_envelope(&a,&v,0)==1000 && !dd_envelope(&a,&v,1));
+    dd_advance(&a,&v,2,250);
+    assert(dd_envelope(&a,&v,0)<1000 && dd_envelope(&a,&v,1)==1000);
+    dd_advance(&a,&v,0,4000);assert(!a.age[0]&&!a.age[1]);
+    v.mode=RGB_MODE_RIPPLE;
+    dd_advance(&a,&v,1,20);
+    assert(dd_envelope(&a,&v,0)==1000 && !dd_envelope(&a,&v,1));
+    dd_advance(&a,&v,0,200);
+    assert(dd_envelope(&a,&v,1)==dd_envelope(&a,&v,4));
+    assert(dd_envelope(&a,&v,1)>900 && dd_envelope(&a,&v,5)==0);
+    for(unsigned m=0;m<DD_EFFECTS;m++){
+        if(!dd_animated(m))continue;
+        v.mode=m;
+        for(unsigned speed=1;speed<=255;speed+=127){
+            a=(dd_animation){0};v.speed=speed;v.S=100;
+            for(unsigned t=0;t<8200;t+=20){
+                dd_advance(&a,&v,t==0?1:(t==220?0x8400:0),20);
+                for(unsigned i=0;i<16;i++){
+                    uint32_t r,g,b;
+                    dd_pixel(&a,&v,i,&r,&g,&b);
+                    assert(r<=255 && g<=255 && b<=255);
+                }
+            }
+        }
+    }
+    v.mode=RGB_MODE_HEATMAP;
+    a=(dd_animation){0};
+    for(unsigned n=0;n<6;n++) dd_advance(&a,&v,1,50);
+    assert(a.heat[0]==10000 && !a.heat[1]);
+    dd_advance(&a,&v,0,30000);assert(!a.heat[0]);
+    puts("PASS lighting at minimum, middle and maximum speeds, tap decay and ripple distances");
+}
 int main(void){
+    exercise_lighting();
     reboot();assert(!recovery && profile_revision()==1);
     exercise_reports();
+    dd_profile prior=*live;
+    prior.version=1;prior.bytes=DD_V1_BYTES;
+    prior.led=(rgb_mode_t){.mode=3,.speed=20,.brightness=10,.V=50,.S=80};
+    prior.old_crc=dd_crc(&prior,offsetof(dd_profile,old_crc));
+    prior.old_crc^=1;assert(!dd_decode(&prior,DD_V1_BYTES));prior.old_crc^=1;
+    assert(!dd_decode(&prior,DD_V1_BYTES-1));
+    assert(dd_decode(&prior,DD_V1_BYTES) && prior.led.brightness==5 && prior.led.V==100);
+    assert(prior.effects[4].brightness==10 && prior.effects[3].S==80);
+    assert(profile_commit(&prior)==ESP_OK);
+    rgb_mode_t v;
+    assert(profile_effect(6,&v)!=ESP_OK && !profile_effect(11,&v));
+    v.brightness=13;v.speed=255;assert(!nvs_save_led_mode(v));
+    reboot();assert(live->led.mode==11 && live->led.speed==255);
+    assert(!profile_effect(3,&v) && v.brightness==5);
+    assert(!nvs_save_led_mode(v));assert(!profile_undo() && live->led.brightness==13);
+    assert(!profile_effect(3,&v) && v.S==80);
+    prior=*live;prior.effects[4].brightness=101;assert(profile_commit(&prior)!=ESP_OK);
+    puts("PASS v1 migration, old CRC rejection, per-effect memory, reboot and undo");
     dd_layer temp={.uuid_str="bbb",.name="Temporary",.active=true};
     dd_palette colors={.layer_color={10,20,30}};
     for(int i=0;i<1000;i++){

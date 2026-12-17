@@ -15,6 +15,8 @@ keymaps='components/nvsfuncs/include/nvs_keymaps.h'
 types=''.join(re.search('^#define '+m+r'\s+.*$',config,re.M)[0]+'\n' for m in macros)
 types+=extract(keymaps,'typedef struct dd_layer_str','} dd_layer;')
 types+=extract(keymaps,'typedef struct dd_macros_str','} dd_macros_static;')
+types+=extract('components/rgb_led/include/rgb_led.h','enum\n{','RGB_MODE_HEATMAP = 14,\n};')
+types+=extract('components/rgb_led/src/rgb_led.c','void hsv2rgb(', '\n}')
 types+=extract('components/rgb_led/include/rgb_led.h','typedef struct rgb_mode_t','}rgb_mode_t;')
 types+=extract('main/server_nvs.h','typedef struct { uint8_t r, g, b;', '} dd_palette;')
 with tempfile.TemporaryDirectory() as tmp:
@@ -32,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
             '-I',str(wd),'-I',str(root/'main'),str(root/'tests/unit.c'),'-o','unit')
         print(run('./unit'))
         for section in run('gcov','-b','unit.gcno').split('\n\n'):
-            if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h')):
+            if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h')):
                 print(section.replace(str(root)+'/', ''))
                 assert float(re.search('Lines executed:([0-9.]+)',section)[1])>=90
     except subprocess.CalledProcessError as error:

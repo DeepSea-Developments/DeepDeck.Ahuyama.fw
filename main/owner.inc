@@ -115,7 +115,7 @@ static esp_err_t profile_api(httpd_req_t *req)
     if(req->method==HTTP_GET){
         httpd_resp_set_type(req,"application/octet-stream");
         httpd_resp_set_hdr(req,"Cache-Control","no-store");
-        httpd_resp_set_hdr(req,"Content-Disposition","attachment; filename=DeepDeck-v1.ddp");
+        httpd_resp_set_hdr(req,"Content-Disposition","attachment; filename=DeepDeck-v2.ddp");
         esp_err_t e=httpd_resp_send(req,(const char *)p,sizeof *p); free(p); return e;
     }
     if(!strcmp(req->uri,"/api/layers/restore")){
@@ -125,15 +125,15 @@ static esp_err_t profile_api(httpd_req_t *req)
         if(!confirm)goto invalid;
         profile_defaults(p);
     }else{
-        if(req->content_len!=sizeof *p)goto invalid;
+        if(req->content_len!=sizeof *p && req->content_len!=DD_V1_BYTES)goto invalid;
         uint32_t revision=p->generation;
         size_t n=0;
-        while(n<sizeof *p){
-            int got=httpd_req_recv(req,(char *)p+n,sizeof(*p)-n);
+        while(n<req->content_len){
+            int got=httpd_req_recv(req,(char *)p+n,req->content_len-n);
             if(got<=0)goto invalid;
             n+=got;
         }
-        if(!dd_valid(p))goto invalid;
+        if(!dd_decode(p,n))goto invalid;
         if(req->method==HTTP_POST){
             cJSON *o=cJSON_CreateObject();
             cJSON_AddNumberToObject(o,"layers",p->count);

@@ -79,6 +79,7 @@ esp_err_t nvs_delete_leaderkey(uint16_t keycode);
 
 // TODO: Document led functions
 esp_err_t nvs_save_led_mode(rgb_mode_t led_mode);
+esp_err_t profile_effect(unsigned id,rgb_mode_t *v);
 esp_err_t nvs_load_led_mode(rgb_mode_t *led_mode);
 
 esp_err_t nvs_server_prepare(void);

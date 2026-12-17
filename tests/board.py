@@ -67,7 +67,7 @@ with port:
         assert health['unlocked'] and not health['trusted']
         saved=get('/api/led')
         get('/api/led/preview','{"mode":3,"speed":0}',expected=400)
-        preview=get('/api/led/preview','{"mode":3,"speed":80,"S":50,"V":20}')
+        preview=get('/api/led/preview','{"mode":3,"speed":80,"S":50,"brightness":10}')
         assert preview['lightingQueued'] and not preview['saved']
         assert saved==get('/api/led') and health['revision']==get('/api/health')['revision']
         print('PASS private routes, temporary login, code reuse denied and Rainbow preview without saving')

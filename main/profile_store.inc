@@ -18,7 +18,7 @@ static esp_err_t read_slot(int i,dd_profile *p)
     e=nvs_get_blob(h,keys[i],p,&n);
     nvs_close(h);
     if(e!=ESP_OK) return e;
-    return n==sizeof(*p) && dd_valid(p) ? ESP_OK : ESP_ERR_INVALID_CRC;
+    return dd_decode(p,n) ? ESP_OK : ESP_ERR_INVALID_CRC;
 }
 static void publish(dd_profile *p,int i)
 {
@@ -170,12 +170,14 @@ static esp_err_t profile_init(void)
         m->length=src->key_len;
         if(m->length)memcpy(m->key,src->key,m->length*sizeof(uint16_t));
     }
+    if(!dd_seed_effects(p))goto invalid;
     dd_seal(p,1);
     if(!dd_valid(p)){
 invalid:
         recovery=true;
         profile_defaults(p);
         rgb_mode_defaults(&p->led);
+        dd_seed_effects(p);
         p->enabled=1;p->threshold=10;p->timeout=60;
         dd_seal(p,1);
     }
@@ -208,6 +210,14 @@ void palette_for_index(uint8_t index,dd_palette *out)
 esp_err_t nvs_load_led_mode(rgb_mode_t *v)
 {
     _lock_acquire(&profile_lock); *v=live->led; _lock_release(&profile_lock); return ESP_OK;
+}
+esp_err_t profile_effect(unsigned id,rgb_mode_t *v)
+{
+    if(!dd_mode(id))return ESP_ERR_INVALID_ARG;
+    _lock_acquire(&profile_lock);
+    *v=live->effects[id];
+    _lock_release(&profile_lock);
+    return ESP_OK;
 }
 esp_err_t nvs_save_led_mode(rgb_mode_t v)
 {

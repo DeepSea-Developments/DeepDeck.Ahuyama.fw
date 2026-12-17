@@ -43,6 +43,9 @@ static bool in_range(cJSON *v, int min, int max)
 static bool merge_led(cJSON *obj, rgb_mode_t *led)
 {
     if (!obj || !obj->child) return false;
+    cJSON *mode=cJSON_GetObjectItemCaseSensitive(obj,"mode");
+    if (mode && (!in_range(mode,0,DD_EFFECTS-1) || profile_effect(mode->valueint,led)!=ESP_OK))
+        return false;
     cJSON *v;
     cJSON_ArrayForEach(v,obj) {
         if (!strcmp(v->string,"color")) {
@@ -57,10 +60,10 @@ static bool merge_led(cJSON *obj, rgb_mode_t *led)
                 led->rgb[i]=ch->valueint;
             }
         } else if (in_range(v,0,100) && !strcmp(v->string,"brightness")) led->brightness=v->valueint;
-        else if ((in_range(v,0,5)||in_range(v,8,9)) && !strcmp(v->string,"mode")) led->mode=v->valueint;
+        else if (v==mode) continue;
         else if (in_range(v,0,255) && !strcmp(v->string,"H")) led->H=v->valueint;
         else if (in_range(v,0,100) && !strcmp(v->string,"S")) led->S=v->valueint;
-        else if (in_range(v,0,100) && !strcmp(v->string,"V")) led->V=v->valueint;
+        else if (in_range(v,100,100) && !strcmp(v->string,"V")) led->V=v->valueint;
         else if (in_range(v,1,255) && !strcmp(v->string,"speed")) led->speed=v->valueint;
         else return false;
     }
@@ -79,8 +82,6 @@ static esp_err_t led_api(httpd_req_t *req)
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid LED settings");
         const bool preview=!strcmp(req->uri,"/api/led/preview");
-        if (preview && led.mode!=RGB_MODE_SOLID && led.mode!=RGB_MODE_SPARKS)
-            return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Choose solid or rainbow for preview");
         if (!preview && nvs_save_led_mode(led)!=ESP_OK)
             return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"LED save failed");
         queued=rgb_publish(&led,preview);
@@ -103,6 +104,21 @@ static esp_err_t led_api(httpd_req_t *req)
     cJSON_AddStringToObject(o,"color",hex);
     int rgb[]={led.rgb[0],led.rgb[1],led.rgb[2]};
     cJSON_AddItemToObject(o,"rgb",cJSON_CreateIntArray(rgb,3));
+    if(req->method==HTTP_GET){
+        cJSON *bank=cJSON_AddArrayToObject(o,"effects");
+        for(unsigned i=0;i<DD_EFFECTS;i++){
+            rgb_mode_t v;
+            if(profile_effect(i,&v)!=ESP_OK)continue;
+            cJSON *item=cJSON_CreateObject();
+            cJSON_AddItemToArray(bank,item);
+            cJSON_AddNumberToObject(item,"mode",i);
+            cJSON_AddNumberToObject(item,"brightness",v.brightness);
+            cJSON_AddNumberToObject(item,"speed",v.speed);
+            cJSON_AddNumberToObject(item,"S",v.S);
+            color_to_hex((dd_key_color_t){v.rgb[0],v.rgb[1],v.rgb[2]},hex);
+            cJSON_AddStringToObject(item,"color",hex);
+        }
+    }
     return respond_json(req,o);
 }
 

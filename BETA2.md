@@ -6,11 +6,13 @@ Run `python3 tests/host.py` with Ubuntu 24.04 and GCC 13. This extracts types an
 
 Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` and check it with `python3 tests/image.py beta build/DeepDeck.bin`. Build a temporary fixture separately with `idf.py -B build-test -DDEEPDECK_BENCH=ON build`. Verify with `python3 tests/image.py beta-test build-test/DeepDeck.bin`. Only use that second image on an isolated development board. Its USB testing commands include session approval and synthetic keyboard input. Never distribute it. Release builds contain none of these commands.
 
-## Profile v1
+## Profile v2
 
 New builds migrate layers, palettes, macros, RGB, proximity and OLED timeout once. The original namespaces are retained. Each profile has two alternating NVS slots, monotonically increasing generations and CRC32. The highest valid generation wins. A prior valid generation enables one-level undo. Restoring an old application shows its legacy settings. A later return to beta 2 resumes the newer slots. Export before downgrading.
 
-The .ddp file is the 4,228-byte, versioned ESP32 profile with no pointers, Wi-Fi credentials or BLE bonds. Treat the file as private. CRC is for corruption detection. Files require matching format, ABI and hardware. Advanced tap dance, mod-tap and leader key data remain in the legacy store with read-only HTTP views. The editor reset affects layers, their colors and macros. Wi-Fi, BLE, display timeout and lighting settings survive a mapping reset.
+The .ddp file is the 4,368-byte, versioned ESP32 profile with no pointers, Wi-Fi credentials or BLE bonds. Treat the file as private. CRC is for corruption detection. Files require matching format, ABI and hardware. Advanced tap dance, mod-tap and leader key data remain in the legacy store with read-only HTTP views. The editor reset affects layers, their colors and macros. Wi-Fi, BLE, display timeout and lighting settings survive a mapping reset.
+
+Profiles from the previous beta (4,228 bytes) are supported in NVS, restore and undo. The firmware validates the old checksum and version before generating independent effect settings in RAM. The first save writes v2 to the alternate slot. A reboot can choose either valid version by generation. The active version is always exported as v2. Older firmware cannot read v2, so keep a v1 export and an encrypted settings snapshot for rollback.
 
 ## Operation
 
@@ -22,11 +24,29 @@ Use **Test controls** with all controls released. The 60-second mode suppresses 
 
 ### Lighting
 
-In the LEDs tab, selecting a color in Solid color previews it across the full keyboard and selects solid mode. The editor holds one request in flight and sends the latest preview at most every 100 ms. A 400 ms pause saves the final color. Save applies the selection immediately. Brightness alone retains its 200 ms delay. Layer palettes and individual key colors stay in the keymap editor.
+Choose **Device → LEDs** in the editor, or select a lighting mode and brightness in the on-device menu. Every mode remembers its settings, including brightness. When migrating from v1, Rainbow and Progressive use the old brightness multiplied by HSV value, rounded to a percent. Other modes inherit the previous brightness. Legacy Pulsating becomes a two-beat response. Speed ranges from 0% (slowest) to 100% (fastest). The existing API delay code is 255 at the slowest end and 1 at the fastest. Layer palettes and individual key colors stay in the Keys editor.
 
-**Rainbow** adds speed (1–255, faster to the right), intensity (HSV value) and saturation (white to vivid) under the global brightness setting. The editor converts speed to the existing delay field with `256 - speed`. The sliders share the color picker's preview queue and automatic save behavior.
+| Mode | Number | Behavior |
+| --- | ---: | --- |
+| Off | 0 | Clear the key LEDs |
+| Pulsating | 1 | Two diminishing beats on the pressed key |
+| Progressive | 2 | Cycle all key colors together |
+| Rainbow | 3 | Crossfade three moving groups of keys |
+| Solid color | 4 | Use one color on all keys |
+| Mapped keys | 5 | Legacy mode for one color on assigned keys |
+| Key colors | 8 | Use the layer's individual colors |
+| Layer color | 9 | Light assigned keys with the current layer color |
+| Reactive | 10 | One fading highlight per key press |
+| Ripple | 11 | Expand from the pressed key across the 4 × 4 grid |
+| Breathing | 12 | Ease all keys in and out together |
+| Wave | 13 | Move a continuous diagonal rainbow across the grid |
+| Heatmap | 14 | Cool each key over time and warm it on a tap |
 
-Authenticated POST requests to `/api/led/preview` update the live Solid color or Rainbow effect in RAM. They expire after 2.5 seconds without an update. GET `/api/led` always returns saved settings. The normal POST endpoint persists changes and ends any preview. Identical saves preserve the undo slot. The LED task interpolates between solid colors in four steps. ESP32 RMT blocks 0 through 6 hold a full keyboard frame plus its stop symbol. Channel 7 serves the two notification LEDs. The USB fixture command `DD FRAME` reads the encoded keyboard symbols back from RMT memory for diagnostics. It cannot measure the physical LEDs.
+The driver consumes key-down edges once per refresh. It retains recent heat levels only in RAM and clears animation state on effect change. A tap during **Test controls** still produces lighting without sending a shortcut. Repeated taps on a single key in one frame coalesce. Changing speed adjusts the phase or decay over time instead of inserting an off interval. Solid colors interpolate across four frames.
+
+The editor previews at most once per 100 ms with only one lighting request in flight. It saves automatically after a 400 ms pause. The retry button appears on a failed save. Authenticated POST requests to `/api/led/preview` update only RAM and expire after 2.5 seconds. GET `/api/led` returns the saved settings and an `effects` array. POST `/api/led` loads the selected effect, applies the supplied fields and saves it in the profile. A repeat save leaves the undo slot intact. The v2 value field is fixed at 100. Slot numbers 6 and 7 stay reserved.
+
+The original ESP32 RMT blocks 0 through 6 hold the entire keyboard frame. Channel 7 drives notification LEDs. The USB fixture reads the encoded keyboard symbols from the transmit buffer with `DD FRAME`. It cannot measure the physical LEDs.
 
 ### Bench smoke test
 

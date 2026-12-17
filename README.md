@@ -54,7 +54,7 @@ Here are the features:
     - 📝 Change sleep settings
     - ✅ Change LED settings:
         - ✅ RGB Pattern
-        - 🚧 RGB intensity
+        - ✅ Brightness per effect ([lighting guide](BETA2.md#lighting))
     - 📝Bluetooth settings
         - 📝 List of saved devices
         - 📝 Remove item from saved devices

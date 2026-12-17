@@ -308,6 +308,10 @@ void main_task(void *pvParameters)
 				dd_layer selected; profile_current(&selected);
 				if (!dd_input_test(key_event.event==KEY_PRESSED ? key_event.key_pos+1 : 0))
                     keys_get_report_from_event(&selected, key_event, report_state);
+#ifdef RGB_LEDS
+                else if (key_event.event==KEY_PRESSED)
+                    rgb_key_led_press(key_event.key_pos/MATRIX_COLS,key_event.key_pos%MATRIX_COLS);
+#endif
 			}
 		}
 
