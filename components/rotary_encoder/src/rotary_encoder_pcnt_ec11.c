@@ -406,6 +406,8 @@ void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
         }
         else if (action >= KC_MS_UP && action <= KC_MS_ACCEL2)
             dd_mouse_tap(action);
+        else if (dd_is_light(action))
+            rgb_shortcut(action);
         else if (action >= LAYER_ADJUST_MIN && action <= LAYER_ADJUST_MAX)
             layer_adjust(action);
         else

@@ -201,7 +201,10 @@ def test():
             scan('map')
             click('Mouse')
             assert not p.get_by_role('button',name='Scroll left',exact=True).is_enabled()
+            click('Lights')
+            assert not p.get_by_role('button',name='Toggle lights',exact=True).is_enabled()
             status['mouseV2']=True
+            status['lightingShortcuts']=True
             p.reload()
             p.locator('.layers button').first.click()
             p.locator('.key').first.click()
@@ -227,6 +230,14 @@ def test():
             click('Scroll right')
             p.get_by_label('Knob action').select_option('ccw')
             click('Scroll left')
+            p.locator('.key').nth(2).click()
+            click('Lights')
+            assert p.locator('.actions button').count()==7
+            click('Next effect')
+            click('right knob')
+            for motion,action in [('cw','Brightness up'),('ccw','Brightness down'),('single_press','Toggle lights')]:
+                p.get_by_label('Knob action').select_option(motion)
+                click(action)
             click('Home')
             click('Cancel')
             Device.fail=True
@@ -239,8 +250,9 @@ def test():
             before['layer_color']='#abcdef'
             before['row0'][0].update(name='New',key_code=508,color='#ff00aa')
             before['row0'][1].update(name='Fast',key_code=255)
+            before['row0'][2].update(name='NextFX',key_code=421)
             before['left_encoder_map']=dict(knob,cw=252,ccw=251)
-            before['right_encoder_map']=dict(knob,long_press=173)
+            before['right_encoder_map']=dict(knob,long_press=173,cw=423,ccw=424,single_press=420)
             assert writes[-1]==dict(before,uuid='aa0000')
             p.reload()
             p.locator('.layers button').first.click()
@@ -251,6 +263,12 @@ def test():
             click('left knob')
             p.get_by_label('Knob action').select_option('ccw')
             p.locator('.current').get_by_text('Scroll left',exact=True).wait_for()
+            p.locator('.key').nth(2).click()
+            assert label.input_value()=='NextFX'
+            click('right knob')
+            p.get_by_label('Knob action').select_option('cw')
+            p.locator('.current').get_by_text('Brightness up',exact=True).wait_for()
+            print('PASS seven light shortcuts, capability gate, next effect and knob bindings after reload',flush=True)
             p.locator('.key').first.click()
             print('PASS legacy mouse gate, all 16 mouse actions, speed and horizontal wheel on key and knob after reload',flush=True)
             label.fill('Draft')

@@ -7,6 +7,7 @@ extern void bench_net_fault(bool lease);
 #include <stdatomic.h>
 #include "esp_attr.h"
 #include "esp_system.h"
+static atomic_uint rgb_stack_free;
 
 // Test-only transfer faults, scoped to the selected peripheral. No NVS writes.
 // The next-boot request is consumed once, even if this firmware is restarted.
@@ -153,6 +154,11 @@ static void bench_task(void *unused)
             printf("DD CODE %06u\n",dd_pair_code());
         }
         if(!strcmp(line,"DD FRAME"))bench_led_frame();
+        if(len==10 && !memcmp(line,"DD LIGHT ",9) && line[9]>='0' && line[9]<='6' && rgb_shortcuts_available()){
+            rgb_shortcut(DD_LIGHT_TOGGLE+line[9]-'0');
+            printf("DD LIGHT %c\n",line[9]);
+        }
+        if(!strcmp(line,"DD STACK"))printf("DD STACK %u\n",atomic_load(&rgb_stack_free));
         if(!strcmp(line,"DD BLE")){
             disconnect_ble();printf("DD BLE %d\n",1);
         }

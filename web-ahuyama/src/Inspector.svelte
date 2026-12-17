@@ -84,10 +84,17 @@
       ?'Speed sets the next pointer step to 4, 15 or 48 units. Reconnecting resets it to normal. Horizontal scrolling and buttons 4–5 depend on host support.'
       :'Update the deck firmware to assign mouse controls.'}</small>
   {/if}
+  {#if e.category==='Lights'||e.current.group==='Lights'}
+    <small>{e.health.lightingShortcuts
+      ?'Toggle returns to the last effect. Brightness changes by 5%. Speed applies to animated effects only.'
+      :'Update the deck firmware to assign lighting shortcuts.'}</small>
+  {/if}
   <div class="actions" bind:this={list}>
     {#each results as a (a.code)}
       {@const Icon=a.icon}
-      <button aria-label={a.name} aria-pressed={e.code===a.code} disabled={a.group==='Mouse'&&!e.health.mouseV2} onclick={()=>e.assign(a.code)}>
+      <button aria-label={a.name} aria-pressed={e.code===a.code}
+        disabled={a.group==='Mouse'&&!e.health.mouseV2||a.group==='Lights'&&!e.health.lightingShortcuts}
+        onclick={()=>e.assign(a.code)}>
         {#if Icon}<Icon size={16}/>{/if}
         {#if a.chord}
           <span class="shortcut">{a.name}<small>{chordName(a.chord)}</small></span>

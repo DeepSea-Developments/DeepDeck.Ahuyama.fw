@@ -300,6 +300,8 @@ void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE])
 		}
 		else if (action >= KC_MS_UP && action <= KC_MS_ACCEL2)
 			dd_mouse_tap(action);
+		else if (dd_is_light(action))
+			rgb_shortcut(action);
 		else
 			dd_keyboard_tap(action);
 	}

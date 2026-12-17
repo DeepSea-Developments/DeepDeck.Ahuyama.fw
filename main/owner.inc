@@ -71,6 +71,7 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
     cJSON_AddBoolToObject(o,"mouseV2",true);
+    cJSON_AddBoolToObject(o,"lightingShortcuts",rgb_shortcuts_available());
     esp_netif_t *net=esp_netif_get_handle_from_ifkey(wifi_ap_mode?"WIFI_AP_DEF":"WIFI_STA_DEF");
     esp_netif_ip_info_t ip;
     if(net && esp_netif_get_ip_info(net,&ip)==ESP_OK) {
@@ -125,7 +126,7 @@ static esp_err_t apply_result(httpd_req_t *req,esp_err_t e,const char *uuid)
     nvs_load_screensaver_secs(&timeout);
     proximity_wake_set(enabled,threshold);
     screensaver_set_timeout_sec(timeout);
-    bool applied=rgb_publish(&mode,false);
+    bool applied=rgb_sync_profile(&mode);
     cJSON *o=cJSON_CreateObject();
     cJSON_AddBoolToObject(o,"saved",true);
     cJSON_AddBoolToObject(o,"lightingQueued",applied);

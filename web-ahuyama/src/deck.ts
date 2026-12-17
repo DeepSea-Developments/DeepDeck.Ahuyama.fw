@@ -5,7 +5,7 @@ import {
  Maximize, Camera, Layers, Command, Home,
 } from '@lucide/svelte'
 
-export const groups = ['All', 'Shortcuts', 'Media', 'Keyboard', 'Function', 'Layers', 'Mouse'] as const
+export const groups = ['All', 'Shortcuts', 'Media', 'Keyboard', 'Function', 'Layers', 'Mouse', 'Lights'] as const
 type Category = typeof groups[number]
 export type Action = {code:number, name:string, group:Category, icon?:typeof Copy, chord?:number[]}
 const actions: Action[] = []
@@ -50,11 +50,17 @@ const mouse=[
   ['Slow pointer','Slow'],['Normal pointer','Normal'],['Fast pointer','Fast']
 ]
 mouse.forEach(([name],i)=>add('Mouse',240+i,name))
+const lights=[
+  ['Toggle lights','Lights'],['Next effect','NextFX'],['Previous effect','PrevFX'],
+  ['Brightness up','Bri +'],['Brightness down','Bri -'],['Effect faster','FastFX'],['Effect slower','SlowFX']
+]
+lights.forEach(([name],i)=>add('Lights',420+i,name))
 add('Keyboard',0,'Unassigned')
 export const standard = actions
 export function action(code:number, catalog=standard){return catalog.find(a=>a.code===code) ?? {name:'Code '+code,group:'Keyboard',code} as Action}
 export function label(code:number,catalog:Action[]){
   if(mouse[code-240])return mouse[code-240][1]
+  if(lights[code-420])return lights[code-420][1]
   const short:Record<number,string>={0:'Empty',42:'Bksp',70:'PrtSc',75:'PgUp',78:'PgDn',168:'Next',169:'Prev',171:'Play',173:'Vol +',174:'Vol -',401:'Layer-',402:'Layer+'}
   return short[code] ?? trimLabel(action(code,catalog).name)
 }

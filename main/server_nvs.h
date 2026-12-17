@@ -101,6 +101,10 @@ typedef struct {
 void palette_load(const char *uuid, dd_palette *palette);
 void palette_for_index(uint8_t index, dd_palette *palette);
 #include "profile_core.h"
+#include "light_shortcuts.h"
+void profile_light_begin(dd_light_batch *d);
+bool profile_light_matches(const dd_light_batch *d);
+esp_err_t profile_light_commit(const dd_light_batch *d);
 dd_profile *profile_copy(void);
 esp_err_t profile_commit(dd_profile *);
 esp_err_t profile_undo(void);

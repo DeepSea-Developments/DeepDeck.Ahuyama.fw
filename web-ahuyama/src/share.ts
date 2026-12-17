@@ -17,7 +17,7 @@ function paint(s:string){check(typeof s==='string'&&/^#[0-9a-f]{6}$/.test(s))}
 function usage(id:number){return (id>=4&&id<=164)||(id>=224&&id<=231)}
 function macro(id:number){return id>=500&&id<=600}
 function portable(id:number){
-  return !id||usage(id)||(id>=168&&id<=174)||(id>=240&&id<=255)||(id>=400&&id<=402)
+  return !id||usage(id)||(id>=168&&id<=174)||(id>=240&&id<=255)||(id>=400&&id<=402)||(id>=420&&id<=426)
 }
 const vectors=['left_encoder_map','right_encoder_map','gesture_map'] as const
 

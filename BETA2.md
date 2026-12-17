@@ -35,6 +35,17 @@ The host suite checks the descriptor, wire bytes, movement levels, wheel signs, 
 
 ### Lighting
 
+In **Keymap**, open **Lights** to assign shortcuts to keys, knobs or gestures. The deck advertises `lightingShortcuts` in health when its queues are ready. These actions are local and send no HID input.
+
+| Action | ID | Behavior |
+| --- | ---: | --- |
+| Toggle lights | 420 | Turn off or restore the previous effect, including after reboot |
+| Next or previous effect | 421–422 | Cycle through the eleven public effects, skipping Off and legacy Mapped keys |
+| Brightness up or down | 423–424 | Adjust the current effect by five percentage points within 0–100% |
+| Effect faster or slower | 425–426 | Change the delay by 13 ticks within 1–255 on animated effects |
+
+Changes appear on the next LED refresh. Wait 600 ms after the last adjustment before disconnecting power so the deck can save the updated effects together. Unchanged settings skip the write. A newer menu or browser lighting change takes precedence. The input queue holds 32 actions and favors the latest input when full. Off stores the previous effect in its unused hue byte as `0xf0 | mode` to retain the profile format. Older profiles without a valid tag default to Rainbow when toggled on.
+
 Adjust brightness on **Home**, open **Lighting** for all effect settings, or select a lighting mode and brightness in the on-device menu. Every mode remembers its settings, including brightness. When migrating from v1, Rainbow and Progressive use the old brightness multiplied by HSV value, rounded to a percent. Other modes inherit the previous brightness. Legacy Pulsating becomes a two-beat response. Speed ranges from 0% (slowest) to 100% (fastest). The existing API delay code is 255 at the slowest end and 1 at the fastest. Layer palettes and individual key colors stay in **Keymap**.
 
 | Mode | Number | Behavior |

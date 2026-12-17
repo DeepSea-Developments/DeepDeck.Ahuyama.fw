@@ -324,6 +324,9 @@ void rgb_leds_task(void *pvParameters)
 	while (1)
 	{
 		key_led_modes();
+#ifdef DD_BENCH_USB
+        atomic_store(&rgb_stack_free,uxTaskGetStackHighWaterMark(NULL));
+#endif
 	}
 }
 void encoder_report(void *pvParameters)

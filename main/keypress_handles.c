@@ -513,6 +513,15 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 			key_event.event = KEY_RELEASED; // On the second iteration act as a key release.
 		}
 
+        static uint16_t light_held;
+        if((key_event.event==KEY_PRESSED || key_event.event==KEY_RELEASED) &&
+#ifdef DD_BENCH_USB
+           !fixture_mode() &&
+#endif
+           dd_light_key(&light_held,key_event.key_pos,keycode,key_event.event==KEY_PRESSED)){
+            if(key_event.event==KEY_PRESSED)rgb_shortcut(keycode);
+            continue;
+        }
 		// Check whether state is pressed or unpressed
 		// if pressed:
 		if (key_event.event == KEY_PRESSED)

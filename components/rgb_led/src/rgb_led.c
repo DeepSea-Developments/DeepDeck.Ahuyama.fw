@@ -41,20 +41,7 @@ _Static_assert(RGB_LED_KEYBOARD_NUMBER * 24 + 1 <= KEY_BLOCKS * SOC_RMT_MEM_WORD
 _Static_assert(RMT_TX_CHANNEL_KEYPAD + KEY_BLOCKS <= RMT_TX_CHANNEL_NOTIFICATION, "RMT overlap");
 _Static_assert(RGB_LED_NOTIFICATION_NUMBER * 24 + 1 <= SOC_RMT_MEM_WORDS_PER_CHANNEL, "notification frame too long");
 
-typedef struct {
-    rgb_mode_t mode;
-    int64_t expires;
-} rgb_update_t;
-static QueueHandle_t keyled_q;
-
-bool rgb_publish(const rgb_mode_t *mode, bool preview)
-{
-    const rgb_update_t update = {
-        .mode = *mode,
-        .expires = preview ? esp_timer_get_time() + 2500000LL : 0
-    };
-    return keyled_q && xQueueOverwrite(keyled_q, &update) == pdPASS;
-}
+#include "lighting_queue.inc"
 
 /* Current global brightness, as a percentage. Held here rather than read out of
  * led_mode on every pixel so the animated modes pay for it once. */
@@ -219,6 +206,8 @@ void rgb_key_led_init(void)
         /* Size of each item is big enough to hold the
         whole structure. */
         sizeof(rgb_update_t));
+    shortcut_q=xQueueCreate(SHORTCUT_DEPTH,sizeof(uint16_t));
+    if(!shortcut_q)ESP_LOGE(TAG,"No lighting shortcut queue");
 }
 
 void rgb_key_led_press(uint8_t row, uint8_t col)
@@ -331,6 +320,7 @@ void key_led_modes(void)
         vTaskDelay(pdMS_TO_TICKS(RGB_LED_REFRESH_SPEED));
         rgb_update_t next;
         bool changed = xQueueReceive(keyled_q, &next, 0) == pdPASS;
+        if(shortcut_q)changed=apply_shortcuts(&next,changed,esp_timer_get_time());
         if (changed) expires = next.expires;
         if (expires && esp_timer_get_time() >= expires) {
             expires = 0;

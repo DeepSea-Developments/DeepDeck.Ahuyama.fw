@@ -10,6 +10,7 @@ export type Health = {
   testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
   mouseV2?:boolean
+  lightingShortcuts?:boolean
 }
 export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake} & ReturnType<typeof macroData>
 export class Locked extends Error {}

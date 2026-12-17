@@ -1,5 +1,6 @@
 #include <sys/lock.h>
 #include "profile_core.h"
+#include "light_shortcuts.h"
 
 // Readers copy only the selected layer/chord. Writers never block input on flash.
 static _lock_t profile_lock, writer_lock;
@@ -235,12 +236,43 @@ esp_err_t profile_led_at(rgb_mode_t v,uint32_t revision)
 {
     dd_profile *p=profile_copy();if(!p)return ESP_ERR_NO_MEM;
     if(p->generation!=revision){free(p);return ESP_ERR_INVALID_STATE;}
+    dd_light_off(&v,p->led.mode);
     // A repeat save can end a preview without using flash or replacing Undo.
     if (!memcmp(&p->led, &v, sizeof(v))) {free(p);return ESP_OK;}
     p->led=v;
     esp_err_t e=profile_commit(p);free(p);return e;
 }
 esp_err_t nvs_save_led_mode(rgb_mode_t v){return profile_led_at(v,profile_revision());}
+void profile_light_begin(dd_light_batch *d)
+{
+    _lock_acquire(&profile_lock);
+    dd_light_begin(d,live);
+    _lock_release(&profile_lock);
+}
+bool profile_light_matches(const dd_light_batch *d)
+{
+    _lock_acquire(&profile_lock);
+    bool same=dd_light_matches(d,live);
+    _lock_release(&profile_lock);
+    return same;
+}
+esp_err_t profile_light_commit(const dd_light_batch *d)
+{
+    dd_profile *p=profile_copy();
+    if(!p)return ESP_ERR_NO_MEM;
+    // Preserve unrelated profile edits. A newer lighting change wins, and
+    // profile_commit checks the generation again under the writer lock.
+    esp_err_t e=ESP_ERR_INVALID_STATE;
+    if(dd_light_matches(d,p)){
+        memcpy(p->effects,d->bank,sizeof d->bank);
+        p->led=p->effects[d->mode];
+        dd_light_off(&p->led,d->previous);
+        p->effects[d->mode]=p->led;
+        e=dd_light_matches(d,p)?ESP_OK:profile_commit(p);
+    }
+    free(p);
+    return e;
+}
 esp_err_t nvs_load_proximity_wake(bool *enabled,uint8_t *threshold)
 {
     _lock_acquire(&profile_lock);
