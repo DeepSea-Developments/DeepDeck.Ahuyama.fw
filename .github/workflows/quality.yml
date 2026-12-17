@@ -10,9 +10,16 @@ jobs:
         with:
           fetch-depth: 2
       - run: git diff --check HEAD^ HEAD
+      # Use the same JSON parser as ESP-IDF 5.1.1 for host API tests.
+      - uses: actions/checkout@v4
+        with:
+          repository: DaveGamble/cJSON
+          ref: d348621ca93571343a56862df7de4ff3bc9b5667
+          path: .ci/cjson
+          persist-credentials: false
       - run: |
           gcc --version | sed -n '1p' >> "$GITHUB_STEP_SUMMARY"
-          python3 tests/host.py | tee -a "$GITHUB_STEP_SUMMARY"
+          DD_HOST_CJSON="$PWD/.ci/cjson" python3 tests/host.py | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
   web:
     runs-on: ubuntu-24.04
