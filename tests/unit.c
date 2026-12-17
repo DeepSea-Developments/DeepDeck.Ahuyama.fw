@@ -15,6 +15,7 @@ typedef struct {dd_layer *item;size_t size;} dd_layer_lst_t;
 #include "../components/rgb_led/src/effects.h"
 #include "macro_lookup.h"
 #include "report.h"
+#include "key_definitions.h"
 
 typedef int nvs_handle_t;
 typedef int esp_err_t;
@@ -62,6 +63,19 @@ static int nvs_commit(int h){
 static void reboot(void){
     free(live);live=NULL;current_layout=0;recovery=false;
     assert(profile_init()==ESP_OK && dd_valid(live));
+}
+static void exercise_mouse_mappings(void){
+    dd_profile *p=profile_copy();assert(p);
+    p->layer[0].key_map[0][0]=KC_MS_ACCEL2;
+    p->layer[0].left_encoder_map[0]=KC_MS_WH_LEFT;
+    p->layer[0].right_encoder_map[0]=KC_MS_WH_RIGHT;
+    p->layer[0].gesture_map[1]=KC_MS_BTN5;
+    assert(!profile_commit(p));free(p);
+    reboot();
+    dd_layer l;profile_current(&l);
+    assert(l.key_map[0][0]==KC_MS_ACCEL2&&l.gesture_map[1]==KC_MS_BTN5);
+    assert(l.left_encoder_map[0]==KC_MS_WH_LEFT&&l.right_encoder_map[0]==KC_MS_WH_RIGHT);
+    puts("PASS mouse mappings after reboot on keys, both knobs and gestures");
 }
 static void exercise_macro_edits(void){
     dd_profile *p=profile_copy();assert(p);
@@ -342,6 +356,7 @@ int main(void){
     assert(profile_commit(NULL)==ESP_ERR_NO_MEM);
     free(p);
     exercise_macro_edits();
+    exercise_mouse_mappings();
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
 }

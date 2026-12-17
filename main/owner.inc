@@ -65,6 +65,7 @@ static esp_err_t health_api(httpd_req_t *req)
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
+    cJSON_AddBoolToObject(o,"mouseV2",true);
     esp_netif_t *net=esp_netif_get_handle_from_ifkey(wifi_ap_mode?"WIFI_AP_DEF":"WIFI_STA_DEF");
     esp_netif_ip_info_t ip;
     if(net && esp_netif_get_ip_info(net,&ip)==ESP_OK) {

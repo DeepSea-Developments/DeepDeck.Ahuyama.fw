@@ -298,6 +298,8 @@ void gesture_command(uint8_t command, uint16_t gesture_commands[GESTURE_SIZE])
 			media_control_send(action);
 			media_control_release();
 		}
+		else if (action >= KC_MS_UP && action <= KC_MS_ACCEL2)
+			dd_mouse_tap(action);
 		else
 			dd_keyboard_tap(action);
 	}

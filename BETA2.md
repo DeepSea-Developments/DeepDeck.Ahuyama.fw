@@ -22,6 +22,17 @@ Hold both knobs and choose **Edit code**. Sign in with the six digits within two
 
 For API tests, start control testing with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. The health API returns only the latest event and a sequence counter during an authorized test. Polling can miss closely spaced events. Use paced actions for human tests.
 
+### Mouse controls
+
+In **Keymap**, choose a key or knob action, open **Mouse** and save the assignment. This build also accepts mouse actions on gestures. The **Mouse** tab is disabled for assignments against older firmware that does not advertise `mouseV2`.
+
+- Movement sends one relative step per press, knob event or gesture. **Slow pointer**, **Normal pointer** and **Fast pointer** set the step for subsequent movement to 4, 15 and 48 HID units respectively. The selection applies across layers until changed. It resets to normal on startup, Bluetooth reconnect or entering or leaving control tests. Host acceleration and scaling affect screen distance.
+- Hold a physical button mapping to drag. Releasing it ends that hold even if the layer changed. Knobs and gestures click once and preserve other held buttons. Wheel actions send a single tick on the selected axis.
+- Normal Bluetooth report mode uses the existing five-byte report ID 1. Five button bits and three padding bits precede signed X, Y, wheel and [AC Pan](https://www.usb.org/sites/default/files/hut1_5.pdf#page=133) bytes. [Boot mouse mode](https://www.usb.org/sites/default/files/documents/hid1_11.pdf#page=71) sends three bytes with only three buttons and X/Y. The host or application may remap or ignore side buttons or horizontal scrolling.
+- Some hosts cache the old report map. If scrolling sideways or buttons 4 and 5 are missing after upgrading, first reconnect and check the host's device information. Refreshing a cached descriptor may require pairing again. The upgrade does not clear Bluetooth bonds.
+
+The host suite checks the descriptor, wire bytes, movement levels, wheel signs, simultaneous buttons and queue pressure offline. For physical verification on each target OS, use a horizontally scrollable view, test both knobs and a key in each direction, check held-button drags, then reconnect and check the default speed and saved assignments.
+
 ### Lighting
 
 Adjust brightness on **Home**, open **Lighting** for all effect settings, or select a lighting mode and brightness in the on-device menu. Every mode remembers its settings, including brightness. When migrating from v1, Rainbow and Progressive use the old brightness multiplied by HSV value, rounded to a percent. Other modes inherit the previous brightness. Legacy Pulsating becomes a two-beat response. Speed ranges from 0% (slowest) to 100% (fastest). The existing API delay code is 255 at the slowest end and 1 at the fastest. Layer palettes and individual key colors stay in **Keymap**.

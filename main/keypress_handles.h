@@ -16,6 +16,7 @@ void keyboard_config(void);
 void layer_adjust(uint16_t keycode);
 void media_control_release(void);
 void dd_keyboard_tap(uint16_t action);
+void dd_mouse_tap(uint16_t action);
 void media_control_send(uint16_t keycode);
 uint16_t check_modifier(uint16_t key);
 

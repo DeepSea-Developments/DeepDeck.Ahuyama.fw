@@ -395,7 +395,6 @@ void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
     uint8_t type = encoder_commands[0];
     uint16_t action;
     uint8_t media_state[2] = {0, 0};
-    uint8_t mouse_state[5] = {0, 0, 0, 0, 0};
 
     if (command != ENC_IDLE && command <= ENCODER_SIZE)
     {
@@ -440,62 +439,8 @@ void encoder_command(uint8_t command, uint16_t encoder_commands[ENCODER_SIZE])
             media_state[1] = 0;
             xQueueSend(media_q, (void *)&media_state, (TickType_t)0); // Reset command
         }
-        // Review mouse actions
         else if (action >= KC_MS_UP && action <= KC_MS_ACCEL2)
-        {
-            switch (action)
-            {
-            case KC_MS_UP:
-                mouse_state[2] = 15;
-                break;
-
-            case KC_MS_DOWN:
-                mouse_state[2] = -15;
-                break;
-
-            case KC_MS_LEFT:
-                mouse_state[1] = -15;
-                break;
-
-            case KC_MS_RIGHT:
-                mouse_state[1] = 15;
-                break;
-
-            case KC_MS_BTN1:
-                mouse_state[0] = 1;
-                break;
-
-            case KC_MS_BTN2:
-                mouse_state[0] = 2;
-                break;
-
-            case KC_MS_BTN3:
-                mouse_state[0] = 3;
-                break;
-
-            case KC_MS_BTN4:
-                mouse_state[0] = 4;
-                break;
-
-            case KC_MS_BTN5:
-                mouse_state[0] = 5;
-                break;
-
-            case KC_MS_WH_UP:
-                mouse_state[3] = 1;
-                break;
-            case KC_MS_WH_DOWN:
-                mouse_state[3] = -1;
-                break;
-            }
-            xQueueSend(mouse_q, (void *)&mouse_state, (TickType_t)0);
-            mouse_state[0] = 0;
-            mouse_state[1] = 0;
-            mouse_state[2] = 0;
-            mouse_state[3] = 0;
-            xQueueSend(mouse_q, (void *)&mouse_state, (TickType_t)0);
-        }
-
+            dd_mouse_tap(action);
         else if (action >= LAYER_ADJUST_MIN && action <= LAYER_ADJUST_MAX)
             layer_adjust(action);
         else

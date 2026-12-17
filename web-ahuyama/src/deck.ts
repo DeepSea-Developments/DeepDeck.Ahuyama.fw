@@ -5,7 +5,7 @@ import {
  Maximize, Camera, Layers, Command, Home,
 } from '@lucide/svelte'
 
-export const groups = ['All', 'Shortcuts', 'Media', 'Keyboard', 'Function', 'Layers'] as const
+export const groups = ['All', 'Shortcuts', 'Media', 'Keyboard', 'Function', 'Layers', 'Mouse'] as const
 type Category = typeof groups[number]
 export type Action = {code:number, name:string, group:Category, icon?:typeof Copy, chord?:number[]}
 const actions: Action[] = []
@@ -43,10 +43,18 @@ Array.from('1234567890').forEach((n,i)=>add('Keyboard',89+i,'Keypad '+n))
 add('Layers',400,'Default layer',Layers)
 add('Layers',402,'Next layer',Layers)
 add('Layers',401,'Prev layer',Layers)
+const mouse=[
+  ['Move up','PtrUp'],['Move down','PtrDn'],['Move left','PtrL'],['Move right','PtrR'],
+  ['Left click','Left'],['Right click','Right'],['Middle click','Middle'],['Button 4','Btn4'],['Button 5','Btn5'],
+  ['Scroll up','WhlUp'],['Scroll down','WhlDn'],['Scroll left','WhlL'],['Scroll right','WhlR'],
+  ['Slow pointer','Slow'],['Normal pointer','Normal'],['Fast pointer','Fast']
+]
+mouse.forEach(([name],i)=>add('Mouse',240+i,name))
 add('Keyboard',0,'Unassigned')
 export const standard = actions
 export function action(code:number, catalog=standard){return catalog.find(a=>a.code===code) ?? {name:'Code '+code,group:'Keyboard',code} as Action}
 export function label(code:number,catalog:Action[]){
+  if(mouse[code-240])return mouse[code-240][1]
   const short:Record<number,string>={0:'Empty',42:'Bksp',70:'PrtSc',75:'PgUp',78:'PgDn',168:'Next',169:'Prev',171:'Play',173:'Vol +',174:'Vol -',401:'Layer-',402:'Layer+'}
   return short[code] ?? trimLabel(action(code,catalog).name)
 }

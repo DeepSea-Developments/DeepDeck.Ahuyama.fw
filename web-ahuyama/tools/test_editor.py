@@ -193,6 +193,12 @@ def test():
             assert writes==[{'brightness':42}]
             p.locator('.key').first.click()
             scan('map')
+            click('Mouse')
+            assert not p.get_by_role('button',name='Scroll left',exact=True).is_enabled()
+            status['mouseV2']=True
+            p.reload()
+            p.locator('.layers button').first.click()
+            p.locator('.key').first.click()
             p.get_by_label('Layer color').fill('#abcdef')
             p.get_by_label('Key color').fill('#ff00aa')
             before=copy.deepcopy(layers['aa0000'])
@@ -205,6 +211,16 @@ def test():
             click('right knob')
             p.get_by_label('Knob action').select_option('long_press')
             click('Volume up')
+            click('Mouse')
+            assert p.locator('.actions button').count()==16
+            p.locator('.key').nth(1).click()
+            click('Mouse')
+            click('Fast pointer')
+            click('left knob')
+            p.get_by_label('Knob action').select_option('cw')
+            click('Scroll right')
+            p.get_by_label('Knob action').select_option('ccw')
+            click('Scroll left')
             click('Home')
             click('Cancel')
             Device.fail=True
@@ -216,12 +232,21 @@ def test():
             p.get_by_text('Up to date').wait_for()
             before['layer_color']='#abcdef'
             before['row0'][0].update(name='New',key_code=508,color='#ff00aa')
+            before['row0'][1].update(name='Fast',key_code=255)
+            before['left_encoder_map']=dict(knob,cw=252,ccw=251)
             before['right_encoder_map']=dict(knob,long_press=173)
             assert writes[-1]==dict(before,uuid='aa0000')
             p.reload()
             p.locator('.layers button').first.click()
             p.locator('.key').first.click()
             assert label.input_value()=='New'
+            p.locator('.key').nth(1).click()
+            assert label.input_value()=='Fast'
+            click('left knob')
+            p.get_by_label('Knob action').select_option('ccw')
+            p.locator('.current').get_by_text('Scroll left',exact=True).wait_for()
+            p.locator('.key').first.click()
+            print('PASS legacy mouse gate, all 16 mouse actions, speed and horizontal wheel on key and knob after reload',flush=True)
             label.fill('Draft')
             Device.approved=False
             click('Save edits')

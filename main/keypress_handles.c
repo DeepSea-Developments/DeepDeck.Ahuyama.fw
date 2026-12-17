@@ -191,74 +191,43 @@ void media_control_release(void)
 	xQueueSend(media_q, (void *)&media_state, (TickType_t)0);
 }
 
-// What to do on mouse actions
-void mouse_control_send(uint16_t keycode)
+#include "mouse_report.h"
+_Static_assert(HID_MOUSE_IN_RPT_LEN==DD_MOUSE_BYTES,"Mouse report width");
+static _lock_t mouse_lock;
+static dd_mouse pointer;
+
+static void mouse_action(unsigned pos, uint16_t action)
 {
-	uint8_t mouse_state[5] = {0, 0, 0, 0, 0};
-
-	switch (keycode)
-	{
-	case KC_MS_UP:
-		mouse_state[2] = 15;
-		break;
-
-	case KC_MS_DOWN:
-		mouse_state[2] = -15;
-		break;
-
-	case KC_MS_LEFT:
-		mouse_state[1] = 15;
-		break;
-
-	case KC_MS_RIGHT:
-		mouse_state[1] = -15;
-		break;
-
-	case KC_MS_BTN1:
-		SET_BIT(mouse_state[0], 0);
-		break;
-
-	case KC_MS_BTN2:
-		SET_BIT(mouse_state[0], 1);
-		break;
-
-	case KC_MS_BTN3:
-		SET_BIT(mouse_state[0], 2);
-		break;
-
-	case KC_MS_BTN4:
-		SET_BIT(mouse_state[0], 3);
-		break;
-	
-	case KC_MS_BTN5:
-		SET_BIT(mouse_state[0], 4);
-		break;
-
-	case KC_MS_WH_UP:
-		mouse_state[3] = 1;
-		break;
-	case KC_MS_WH_DOWN:
-		mouse_state[3] = -1;
-		break;
-	}
-	xQueueSend(mouse_q, (void *)&mouse_state, (TickType_t)0);
-	mouse_state[0] = 0;
-	mouse_state[1] = 0;
-	mouse_state[2] = 0;
-	mouse_state[3] = 0;
-	mouse_state[4] = 0;
-	xQueueSend(mouse_q, (void *)&mouse_state, (TickType_t)0);
+#ifdef DD_BENCH_USB
+    if(fixture_mode())return;
+#endif
+    uint8_t reports[2][DD_MOUSE_BYTES];
+    _lock_acquire(&mouse_lock);
+    unsigned count=dd_mouse_event(&pointer,pos,action,reports);
+    if(count && mouse_q){
+        // All producers share this lock. Never enqueue half of a click.
+        // If motion fills the queue, favor a physical button state change.
+        if(count==1 && (!action || (action>=KC_MS_BTN1 && action<=KC_MS_BTN5)) &&
+           !uxQueueSpacesAvailable(mouse_q))xQueueReset(mouse_q);
+        if(uxQueueSpacesAvailable(mouse_q)>=count)
+            for(unsigned i=0;i<count;i++)xQueueSend(mouse_q,reports[i],0);
+    }
+    _lock_release(&mouse_lock);
 }
 
-// TODO: This does not work. ()
-void mouse_control_release(void)
+void dd_mouse_tap(uint16_t action)
 {
-	uint8_t mouse_state[5] = {0};
-	xQueueSend(mouse_q, (void *)&mouse_state, (TickType_t)0);
+    mouse_action(DD_MOUSE_TAP,action);
 }
 
-
-
+static void mouse_reset(void)
+{
+    uint8_t neutral[DD_MOUSE_BYTES]={0};
+    _lock_acquire(&mouse_lock);
+    memset(&pointer,0,sizeof pointer);
+    if(mouse_q){xQueueReset(mouse_q);xQueueSend(mouse_q,neutral,0);}
+    _lock_release(&mouse_lock);
+}
 
 /**
  * @brief Send the current keyboard config based on the parameters and the selected layer.
@@ -553,7 +522,7 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 			// Review mouse actions
         	else if (keycode >= KC_MS_UP && keycode <= KC_MS_ACCEL2)
 			{
-				mouse_control_send(keycode);
+				mouse_action(key_event.key_pos,keycode);
 			}
 
 			else if (keycode >= KC_MEDIA_NEXT_TRACK && keycode <= KC_AUDIO_VOL_DOWN)
@@ -565,6 +534,7 @@ void keys_get_report_from_event(dd_layer *keymap, keys_event_struct_t key_event,
 		{
 			if (keycode >= KC_MEDIA_NEXT_TRACK && keycode <= KC_AUDIO_VOL_DOWN)
 				media_control_release();
+			mouse_action(key_event.key_pos,0);
 			dd_press_or_release(key_event.key_pos, keycode, false, report_state);
 		}
 

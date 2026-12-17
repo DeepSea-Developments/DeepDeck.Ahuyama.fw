@@ -43,4 +43,6 @@ for(let i=0;i<12;i++)names[104+i]='F'+(13+i)
 for(let i=0;i<10;i++)names[89+i]='Pad '+((i+1)%10)
 export const keyName=(code:number)=>names[code]||'HID '+code
 export const chordName=(key:number[])=>key.map(keyName).join(' + ')||'Empty'
-export const keyChoices=[224,225,226,227,228,229,230,231,...Array.from({length:161},(_,i)=>i+4)]
+// The BLE keyboard's array descriptor ends at F24, even on older imported profiles
+// containing higher usages. Preserve those in saved chords without offering new ones.
+export const keyChoices=[224,225,226,227,228,229,230,231,...Array.from({length:112},(_,i)=>i+4)]

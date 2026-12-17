@@ -299,7 +299,7 @@ void main_task(void *pvParameters)
             }
             _lock_release(&held_lock);
             if (media_q) {xQueueReset(media_q);xQueueSend(media_q,neutral,0);}
-            if (mouse_q) {xQueueReset(mouse_q);xQueueSend(mouse_q,neutral,0);}
+            mouse_reset();
         }
         // Check if there are things in the key queue, if not, continue polling.
 		if (keys_q)

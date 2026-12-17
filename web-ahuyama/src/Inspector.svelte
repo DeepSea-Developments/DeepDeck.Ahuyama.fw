@@ -79,10 +79,15 @@
   <div class="categories">
     {#each groups as group}<button aria-pressed={group===e.category} onclick={()=>{e.category=group;list.scrollTop=0}}>{group}</button>{/each}
   </div>
+  {#if e.category==='Mouse'||e.current.group==='Mouse'}
+    <small>{e.health.mouseV2
+      ?'Speed sets the next pointer step to 4, 15 or 48 units. Reconnecting resets it to normal. Horizontal scrolling and buttons 4–5 depend on host support.'
+      :'Update the deck firmware to assign mouse controls.'}</small>
+  {/if}
   <div class="actions" bind:this={list}>
     {#each results as a (a.code)}
       {@const Icon=a.icon}
-      <button aria-label={a.name} aria-pressed={e.code===a.code} onclick={()=>e.assign(a.code)}>
+      <button aria-label={a.name} aria-pressed={e.code===a.code} disabled={a.group==='Mouse'&&!e.health.mouseV2} onclick={()=>e.assign(a.code)}>
         {#if Icon}<Icon size={16}/>{/if}
         {#if a.chord}
           <span class="shortcut">{a.name}<small>{chordName(a.chord)}</small></span>

@@ -47,6 +47,16 @@ void hid_dev_send_report(esp_gatt_if_t gatts_if, uint16_t conn_id, uint8_t id,
 
 	// get att handle for report
 	if ((p_rpt = hid_dev_rpt_by_id(id, type)) != NULL) {
+		// Boot Protocol (HID 1.11 B.2) exposes three buttons and X/Y only.
+		uint8_t boot[3];
+		if (p_rpt->mode == HID_PROTOCOL_MODE_BOOT && id == HID_RPT_ID_MOUSE_IN &&
+				type == HID_REPORT_TYPE_INPUT && length == HID_MOUSE_IN_RPT_LEN) {
+			boot[0] = data[0] & 7;
+			boot[1] = data[1];
+			boot[2] = data[2];
+			data = boot;
+			length = sizeof(boot);
+		}
 		// if notifications are enabled
 		ESP_LOGD(HID_LE_PRF_TAG, "%s(), send the report, handle = %d", __func__,
 				p_rpt->handle);

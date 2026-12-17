@@ -8,6 +8,7 @@ export type Health = {
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
   testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
+  mouseV2?:boolean
 }
 export type Snapshot = {management?:Management,health:Health, layers:Layer[], led:Bank, wake:Wake} & ReturnType<typeof macroData>
 export class Locked extends Error {}
