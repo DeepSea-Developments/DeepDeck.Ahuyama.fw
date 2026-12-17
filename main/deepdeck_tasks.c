@@ -323,13 +323,14 @@ void rgb_leds_task(void *pvParameters)
     rgb_mode_t initial;
     nvs_load_led_mode(&initial);
     if (!rgb_publish(&initial, false)) { ESP_LOGE("LED","No queue"); vTaskDelete(NULL); return; }
-	while (1)
-	{
-		key_led_modes();
 #ifdef DD_BENCH_USB
-        atomic_store(&rgb_stack_free,uxTaskGetStackHighWaterMark(NULL));
+    atomic_store(&bench_rgb_task,xTaskGetCurrentTaskHandle());
 #endif
-	}
+    key_led_modes();
+#ifdef DD_BENCH_USB
+    atomic_store(&bench_rgb_task,NULL);
+#endif
+    vTaskDelete(NULL);
 }
 void encoder_report(void *pvParameters)
 {

@@ -7,7 +7,7 @@ extern void bench_net_fault(bool lease);
 #include <stdatomic.h>
 #include "esp_attr.h"
 #include "esp_system.h"
-static atomic_uint rgb_stack_free;
+static _Atomic(TaskHandle_t) bench_rgb_task;
 
 // Test-only transfer faults, scoped to the selected peripheral. No NVS writes.
 // The next-boot request is consumed once, even if this firmware is restarted.
@@ -162,7 +162,10 @@ static void bench_task(void *unused)
             rgb_shortcut(DD_LIGHT_TOGGLE+line[9]-'0');
             printf("DD LIGHT %c\n",line[9]);
         }
-        if(!strcmp(line,"DD STACK"))printf("DD STACK %u\n",atomic_load(&rgb_stack_free));
+        if(!strcmp(line,"DD STACK")){
+            TaskHandle_t rgb=atomic_load(&bench_rgb_task);
+            printf("DD STACK %u\n",rgb?(unsigned)uxTaskGetStackHighWaterMark(rgb):0u);
+        }
         if(!strcmp(line,"DD BLE")){
             disconnect_ble();printf("DD BLE %d\n",1);
         }
