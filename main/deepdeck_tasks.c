@@ -357,8 +357,6 @@ void encoder_report(void *pvParameters)
 {
 	uint8_t encoder1_status = 0;
 	uint8_t encoder2_status = 0;
-	uint8_t past_encoder1_state = 0;
-	uint8_t past_encoder2_state = 0;
 
 	rotary_encoder_t *encoder_a = NULL;
 	rotary_encoder_t *encoder_b = NULL;
@@ -396,13 +394,15 @@ void encoder_report(void *pvParameters)
 	{
 		encoder1_status = encoder_state(encoder_a);
 
-		if (encoder1_status != past_encoder1_state)
+		// encoder_state returns a pulse per movement or completed press.
+        // Equal non-idle pulses on adjacent polls are separate turns.
+        if (encoder1_status != ENC_IDLE)
 		{
-			if (encoder1_status != ENC_IDLE) {gesture_knob();screensaver_wake();}
+			gesture_knob();screensaver_wake();
 			// EEP_SLEEP = false;
 			//  Check if both encoder are pushed, to enter settings mode.
 
-			if (encoder1_status && dd_input_test(16+encoder1_status)) {
+			if (dd_input_test(16+encoder1_status)) {
                 // Identification mode never dispatches the mapped action.
             }
             else if (deepdeck_status == S_SETTINGS)
@@ -422,14 +422,13 @@ void encoder_report(void *pvParameters)
 				encoder_command(encoder1_status,
 								selected.left_encoder_map);
 			}
-			past_encoder1_state = encoder1_status;
 		}
 
 		encoder2_status = encoder_state(encoder_b);
 
-		if (encoder2_status != past_encoder2_state)
+		if (encoder2_status != ENC_IDLE)
 		{
-			if (encoder2_status != ENC_IDLE) {gesture_knob();screensaver_wake();}
+			gesture_knob();screensaver_wake();
 
 			if (encoder2_status != ENC_IDLE)
 			{
@@ -440,7 +439,7 @@ void encoder_report(void *pvParameters)
 			DEEP_SLEEP = false;
 
 			// Check if both encoder are pushed, to enter settings mode.
-			if (encoder2_status && dd_input_test(21+encoder2_status)) {}
+			if (dd_input_test(21+encoder2_status)) {}
             else if (deepdeck_status == S_SETTINGS)menu_command((encoder_state_t)encoder2_status,true);
             else if (encoder2_status == ENC_BUT_LONG_PRESS && encoder_push_state(encoder_a))
 			{
@@ -456,7 +455,6 @@ void encoder_report(void *pvParameters)
 								selected.right_encoder_map);
 			}
 
-			past_encoder2_state = encoder2_status;
 		}
 		vTaskDelay(1);
 	}

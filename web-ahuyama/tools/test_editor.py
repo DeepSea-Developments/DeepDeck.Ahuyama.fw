@@ -236,6 +236,10 @@ def test():
             anchor=position()
             click('Keymap')
             assert position()==anchor
+            for term,target in [('Command','Super'),('right Windows','Right Super'),('Option','Alt'),('right option','Right Alt')]:
+                p.get_by_label('Search actions').fill(term)
+                assert p.get_by_role('button',name=target,exact=True).is_visible()
+            p.get_by_label('Search actions').fill('')
             click('Filter macros')
             entry=p.locator('button:has(.shortcut)').filter(has_text='CustomMacro')
             assert ' + '.join('ABCDEFGHIJKL') in entry.inner_text()

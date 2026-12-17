@@ -56,6 +56,20 @@ const lights=[
 ]
 lights.forEach(([name],i)=>add('Lights',420+i,name))
 add('Keyboard',0,'Unassigned')
+// The host layout gives GUI and Alt their platform-specific names.
+export function modifierAlias(code:number) {
+  if(code===227 || code===231)return '⌘ Command / Windows'
+  if(code===226 || code===230)return '⌥ Option'
+  return ''
+}
+export function modifierSearch(code:number) {
+  const name=modifierAlias(code)
+  if(!name)return ''
+  const side=code>=228?'right':'left'
+  return code===227 || code===231
+    ? name+' GUI Cmd Win '+side+' command '+side+' cmd '+side+' windows '+side+' gui'
+    : name+' '+side+' option '+side+' alt'
+}
 export const standard = actions
 export function action(code:number, catalog=standard){return catalog.find(a=>a.code===code) ?? {name:code===701?'Leader Key':code>=601&&code<=650?'Tap Dance '+(code-600):code>650&&code<=700?'Mod-Tap '+(code-650):'Code '+code,group:'Keyboard',code} as Action}
 export function label(code:number,catalog:Action[]){

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {modifierAlias,modifierSearch} from './deck'
   import {ArrowUp,ArrowDown,X,Plus,Search,Copy} from '@lucide/svelte'
   import {tick} from 'svelte'
   import {keys} from './deck'
@@ -20,7 +21,7 @@
   })
   const matches=(name:string,q:string)=>name.toLowerCase().includes(q.trim().toLowerCase())
   const slots=$derived(e.snapshot.macros.filter(m=>matches(m.name+' '+macroName(m)+' '+m.keycode,search)))
-  const available=$derived(keyChoices.filter(code=>matches(keyName(code)+' '+code,query)))
+  const available=$derived(keyChoices.filter(code=>matches(keyName(code)+' '+code+' '+modifierSearch(code),query)))
   let selected=$state(0)
   let confirming=$state(false)
   const steps=$derived(draft?.steps)
@@ -188,7 +189,7 @@
       <div class="actions" bind:this={choices}>
         {#each available as code (code)}
           <button disabled={chord.includes(code)||chord.length>=limits.keys}
-            aria-label={'Add '+keyName(code)} onclick={()=>chord.push(code)}>{keyName(code)}</button>
+            aria-label={'Add '+keyName(code)} onclick={()=>chord.push(code)}><span>{keyName(code)}{#if modifierAlias(code)}<small class="alias">{modifierAlias(code)}</small>{/if}</span></button>
         {:else}
           <small class="empty">No matching keyboard keys.</small>
         {/each}
@@ -237,6 +238,7 @@
   section{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:clamp(16px,2vw,25px)}
   .library,.chord{display:grid;gap:6px;padding:4px;overflow:auto;scrollbar-width:thin}
   .library{max-height:clamp(325px,63vh,680px)}
+  .alias{display:block;font-size:11px;color:var(--hint);white-space:normal;line-height:1.2}
   .library button,.chord>div,.search,.name,.actions button{background:var(--bg);border:1px solid var(--edge);border-radius:var(--r)}
   .library button{padding:13px 11px;text-align:left}
   .library button[aria-pressed=true],.library button:hover,.actions button:enabled:hover{background:var(--selected);border-color:var(--accent)}

@@ -75,6 +75,10 @@ def test():
             # Existing saved macro with a legacy trailing zero.
             before=copy.deepcopy(layers)
             p.set_viewport_size({'width':320,'height':640})
+            for term,target in [('cmd','Super'),('right option','Right Alt'),('Windows','Super')]:
+                p.get_by_label('Search macro keys').fill(term)
+                assert button('Add '+target).is_visible()
+            p.get_by_label('Search macro keys').fill('')
             click('Move Ctrl down')
             click('Remove C')
             click('Add Shift')

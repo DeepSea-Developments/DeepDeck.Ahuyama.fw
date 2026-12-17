@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (wd/'model.h').write_text(types)
     # Exercise the production HID descriptor, queue adapter and Bluetooth report path offline.
     hid=text('components/ble/include/hid_dev.h')+'\n'+text('components/ble/include/hidd_le_prf_int.h')
-    mouse_defines=('HID_RPT_ID_MOUSE_IN','HID_MOUSE_IN_RPT_LEN','HID_REPORT_TYPE_INPUT',
+    mouse_defines=('HID_RPT_ID_KEY_IN','HID_RPT_ID_MOUSE_IN','HID_MOUSE_IN_RPT_LEN','HID_REPORT_TYPE_INPUT',
                    'HID_PROTOCOL_MODE_BOOT','HID_PROTOCOL_MODE_REPORT','HIDD_LE_REPORT_MAP_MAX_LEN')
     mouse=''.join(re.search('^#define '+m+r'\s+.*$',hid+'\n'+config,re.M)[0]+'\n'
                   for m in (*mouse_defines,'MATRIX_ROWS','MATRIX_COLS','KEYMAP_COLS','MACRO_LEN','REPORT_COUNT_BYTES'))

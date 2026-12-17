@@ -1,13 +1,13 @@
 <script lang="ts">
   import { Search, Check, ChevronLeft, ChevronRight, ChevronsUp, CircleDot, RotateCw, RotateCcw, Timer, Copy, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Shrink, Expand } from '@lucide/svelte'
   import Advanced from './Advanced.svelte'
-  import {action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
+  import {modifierSearch,modifierAlias,action, trimLabel, groups, waves, directions, knobActions, type Motion} from './deck'
   import {keys,encoder} from './deck'
   import {chordName,macroName} from './macros'
   import {motions,named,type Editor} from './state.svelte'
   let {editor:e,back}:{editor:Editor,back:()=>void}=$props()
   let results=$derived(e.catalog.filter(a=>(e.category==='All'||a.group===e.category)&&
-    (a.name+' '+a.group+' '+a.code+(a.chord?' '+chordName(a.chord):'')).toLowerCase().includes(e.query.trim().toLowerCase())))
+    (a.name+' '+a.group+' '+a.code+' '+modifierSearch(a.code)+(a.chord?' '+chordName(a.chord)+' '+a.chord.map(modifierSearch).join(' '):'')).toLowerCase().includes(e.query.trim().toLowerCase())))
   const review=$derived.by(()=>{
     const before=e.snapshot.layers[e.active],after=e.layer
     const changed:string[][]=[]
@@ -117,6 +117,8 @@
         {#if Icon}<Icon size={16}/>{/if}
         {#if a.chord || a.steps}
           <span class="shortcut">{a.name}<small>{macroName({key:a.chord??[],steps:a.steps})}</small></span>
+        {:else if modifierAlias(a.code)}
+          <span class="modifier">{a.name}<small>{modifierAlias(a.code)}</small></span>
         {:else}{a.name}{/if}
         {#if e.code===a.code}<Check size={14}/>{/if}
       </button>
@@ -157,6 +159,8 @@
   .current>div{min-width:0;overflow-wrap:anywhere}
   .actions button:has(.shortcut){grid-column:1/-1;padding:5px 10px;justify-content:space-between}
   @container design (max-width:430px){.motions{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  .modifier{display:grid;line-height:1.2;text-align:left;min-width:0}
+  .modifier small{font-size:11px;color:var(--hint);overflow-wrap:anywhere}
   .shortcut{display:grid;text-align:left;min-width:0;padding-block:5px}
   .shortcut small{font-size:13px;line-height:1.5;overflow-wrap:anywhere;white-space:normal}
 </style>

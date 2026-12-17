@@ -87,7 +87,8 @@ static void dispatch_key(dd_layer *layer,keys_event_struct_t e,uint8_t *report);
 #define profile_read_begin() ((void)0)
 #define profile_read_end() ((void)0)
 #define profile_current(x) memset((x),0,sizeof *(x))
-#define nvs_get_macros_lst() ((dd_macros_lst_t){0})
+static dd_macros_lst_t saved_macros;
+#define nvs_get_macros_lst() saved_macros
 #include "report.h"
 static _lock_t held_lock;
 static dd_held active_keys;
@@ -243,6 +244,28 @@ int main(void)
         .dance={{.id=1,.ms=150,.count={1,2},.action={5,6}}},
         .leader={{.len=2,.path={0x31},.action=7}}
     };
+    // Use reordered macro IDs. A layer move must not turn Copy or Paste
+    // into a layer key. The same saved IDs are used by both knobs.
+    uint16_t paste[]={224,25},copy[]={224,6};
+    dd_macros macros[]={{.keycode=501,.key=paste,.key_len=2},{.keycode=500,.key=copy,.key_len=2}};
+    saved_macros=(dd_macros_lst_t){macros,2};
+    actions[0]=500;
+    sample(1);
+    assert(keyboard.count==1 && keyboard.items[0][0]==1 && keyboard.items[0][2]==6);
+    actions[0]=501;profile_epoch++;
+    sample(0);
+    assert_neutral();
+    xQueueReset(keyboard_q);
+    sample(1);sample(0);
+    assert(keyboard.count==2 && keyboard.items[0][0]==1 && keyboard.items[0][2]==25);
+    assert_neutral();
+    xQueueReset(keyboard_q);
+    copy[1]=27;
+    dd_keyboard_tap(500);dd_keyboard_tap(500);
+    assert(keyboard.count==4 && keyboard.items[0][2]==27 && keyboard.items[2][2]==27);
+    assert_neutral();
+    xQueueReset(keyboard_q);
+    puts("PASS reordered Copy/Paste, release across layers and consecutive remapped knob taps");
     actions[0]=651;actions[1]=4;actions[2]=224;actions[3]=601;actions[4]=701;
     sample(1);sample(0);
     assert(keyboard.count==2 && keyboard.items[0][2]==41);

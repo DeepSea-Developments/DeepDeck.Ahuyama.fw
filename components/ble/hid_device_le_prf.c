@@ -17,6 +17,7 @@
 #include "esp_log.h"
 #include "hid_dev.h"
 #include "ble_hosts.h"
+#include "input_gate.h"
 #include "battery_monitor.h"
 /// characteristic presentation information
 struct prf_char_pres_fmt {
@@ -572,7 +573,11 @@ void esp_hidd_prf_cb_hdl(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if,
             esp_ble_gap_disconnect(param->connect.remote_bda);
             break;
         }
-		esp_hidd_cb_param_t cb_param = { 0 };
+		// A previous host may have used the boot keyboard.
+        __atomic_store_n(&hidProtocolMode,HID_PROTOCOL_MODE_REPORT,__ATOMIC_RELEASE);
+        const uint8_t initial=HID_PROTOCOL_MODE_REPORT;
+        esp_ble_gatts_set_attr_value(hidd_le_env.hidd_inst.att_tbl[HIDD_LE_IDX_PROTO_MODE_VAL],1,&initial);
+        esp_hidd_cb_param_t cb_param = { 0 };
 		ESP_LOGI(HID_LE_PRF_TAG, "HID connection establish, conn_id = %x",
 				param->connect.conn_id);
 
@@ -608,7 +613,17 @@ void esp_hidd_prf_cb_hdl(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if,
 	case ESP_GATTS_CLOSE_EVT:
 		break;
 	case ESP_GATTS_WRITE_EVT: {
-
+        if(param->write.handle==hidd_le_env.hidd_inst.att_tbl[HIDD_LE_IDX_PROTO_MODE_VAL] &&
+           !param->write.is_prep && !param->write.offset && param->write.len==1){
+            uint8_t mode=param->write.value[0];
+            if(mode==HID_PROTOCOL_MODE_BOOT || mode==HID_PROTOCOL_MODE_REPORT){
+                if(__atomic_exchange_n(&hidProtocolMode,mode,__ATOMIC_ACQ_REL)!=mode)
+                    dd_request_release();
+            }else{
+                const uint8_t current=__atomic_load_n(&hidProtocolMode,__ATOMIC_ACQUIRE);
+                esp_ble_gatts_set_attr_value(param->write.handle,1,&current);
+            }
+        }
 		break;
 	}
 	case ESP_GATTS_CREAT_ATTR_TAB_EVT: {
@@ -796,7 +811,7 @@ static void hid_add_id_tbl(void) {
 	hid_rpt_map[4].type = hidReportRefKeyIn[1];
 	hid_rpt_map[4].handle =
 			hidd_le_env.hidd_inst.att_tbl[HIDD_LE_IDX_BOOT_KB_IN_REPORT_VAL];
-	hid_rpt_map[4].cccdHandle = 0;
+	hid_rpt_map[4].cccdHandle = hidd_le_env.hidd_inst.att_tbl[HIDD_LE_IDX_BOOT_KB_IN_REPORT_NTF_CFG];
 	hid_rpt_map[4].mode = HID_PROTOCOL_MODE_BOOT;
 
 	// Boot keyboard output report

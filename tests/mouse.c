@@ -19,7 +19,7 @@ typedef int esp_gatt_if_t;
 typedef struct {int handle,mode;} hid_report_map_t;
 static hid_report_map_t report;
 static hid_report_map_t *hid_dev_rpt_by_id(uint8_t id,uint8_t type){return &report;}
-static uint8_t packet[5];
+static uint8_t packet[32];
 static unsigned length_sent;
 #define ESP_LOGD(...) ((void)0)
 static void esp_ble_gatts_send_indicate(int iface,int id,int handle,unsigned len,uint8_t *data,bool ack){
@@ -49,6 +49,16 @@ static void descriptor(void){
     hid_dev_send_report(0,0,HID_RPT_ID_MOUSE_IN,HID_REPORT_TYPE_INPUT,5,sample);
     assert(length_sent==3&&packet[0]==7&&packet[1]==252&&packet[2]==5);
     assert(sample[0]==31);
+    uint8_t keys[30]={5,0,4,5,6,7,8,9};
+    hid_dev_send_report(0,0,HID_RPT_ID_KEY_IN,HID_REPORT_TYPE_INPUT,sizeof keys,keys);
+    assert(length_sent==8 && !memcmp(packet,keys,8));
+    keys[8]=10;
+    hid_dev_send_report(0,0,HID_RPT_ID_KEY_IN,HID_REPORT_TYPE_INPUT,sizeof keys,keys);
+    assert(length_sent==8 && !memcmp(packet,(uint8_t[]){5,0,1,1,1,1,1,1},8));
+    report.mode=HID_PROTOCOL_MODE_REPORT;
+    hid_dev_send_report(0,0,HID_RPT_ID_KEY_IN,HID_REPORT_TYPE_INPUT,sizeof keys,keys);
+    assert(length_sent==30 && !memcmp(packet,keys,30));
+    puts("PASS BLE keyboard boot protocol, rollover and return to full-width reports");
 }
 
 static void expect(unsigned count,int buttons,int x,int y,int wheel,int pan){
