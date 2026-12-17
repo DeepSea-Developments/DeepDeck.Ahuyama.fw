@@ -60,9 +60,15 @@ with tempfile.TemporaryDirectory() as tmp:
         print(run('./networks').splitlines()[-1])
         run('gcc','-std=c11','-fanalyzer','-Wall','-Werror','-Wno-unused-function',
             '-I',str(wd),'-I',str(root/'main'),'-c',str(root/'tests/unit.c'),'-o','analysis.o')
+        api=[]
+        if os.environ.get('DD_HOST_CJSON'):
+            cjson=Path(os.environ['DD_HOST_CJSON']).resolve()
+            (wd/'in_range.inc').write_text(extract('main/beta_api.inc','static bool in_range(', '\n}'))
+            run('gcc','-std=c11','-g','-O0','-fsanitize=address,undefined','-c',str(cjson/'cJSON.c'),'-o','json.o')
+            api=['-DDD_TEST_BEHAVIOR_API','-I',str(cjson),'json.o','-lm']
         run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',
             '--coverage','-fsanitize=address,undefined','-fno-sanitize-recover=all',
-            '-I',str(wd),'-I',str(root/'main'),str(root/'tests/unit.c'),'-o','unit')
+            '-I',str(wd),'-I',str(root/'main'),str(root/'tests/unit.c'),*api,'-o','unit')
         # Compile the real I²C drivers and display callbacks against a fake bus.
         for header in ('driver/i2c.h','freertos/FreeRTOS.h','freertos/semphr.h','esp_log.h'):
             (wd/header).parent.mkdir(exist_ok=True)
@@ -113,7 +119,9 @@ with tempfile.TemporaryDirectory() as tmp:
             str(root/'tests/key_queue.c'),'-o','key_queue')
         print(run('./key_queue'))
         print(run('./unit'))
-        for section in run('gcov','-b','unit.gcno').split('\n\n'):
+        # GCC prefixes the notes file when the test links an extra object.
+        unit_notes=next(wd.glob('*unit.gcno')).name
+        for section in run('gcov','-b',unit_notes).split('\n\n'):
             if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h','waves.h')):
                 print(section.replace(str(root)+'/', ''))
                 assert float(re.search('Lines executed:([0-9.]+)',section)[1])>=90

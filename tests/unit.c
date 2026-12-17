@@ -354,6 +354,9 @@ static void exercise_waves(void)
     puts("PASS simple, compound, wrong return, exact timeout, hand clear, profile defaults, reboot and undo");
 }
 #include "behaviors.inc"
+#ifdef DD_TEST_BEHAVIOR_API
+#include "behavior_api_test.inc"
+#endif
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -456,6 +459,9 @@ int main(void){
     exercise_programs();
     exercise_waves();
     exercise_behaviors();
+#ifdef DD_TEST_BEHAVIOR_API
+    exercise_behavior_api();
+#endif
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
 }

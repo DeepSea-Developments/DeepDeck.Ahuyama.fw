@@ -51,6 +51,16 @@ An idle editor checks the deck every 12 seconds and when the tab becomes visible
 
 See the [classic editor migration checklist](MIGRATION.md) for coverage and limitations.
 
+## Advanced actions
+
+Open **Keymap**, select a physical key and choose **Advanced actions**. Choose a preset or start a new definition. **Save & assign** writes the definition and its key assignment in one revision. **Save action** edits the shared definition without changing assignments. **Unassign key** clears the selected position. Remove every assignment before deleting a shared action or the last Leader sequence.
+
+- **Tap Dance** supports 10 definitions with up to six unique counts from 1 to 255 each. The interval is 100–1,000 ms after release. One final count runs when the interval ends or another key is pressed. A layer switch cancels a pending count. Unlisted counts do nothing.
+- **Mod-Tap** supports 15 definitions. A release before the 100–1,500 ms threshold sends the tap once. A second key press starts the keyboard hold immediately for a chord. Releasing the physical key, changing the profile or switching layers ends its hold. A separately held modifier remains active.
+- **Leader Key** supports 15 shared sequences of 1–10 positions. Enter the positions in order, following the numbered OLED hints. Press the leader again to cancel. Sequences using that leader’s own position cannot run from it. Invalid input, a layer switch or 300–5,000 ms of inactivity ends entry. No sequence can duplicate or be the prefix of another. Captured positions stay off the host.
+
+Tap and sequence results can be keyboard keys, media controls or saved macros. Holds use keyboard keys, including modifiers. Names allow 12 UTF-8 bytes. A v3 profile carries the definitions, timing and assignments through backup, restore and undo. Older backups read the deck’s original supported definitions. Unsupported legacy entries remain in the original storage and stay inactive.
+
 ## Gestures
 
 Choose **Device → Gestures** to set the mode and sensitivity for all layers. **Keymap → Gestures** holds the six actions for the layer you are editing. **Simple** runs each assigned gesture once. Existing profiles keep Simple on upgrade. Fresh setups start in **Compound**, which waits for the return stroke. Left then Right runs Left. The same pattern works in reverse and up or down. Near and Far assignments stay saved for Simple. Wake on approach remains independent.
@@ -95,9 +105,12 @@ python tools/test_editor.py
 python tools/test_macros.py
 python tools/test_layers.py
 python tools/test_waves.py
+python tools/test_advanced.py
 python tools/test_history.py
 python tools/check_image.py ../build/DeepDeck.bin
 ```
+
+The optional firmware API tests use ESP-IDF’s cJSON parser. From the firmware root, run `DD_HOST_CJSON="$IDF_PATH/components/json/cJSON" python3 tests/host.py` with ESP-IDF 5.5 installed.
 
 The browser suite uses a simulated deck. It checks responsive layouts, sign-in, editing, lighting request ordering, Wi-Fi setup, backup and errors.
 
