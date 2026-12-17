@@ -97,7 +97,6 @@ esp_err_t connect_url_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings failed");
     httpd_resp_set_type(req, "application/json");
     ret = httpd_resp_sendstr(req, "{\"saved\":true}");
-    wifi_reset = true;
     xSemaphoreGive(Wifi_initSemaphore);
     return ret;
 }

@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
             '-I',str(wd),'-I',str(root/'main'),str(root/'tests/unit.c'),'-o','unit')
         print(run('./unit'))
         for section in run('gcov','-b','unit.gcno').split('\n\n'):
-            if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h')):
+            if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h')):
                 print(section.replace(str(root)+'/', ''))
                 assert float(re.search('Lines executed:([0-9.]+)',section)[1])>=90
     except subprocess.CalledProcessError as error:

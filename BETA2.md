@@ -50,6 +50,17 @@ The original ESP32 RMT blocks 0 through 6 hold the entire keyboard frame. Channe
 
 ### Bench smoke test
 
-The temporary USB command `DD AP` restarts the fixture into hotspot mode for one boot. It bypasses the credential lookup without changing saved network settings. After the test, reset the board to resume normal station startup. `DD LINK` disconnects the station to exercise the reconnect timer. Neither command is included in the owner image. Station startup and AP fallback now share one Wi-Fi driver and one retry timer. Radio configuration stays in RAM. The network selected through the editor is still saved in the existing credential namespace.
+A single Wi-Fi task handles startup and reconnection. Joining the router and waiting for an IPv4 address each have a 15-second deadline. Failed attempts retry after 1, 2, 4, 8 and 16 seconds. After six consecutive startup failures the deck enters setup mode. If there is a saved network and no connected setup client at the next 60-second check, it returns to station mode and tries again. With no saved network it stays in setup mode. Once a lease has been acquired, later outages retry in station mode with a maximum 16-second delay. The radio never needs simultaneous setup and station interfaces. Retry state is volatile.
+
+With pyserial installed, run `python3 tests/wifi.py --port PORT` on a provisioned bench deck with the matching private fixture firmware. This runs the two failure cases below and checks HTTP after each automatic recovery. Do not use an active setup client during the idle fallback test. Observe the USB markers at 115200 baud. All four commands are excluded from the everyday image.
+
+| Command | Expected result |
+| --- | --- |
+| DD NOIP | Reboot and ignore the first address notification. Expect DROPPED, TIMEOUT, a new START and a station address without another reset. |
+| DD REJECT | Reboot and simulate six failed driver calls. Expect AP, RESUME and a successful station address after the idle window. |
+| DD AP | Simulate first use. The setup hotspot should persist until provisioning or reset. |
+| DD LINK | Drop the established link. Expect a station address without a reboot or setup hotspot. |
+
+On each recovery, confirm that the editor responds and existing settings match. Connection events log numeric codes and timing markers. Do not store raw serial data or session cookies in test reports.
 
 On a single USB-connected development deck with the matching fixture image, install pyserial and run `python3 tests/board.py --port PORT --ip ADDRESS` with its actual serial port and local IP. The fixture listens for 15 minutes from boot. This verifies 68 full report buffers on 32 inputs plus a held-key chord, isolated from BLE. It temporarily sets the OLED timeout to four seconds in RAM. Reboot afterward. For the owner image, the serial fixture commands must be absent. The private Windows hardware suite also checks the BLE Raw Input collection with an isolated foreground receiver.

@@ -24,9 +24,6 @@
 #define SCRATCH_BUFSIZE (1024)
 
 
-extern bool myflag;
-extern bool wifi_reset;
-extern bool wifi_connected;
 extern bool wifi_ap_mode;
 
 #define CONFIG_EXAMPLE_WEB_MOUNT_POINT "/spiffs"

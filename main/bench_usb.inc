@@ -3,6 +3,7 @@
 // One request per action. Window closes after 15 minutes or DD STOP.
 #include "esp_wifi.h"
 extern void bench_start_hotspot(void);
+extern void bench_net_fault(bool lease);
 // Fixed readback of the 16 LED transmit words on the original ESP32.
 // Each GRB pixel consists of 24 pulses, a one has a longer high interval.
 static void bench_led_frame(void)
@@ -82,6 +83,12 @@ static void bench_task(void *unused)
         }
         line[len]=0;
         if(!strcmp(line,"DD STOP")) break;
+        if(!strcmp(line,"DD NOIP") || !strcmp(line,"DD REJECT")){
+            printf("DD NET TEST\n");
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(80));
+            bench_net_fault(!strcmp(line,"DD NOIP"));
+        }
         if(!strcmp(line,"DD AP")){
             printf("DD HOTSPOT 1\n");
             fflush(stdout);

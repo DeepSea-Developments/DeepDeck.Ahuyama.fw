@@ -11,6 +11,7 @@
 typedef struct {dd_macros *item;size_t size;} dd_macros_lst_t;
 typedef struct {dd_layer *item;size_t size;} dd_layer_lst_t;
 #include "profile_core.h"
+#include "wifi_retry.h"
 #include "../components/rgb_led/src/effects.h"
 #include "macro_lookup.h"
 #include "report.h"
@@ -122,7 +123,34 @@ static void exercise_lighting(void){
     dd_advance(&a,&v,0,30000);assert(!a.heat[0]);
     puts("PASS lighting at minimum, middle and maximum speeds, tap decay and ripple distances");
 }
+static void exercise_wifi(void){
+    dd_net s={0};
+    dd_join(&s,100);
+    assert(s.phase==DD_JOIN && s.deadline==15100);
+    dd_associated(&s,5100);
+    dd_associated(&s,6100);
+    assert(s.phase==DD_LEASE && s.deadline==20100);
+    int64_t now=s.deadline;
+    for(int i=0;i<5;i++){
+        dd_failed(&s,now);
+        dd_failed(&s,now+100);
+        assert(s.phase==DD_PAUSE && s.deadline-now==(1000<<i));
+        now=s.deadline;
+        dd_join(&s,now);
+    }
+    dd_failed(&s,now);assert(s.phase==DD_SETUP);
+    dd_online(&s);assert(!s.failures && s.had_lease);
+    for(int i=0;i<25;i++){
+        dd_failed(&s,now);
+        assert(s.phase==DD_PAUSE && s.deadline-now==(1000<<(i>4?4:i)));
+        now=s.deadline;
+        dd_join(&s,now);
+    }
+    dd_online(&s);dd_failed(&s,now);assert(s.deadline-now==1000);
+    puts("PASS Wi-Fi deadlines, duplicate disconnects, fallback, bounded retries and lease recovery");
+}
 int main(void){
+    exercise_wifi();
     exercise_lighting();
     reboot();assert(!recovery && profile_revision()==1);
     exercise_reports();
