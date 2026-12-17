@@ -29,6 +29,9 @@ assert get('/api/config')['FWVersion']=='0.6.2-b2T'
 assert not get('/api/health')['unlocked']
 get('/api/layers/layer_names',expected=403)
 get('/api/led/preview','{"mode":3}',expected=403)
+for endpoint in ('gestures','macros','layers/manage','undo','test'):
+    get('/api/'+endpoint,'{}',expected=403)
+get('/api/profile',expected=403)
 assert any(p.device==cfg.port and p.vid==0x10c4 and p.pid==0xea60 for p in comports())
 port=serial.Serial(port=None,baudrate=115200,timeout=.15,write_timeout=.4)
 port.port=cfg.port
@@ -71,6 +74,18 @@ with port:
         assert preview['lightingQueued'] and not preview['saved']
         assert saved==get('/api/led') and health['revision']==get('/api/health')['revision']
         print('PASS private routes, temporary login, code reuse denied and Rainbow preview without saving')
+        # Synthetic IDs exercise the capture mask even with no browser polling.
+        assert get('/api/test','{"start":true}')['testing']
+        try:
+            for i in range(1,33):
+                command(f'DD ID {i:02}',f'DD ID {i}')
+            h=get('/api/health')
+            assert h['testing'] and h['seen']==0xffffffff and (h['event']&63)==32
+        finally:
+            stopped=get('/api/test','{"start":false}')
+        assert not stopped['testing'] and not stopped['seen'] and 'waves' not in stopped
+        command('DD WAVE 1','DD WAVE 0')
+        print('PASS capture of all 32 IDs between polls, clean exit, synthetic wave rejected')
         check(33,[])
         time.sleep(5.6)
         before=state()
