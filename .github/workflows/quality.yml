@@ -12,7 +12,34 @@ jobs:
       - run: git diff --check HEAD^ HEAD
       - run: python3 tests/host.py | tee "$GITHUB_STEP_SUMMARY"
         shell: bash
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web-ahuyama
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web-ahuyama/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install playwright==1.66.0
+      - run: python tools/test_editor.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editor
+          path: web-ahuyama/dist/deepdeck.html.gz
+          compression-level: 0
+          if-no-files-found: error
   esp32:
+    needs: web
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container: espressif/idf:v5.1.1
@@ -25,6 +52,10 @@ jobs:
             fixture: "ON"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: editor
+          path: web-ahuyama/dist
       - name: Build and inspect
         shell: bash
         run: |

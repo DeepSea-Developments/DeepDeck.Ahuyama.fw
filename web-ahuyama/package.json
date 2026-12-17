@@ -1,0 +1,20 @@
+{
+  "name": "deepdeck-ahuyama",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build": "vite build && node tools/package.mjs",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@lucide/svelte": "1.94.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte": "5.61.1",
+    "svelte-check": "4.8.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}

@@ -77,7 +77,6 @@
 #include "gesture_handles.h"
 #include "wifi_handles.h"
 #include "server.h"
-#include "spiffs.h"
 #include "keys.h"
 #include "server_nvs.h"
 
@@ -250,7 +249,6 @@ void app_main()
 #endif
 
 #ifdef WIFI_ENABLE
-	// spiffs_init();
 	// esp_log_level_set("Wifi", ESP_LOG_DEBUG);
 	// wifi_app_main();
 	Wifi_initSemaphore = xSemaphoreCreateBinary();

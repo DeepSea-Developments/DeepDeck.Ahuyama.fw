@@ -2,8 +2,10 @@
 
 To know more visit https://deepdeck.co and https://linktr.ee/deepdeck
 
-DeepDeck is an open source 5x5 mechanical keyboard, using ESP32 microcontroller.
-This repo contains the firmware.
+DeepDeck is an open source 4×4 mechanical keyboard built around an ESP32.
+The firmware serves the [Ahuyama Svelte editor](web-ahuyama/README.md) directly at the deck’s local address.
+
+Before building firmware, run `npm ci` and `npm run build` inside `web-ahuyama` with Node.js 24. Then follow the [ESP-IDF build and test instructions](BETA2.md).
 
 Here are the features:
 
@@ -67,9 +69,7 @@ Here are the features:
     - 💬 Pong Game
     - 💬 Simon Says Game
     - 📝 Plugins (this will contain connectivity, like API connections, etc)
-- 🚧 Web Portal (This is a self host web portal. You would connect to DeepDeck using its WiFi SSID DeepDeck and password xxx)
-    - 🚧 Selection of WiFi credentials (SSID and password)
-    - 🚧 Modification of Layers
+- ✅ Local editor with key mapping, live lighting, Wi-Fi setup and profile downloads
 
 ### Known problems and errors:
 

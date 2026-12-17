@@ -57,6 +57,21 @@ static esp_err_t health_api(httpd_req_t *req)
     if(!allowed)return respond_json(req,o);
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
+    cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
+    esp_netif_t *net=esp_netif_get_handle_from_ifkey(wifi_ap_mode?"WIFI_AP_DEF":"WIFI_STA_DEF");
+    esp_netif_ip_info_t ip;
+    if(net && esp_netif_get_ip_info(net,&ip)==ESP_OK) {
+        char address[16];
+        snprintf(address,sizeof address,IPSTR,IP2STR(&ip.ip));
+        cJSON_AddStringToObject(o,"ip",address);
+    }
+    wifi_ap_record_t ap;
+    if(!wifi_ap_mode && esp_wifi_sta_get_ap_info(&ap)==ESP_OK) {
+        ap.ssid[sizeof(ap.ssid)-1]=0;
+        cJSON_AddStringToObject(o,"network",(const char *)ap.ssid);
+        cJSON_AddNumberToObject(o,"rssi",ap.rssi);
+        cJSON_AddNumberToObject(o,"channel",ap.primary);
+    }
     cJSON_AddNumberToObject(o,"uptime",esp_timer_get_time()/1000000);
     cJSON_AddNumberToObject(o,"freeHeap",esp_get_free_heap_size());
     cJSON_AddNumberToObject(o,"lowHeap",esp_get_minimum_free_heap_size());

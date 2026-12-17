@@ -1,0 +1,63 @@
+.ocean{--bg:#081424;--ink:#f1f7ff;--hint:#9fb3cc;--card:#101f34;--edge:#26394f;--accent:#71dbfa;--selected:#11384c;--on:#031d2e;--live:#54e4b4;color-scheme:dark}
+.ocean{background:radial-gradient(ellipse at 16% 44%,#123d5c77,transparent 55%),var(--bg)}
+.ocean main{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);width:91%;max-width:1150px;gap:clamp(32px,6cqw,80px);margin:auto;padding:clamp(20px,calc(4 * var(--vh)),50px) 0}
+.bay{position:relative;isolation:isolate;overflow:hidden;border:1px solid #234661;border-radius:22px;padding:17px 22px;background:radial-gradient(ellipse at 50% 45%,#28608b77,transparent 69%),radial-gradient(#7dbeff1c .8px,transparent 1px) 0 0 / 16px 16px,#0c2137;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:16px}
+.bay:before,.bay:after{content:'';position:absolute;width:135%;height:100%;top:38%;left:-46%;border-radius:48%;transform:rotate(-37deg);z-index:-1;background:repeating-radial-gradient(ellipse,#50a4d625 0 1px,transparent 1.5px 12px);mask-image:radial-gradient(ellipse,#0005 8%,black 61%,transparent 71%)}
+.bay:after{top:-35%;left:19%;transform:rotate(32deg)}
+.bay .spread{width:100%}
+.bay small{margin-top:5px;color:#b1c6da;text-align:center}
+.toggle{font-size:12px;color:#c2d3e8;gap:6px;padding:4px 0}
+.toggle i{border-radius:20px;width:27px;height:16px;background:#415770;position:relative}
+.toggle i:after{content:'';position:absolute;top:3px;left:3px;width:10px;height:10px;border-radius:50%;background:#f6faff}
+.toggle[aria-pressed=true] i{background:var(--accent)}
+.toggle[aria-pressed=true] i:after{left:14px;background:#0a233b}
+.hardware{width:min(90%,calc(52 * var(--vh)),398px);margin:3px 0}
+.side{display:flex;flex-direction:column;justify-content:center;gap:var(--h)}
+.side>div>.kicker{color:var(--accent);margin-bottom:7px}
+.ocean .statuses{padding:18px 0;background:var(--card);border:1px solid var(--edge);border-radius:var(--r)}
+.ocean .statuses span{padding:0 clamp(10px,1.5cqw,21px);display:grid;grid-template-columns:18px 1fr;flex:1}
+.ocean .statuses b{grid-column:1/-1}
+.ocean .statuses span+span{border-left:1px solid var(--edge)}
+.stack h2{margin-bottom:14px}
+.stack small{font:13px Consolas,monospace;padding-left:5px}
+.ocean .launch{height:48px;position:relative}
+.ocean .launch svg:last-child{position:absolute;right:17px}
+.ocean.editing h1{font-size:34px}
+@container design (max-width:1100px){
+ .ocean main{width:94%;gap:3.5cqw}
+ .bay{padding:15px}
+ .ocean .statuses span{padding-inline:10px}
+}
+@container design (min-width:780px) and (max-width:940px){
+ .ocean .statuses b{font-size:13px}
+ .ocean .statuses span{font-size:12px;gap:4px}
+}
+@container design (max-width:779px){
+ .ocean main{display:block;width:min(92%,530px);padding:18px 0 24px}
+ .bay{padding:12px;gap:10px;scroll-margin-top:12px}
+ .hardware{width:min(87%,344px)}
+ .bay small{font-size:12px}
+ .side{margin-top:22px;gap:14px}
+ .side>div:first-child{display:flex;align-items:center;justify-content:space-between}
+ .side>div>.kicker{margin:0;order:1}
+ .side h1,.ocean.editing h1{font-size:28px}
+ .ocean .statuses{padding:13px 0}
+ .ocean .statuses span{font-size:12px;gap:4px;padding-inline:10px}
+ .ocean .statuses b{font-size:13px}
+ .ocean .stack h2{margin-bottom:10px}
+ .ocean .layers button{padding:8px 12px}
+}
+@container design (max-width:375px){
+ .ocean .statuses span{padding-inline:7px;font-size:11px}
+ .ocean .statuses b{font-size:12px}
+}
+@media(min-width:780px) and (max-height:820px){
+ @container design (min-width:780px){
+ .ocean main{padding-block:18px}
+ .ocean .side{gap:14px}
+ .ocean .bay{gap:8px;padding-block:11px}
+ .ocean .hardware{width:min(90%,calc(49 * var(--vh)),375px)}
+ .ocean .statuses{padding-block:12px}
+ .ocean .layers button{padding-block:8px}
+ }
+}

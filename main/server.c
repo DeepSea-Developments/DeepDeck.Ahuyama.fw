@@ -24,7 +24,6 @@
 #include "nvs_funcs.h"
 #include "gesture_handles.h"
 // #include "mdns.h"
-#include "esp_vfs.h"
 #include "server_nvs.h"
 
 #include "keypress_handles.h"
@@ -46,13 +45,6 @@ extern SemaphoreHandle_t Wifi_initSemaphore;
 			goto goto_tag;                                                             \
 		}                                                                              \
 	} while (0)
-
-#define CHECK_FILE_EXTENSION(filename, ext) (strcasecmp(&filename[strlen(filename) - strlen(ext)], ext) == 0)
-
-typedef struct rest_server_context
-{
-	char base_path[ESP_VFS_PATH_MAX + 1];
-} rest_server_context_t;
 
 esp_err_t connect_url_handler(httpd_req_t *req)
 {
@@ -388,27 +380,15 @@ esp_err_t get_modtap_url_handler(httpd_req_t *req)
 	return ESP_OK;
 }
 
-// The editor travels inside the app so an app-only rollback restores the old UI.
-static esp_err_t rest_common_get_handler(httpd_req_t *req)
+// Serve one gzip payload for the root and both existing bookmarks.
+static esp_err_t editor_get(httpd_req_t *req)
 {
-    extern const uint8_t web[] asm("_binary_beta_web_bin_start");
-    static const struct {const char *path, *type; size_t start,len; bool gzip;} files[]={
-        #include "web_files.inc"
-    };
-    const char *path = req->uri;
-    size_t len=strcspn(path,"?");
-    if(len==1 || (!memchr(path,'.',len) && strncmp(path,"/api/",5))) {
-        path="/index.html";
-        len=strlen(path);
-    }
-    for(size_t i=0;i<sizeof(files)/sizeof(files[0]);++i){
-        if(strlen(files[i].path)!=len || strncmp(files[i].path,path,len)) continue;
-        if(files[i].gzip) httpd_resp_set_hdr(req,"Content-Encoding","gzip");
-        httpd_resp_set_hdr(req,"Cache-Control","no-cache");
-        httpd_resp_set_type(req,files[i].type);
-        return httpd_resp_send(req,(const char*)web+files[i].start,files[i].len);
-    }
-    return httpd_resp_send_err(req,HTTPD_404_NOT_FOUND,"File not found");
+    extern const uint8_t page[] asm("_binary_deepdeck_html_gz_start");
+    extern const uint8_t end[] asm("_binary_deepdeck_html_gz_end");
+    httpd_resp_set_type(req,"text/html; charset=utf-8");
+    httpd_resp_set_hdr(req,"Content-Encoding","gzip");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    return httpd_resp_send(req,(const char *)page,end-page);
 }
 
 static esp_err_t private_api(httpd_req_t *req)
@@ -419,27 +399,24 @@ static esp_err_t private_api(httpd_req_t *req)
     return route->handler(req);
 }
 
-httpd_handle_t start_webserver(const char *base_path)
+httpd_handle_t start_webserver(void)
 {
-	REST_CHECK(base_path, "wrong base path", err);
-	rest_server_context_t *rest_context = calloc(1, sizeof(rest_server_context_t));
-	REST_CHECK(rest_context, "No memory for rest context", err);
-	strlcpy(rest_context->base_path, base_path, sizeof(rest_context->base_path));
-
 	httpd_handle_t server = NULL;
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 	config.max_uri_handlers = 32;
     config.lru_purge_enable=true;
 	config.stack_size = 1024 * 14; // TODO: verify if its the correct size.
-	config.uri_match_fn = httpd_uri_match_wildcard;
 
 	// Start the httpd server
 	// ESP_ERROR_CHECK(httpd_start(&server, &config));
-	REST_CHECK(httpd_start(&server, &config) == ESP_OK, "Start server failed", err_start);
+	REST_CHECK(httpd_start(&server, &config) == ESP_OK, "Start server failed", err);
 
 	ESP_LOGI(TAG, "Starting server on port: '%d'", config.server_port);
 
     static const httpd_uri_t endpoints[]={
+        {.uri="/", .method=HTTP_GET, .handler=editor_get},
+        {.uri="/index.html", .method=HTTP_GET, .handler=editor_get},
+        {.uri="/ahuyama.html", .method=HTTP_GET, .handler=editor_get},
         {.uri="/api/connect", .method=HTTP_POST, .handler=connect_url_handler},
         {.uri="/api/config", .method=HTTP_GET, .handler=config_url_handler},
         {.uri="/api/health", .method=HTTP_GET, .handler=health_api},
@@ -470,27 +447,16 @@ httpd_handle_t start_webserver(const char *base_path)
     };
     for(size_t i=0;i<sizeof endpoints/sizeof endpoints[0];i++){
         httpd_uri_t route=endpoints[i];
-        if(route.handler!=health_api && route.handler!=pair_api && route.handler!=config_url_handler){
+        if(route.handler!=editor_get && route.handler!=health_api && route.handler!=pair_api && route.handler!=config_url_handler){
             route.user_ctx=(void *)&endpoints[i];
             route.handler=private_api;
         }
         if(httpd_register_uri_handler(server,&route)!=ESP_OK){
             httpd_stop(server);
-            goto err_start;
+            goto err;
         }
     }
-    /* URI handler for getting web server files */
-	httpd_uri_t common_get_uri = {
-		.uri = "/*",
-		//.uri = "/esp-portal/*",
-		.method = HTTP_GET,
-		.handler = rest_common_get_handler,
-		.user_ctx = rest_context};
-	httpd_register_uri_handler(server, &common_get_uri);
-
-	return server;
-err_start:
-	vPortFree(rest_context);
+    return server;
 err:
 	return NULL;
 }

@@ -20,14 +20,11 @@
 #include "keyboard_config.h"
 
 #define MAX_APs 20
-#define FILE_PATH_MAX (ESP_VFS_PATH_MAX + 128)
-#define SCRATCH_BUFSIZE (1024)
 
 
 extern bool wifi_ap_mode;
 
-#define CONFIG_EXAMPLE_WEB_MOUNT_POINT "/spiffs"
 
 void stop_webserver(httpd_handle_t server);
-httpd_handle_t start_webserver(const char *base_path);
+httpd_handle_t start_webserver(void);
 #endif

@@ -1,4 +1,4 @@
-idf_component_register(SRCS  "spiffs.c" "main.c" 
+idf_component_register(SRCS  "main.c"
                                         "deepdeck_tasks.c" 
                                         "keymap.c" 
                                         "keypress_handles.c" 
@@ -8,7 +8,6 @@ idf_component_register(SRCS  "spiffs.c" "main.c"
                                         "wifi_handles.c"
                     REQUIRES            "driver"
                                         "mbedtls"
-                                        "spiffs" 
                                         "mdns"
                                         "bootloader"
                                         "esp_http_server" 
@@ -26,9 +25,13 @@ idf_component_register(SRCS  "spiffs.c" "main.c"
                                         "bus" 
                                         "apds9960" 
                                         "uuid_master"
-                    INCLUDE_DIRS "." EMBED_FILES "beta_web.bin")
+                    INCLUDE_DIRS ".")
 
-                    spiffs_create_partition_image(www_0 ../spiffs_image FLASH_IN_PROJECT)
+set(ahuyama_html "${CMAKE_CURRENT_LIST_DIR}/../web-ahuyama/dist/deepdeck.html.gz")
+if(NOT EXISTS "${ahuyama_html}")
+    message(FATAL_ERROR "Run npm ci and npm run build in web-ahuyama first")
+endif()
+target_add_binary_data(${COMPONENT_LIB} "${ahuyama_html}" BINARY)
 
 set(COMPONENT_REQUIRES driver bootloader_support)
 

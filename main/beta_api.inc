@@ -133,11 +133,25 @@ static esp_err_t proximity_api(httpd_req_t *req)
         cJSON *en=cJSON_GetObjectItem(obj,"enabled");
         cJSON *th=cJSON_GetObjectItem(obj,"threshold");
         bool ok=(en||th) && (!en||cJSON_IsBool(en)) && (!th||in_range(th,5,40));
+        cJSON *timer=cJSON_GetObjectItem(obj,"timeout");
+        int seconds=timer?timer->valueint:0;
+        if(timer)ok=(!en||cJSON_IsBool(en))&&(!th||in_range(th,5,40))&&
+            in_range(timer,0,1800)&&(seconds==0||seconds==30||seconds==60||seconds==600||seconds==1800);
+        bool set_timer=timer!=NULL;
         if (en) enabled=cJSON_IsTrue(en);
         if (th) threshold=th->valueint;
         cJSON_Delete(obj);
         if (!ok) return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Invalid proximity settings");
-        if (nvs_save_proximity_wake(enabled,threshold)!=ESP_OK)
+        if(set_timer) {
+            // One profile commit keeps the timeout and wake threshold in sync.
+            dd_profile *p=profile_copy();
+            if(!p)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Memory");
+            p->enabled=enabled;p->threshold=threshold;p->timeout=seconds;
+            esp_err_t result=profile_commit(p);
+            free(p);
+            if(result!=ESP_OK)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Save failed");
+            screensaver_set_timeout_sec(seconds);
+        } else if (nvs_save_proximity_wake(enabled,threshold)!=ESP_OK)
             return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Save failed");
         proximity_wake_set(enabled,threshold);
     }
@@ -149,6 +163,7 @@ static esp_err_t proximity_api(httpd_req_t *req)
     cJSON_AddNumberToObject(o,"max",40);
     cJSON_AddNumberToObject(o,"noise_floor",9);
     cJSON_AddNumberToObject(o,"hand_near",12);
+    cJSON_AddBoolToObject(o,"timeoutEditable",true);
     cJSON_AddNumberToObject(o,"timeout",screensaver_get_timeout_sec());
     cJSON_AddBoolToObject(o,"blanked",screensaver_is_blanked());
     return respond_json(req,o);

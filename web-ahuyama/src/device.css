@@ -1,0 +1,49 @@
+.layer-name,.current h2,.actions button,.glass strong,.face b{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.current>div{min-width:0;overflow-wrap:anywhere}
+.current select{max-width:48%}
+.ocean .layericon{flex-shrink:0;color:var(--ink);font:600 13px monospace;border-left:4px solid var(--paint)}
+.layers .on,.layers .muted{flex-shrink:0}
+.ocean .stack .layers{max-height:300px;overflow:auto;scrollbar-width:thin}
+.ocean .online button{min-height:36px}
+.ocean .online button:hover{color:var(--ink)}
+.ocean .face b{font-size:clamp(8px,3cqw,13px)}
+.ocean .selection .kicker{letter-spacing:1px;overflow-wrap:anywhere}
+.ocean .actions button{white-space:normal;overflow-wrap:anywhere}
+@container design (max-width:779px){.ocean .stack .layers{max-height:none}}
+@container design (max-width:375px){.ocean .statuses span{gap:3px;grid-template-columns:15px 1fr;padding-inline:5px}.ocean .statuses b{font-size:11px}.ocean .online button{gap:4px}.layers button{gap:8px}.ocean .actions button{padding-inline:4px}}
+.ocean .paint,.ocean .paint label{display:flex;align-items:center;gap:10px;color:var(--hint);font-size:13px;flex-wrap:wrap}
+.ocean .paint{gap:16px}
+.ocean .paint input[type=color]{appearance:none;background:none;border:1px solid #ffffff4a;border-radius:7px;width:30px;height:30px;padding:2px;cursor:pointer}
+.ocean .paint input::-webkit-color-swatch-wrapper{padding:0}
+.ocean .paint input::-webkit-color-swatch{border:none;border-radius:4px}
+.ocean .paint .small{padding:5px;color:var(--accent)}
+.ocean .lighting .bay{align-self:center}
+.ocean .lighting .side{gap:16px}
+.ocean .brightness input{min-width:30px}
+.ocean .bay .hardware{position:relative}
+@container design (min-width:780px) and (max-width:1050px){
+  .ocean header nav{gap:6px}
+  .ocean header nav button{padding:0 6px;font-size:13px;gap:6px}
+  .ocean header .online button{font-size:12px}
+  .ocean header .logo{font-size:19px}
+  .ocean .paint{gap:8px}
+}
+@container design (max-width:779px){
+  .ocean header nav{height:56px;gap:0}
+  .ocean header nav button{flex-direction:column;font-size:12px;gap:3px;padding:4px 2px}
+  .ocean .lighting .side>div:first-child{order:0}
+  .ocean .paint{gap:10px}
+  .ocean .paint label{gap:5px}
+}
+@container design (max-width:375px){
+  .ocean .paint,.ocean .paint label,.ocean .paint button{font-size:12px;gap:5px}
+}
+
+.ocean .lighting .brightness span{width:74px}
+.ocean .lighting .brightness svg{width:18px}
+.ocean .bay small{position:relative}
+
+.home-levels{position:relative}
+.sync-status{color:var(--hint);font-weight:500;font-size:12px}
+.sync-status.failed{color:#ffc388}
+.home-levels .sync-status{position:absolute;top:calc(100% - 5px);right:0;font-size:11px}

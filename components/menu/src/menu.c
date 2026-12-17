@@ -73,6 +73,7 @@ enum
   SCREENSAVER_MENU,
 #endif
   FORGET_MENU,
+  WIFI_SETUP_MENU,
   menu_num
 
 } menu_list;
@@ -88,6 +89,7 @@ char menu_titles[menu_num][MENU_CHAR_NUM] =
         "Screensaver",
 #endif
         "Forget browsers?",
+        "Wi-Fi setup?",
 };
 
 char menu_subtitles[menu_num][MENU_CHAR_NUM] =
@@ -100,6 +102,7 @@ char menu_subtitles[menu_num][MENU_CHAR_NUM] =
         "Blank screen after",
 #endif
         "Sign out everywhere",
+        "Restart in setup mode",
 };
 
 // --------------------Main Menu!-------------------------------
@@ -110,6 +113,17 @@ static menu_ret menu_disconnect_ble(void)
     return mret_exit;
 }
 static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
+static menu_ret menu_setup_wifi(void)
+{
+    extern void dd_setup_wifi_once(void);
+    dd_setup_wifi_once();
+    return mret_exit;
+}
+static menu_item_t m_wifi_array[] = {
+    {"Cancel", MA_FUNCTION, NONE, &menu_goto_main},
+    {"Start hotspot", MA_FUNCTION, NONE, &menu_setup_wifi},
+    {0, MA_END, 0, 0}
+};
 static menu_ret menu_forget(void) { return dd_forget_browsers() ? mret_exit : mret_none; }
 static menu_item_t m_forget_array[] = {
     {"Cancel", MA_FUNCTION, NONE, &menu_goto_main},
@@ -139,6 +153,7 @@ menu_item_t m_main_array[] =
         {menu_main_description[3], MA_FUNCTION, NONE, &menu_berlin_dance},
         {menu_main_description[5], MA_FUNCTION, NONE, &menu_disconnect_ble},
         {"Forget browsers", MA_MENU, FORGET_MENU, 0},
+        {"Wi-Fi setup", MA_MENU, WIFI_SETUP_MENU, 0},
         {menu_main_description[4], MA_FUNCTION, NONE, &menu_exit},
         {0, MA_END, 0, 0}};
 // ------------------Bluetooth Menu-------------------------------
@@ -287,6 +302,7 @@ menu_t menu_array[menu_num] =
         {menu_titles[SCREENSAVER_MENU], menu_subtitles[SCREENSAVER_MENU], m_screensaver_array, menu_screensaver_current},
 #endif
         {menu_titles[FORGET_MENU], menu_subtitles[FORGET_MENU], m_forget_array, NULL},
+        {menu_titles[WIFI_SETUP_MENU], menu_subtitles[WIFI_SETUP_MENU], m_wifi_array, NULL},
 };
 
 /*

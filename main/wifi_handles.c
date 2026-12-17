@@ -43,13 +43,22 @@
 #include "esp_mac.h"
 
 #include "mdns.h"
-#include "spiffs.h"
 
 #define MDNS_INSTANCE "DeepG Web Server"
 #define MDNS_HOST_NAME "Ahuyama"
 
 extern SemaphoreHandle_t Wifi_initSemaphore;
 bool wifi_ap_mode = false;
+
+#include "esp_attr.h"
+// Only a physical menu confirmation requests this one-boot setup window.
+#define DD_SETUP_ONCE 0x57494649u
+static RTC_NOINIT_ATTR uint32_t setup_request;
+void dd_setup_wifi_once(void)
+{
+    setup_request=DD_SETUP_ONCE;
+    esp_restart();
+}
 
 #ifdef DD_BENCH_USB
 #include "esp_attr.h"
@@ -82,7 +91,7 @@ static httpd_handle_t server;
 static void serve_editor(void)
 {
     if(server) return;
-    server=start_webserver(CONFIG_EXAMPLE_WEB_MOUNT_POINT);
+    server=start_webserver();
     printf("DD WIFI SERVER %d\n",server!=NULL);
 }
 
@@ -313,7 +322,6 @@ static void setup_window(bool retry)
 void wifiInit(void *params)
 {
     xSemaphoreTake(Wifi_initSemaphore,portMAX_DELAY);
-    init_fs();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 #ifdef USE_MDNS
@@ -331,6 +339,9 @@ void wifiInit(void *params)
     wifi_config_t saved={.sta={.threshold.authmode=ESP_WIFI_SCAN_AUTH_MODE_THRESHOLD,
                                .sae_pwe_h2e=WPA3_SAE_PWE_BOTH}};
     bool configured=saved_station(&saved);
+    bool requested=esp_reset_reason()==ESP_RST_SW && setup_request==DD_SETUP_ONCE;
+    setup_request=0;
+    if(requested && configured) setup_window(true);
 #ifdef DD_BENCH_USB
     if(esp_reset_reason()==ESP_RST_SW) {
         if(once_ap==AP_TEST_MAGIC) configured=false;

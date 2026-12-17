@@ -1,0 +1,153 @@
+import {currentEffect,payload,type Effect,type Bank,type Wake} from './lighting'
+import {standard, rows, knobActions, type Layer, type Action} from './deck'
+
+export type Health = {
+  version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
+  layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
+  wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
+}
+type Macro = {name:string,keycode:number,key:number[]}
+export type Snapshot = {health:Health, layers:Layer[], led:Bank, wake:Wake, catalog:Action[]}
+export class Locked extends Error {}
+export const stale = 'Settings changed on the deck. Reload before editing further.'
+
+async function request<T>(path:string, method='GET', body?:unknown):Promise<T>{
+  const controller=new AbortController()
+  const timeout=setTimeout(()=>controller.abort(),9000)
+  try{
+    const response=await fetch('/api/'+path,{
+      method,credentials:'same-origin',cache:'no-store',mode:'same-origin',redirect:'error',
+      signal:controller.signal,body:body===undefined?undefined:JSON.stringify(body),
+      headers:body===undefined?{}:{'Content-Type':'application/json'}
+    })
+    if(response.status===403)throw new Locked(path==='pair'?'Check the six digits or request a new code.':'Approval expired. Sign in again.')
+    if(!response.ok)throw Error('DeepDeck returned '+response.status+'. Check the connection and settings.')
+    return await response.json()
+  }catch(error){
+    if(error instanceof TypeError || controller.signal.aborted)
+      throw Error('DeepDeck did not respond. Check Wi-Fi and retry.')
+    throw error
+  }finally{clearTimeout(timeout)}
+}
+
+export const pair=(code:string,remember:boolean)=>request('pair','POST',{code:Number(code),remember})
+export const signOut=()=>request('lock','POST',{})
+export async function health(){
+  const h=await request<Health>('health')
+  if(!h.loginRequired || !/^0\.6\.2-b2T?$/.test(h.version))throw Error('This editor requires Phoenix 0.6.2-b2 firmware.')
+  if(!h.unlocked)throw new Locked('Enter the Edit code shown on your DeepDeck.')
+  if(!Number.isInteger(h.revision)||!Number.isInteger(h.layers)||h.layers<1||h.layers>10||
+     !Number.isInteger(h.layer)||h.layer<0||h.layer>=h.layers)throw Error('Invalid deck status.')
+  return h
+}
+
+const validCode=(value:number)=>Number.isInteger(value)&&value>=0&&value<=65535
+const color=(value:string)=>/^#[0-9a-f]{6}$/i.test(value)
+async function readLayer(uuid:string){
+  if(!/^[a-zA-Z0-9_-]{1,36}$/.test(uuid))throw Error('Invalid layer identifier.')
+  // GET omits the UUID. PUT needs the UUID and all maps, including gestures.
+  const data=await request<Layer>('layers?uuid='+uuid)
+  if(!data.name||typeof data.active!=='boolean'||!color(data.layer_color)||
+    !rows.every(r=>data[r]?.length===4&&data[r].every(k=>validCode(k.key_code)&&typeof k.name==='string'&&color(k.color)))||
+    ![data.left_encoder_map,data.right_encoder_map].every(map=>map&&Object.keys(map).length===5&&
+       Object.keys(knobActions).every(k=>validCode(map[k as keyof typeof map])))||
+    !data.gesture_map||Object.keys(data.gesture_map).length!==6||!Object.values(data.gesture_map).every(validCode))
+    throw Error('Incomplete layer data. Reload before editing.')
+  return {...data,uuid}
+}
+export async function load():Promise<Snapshot>{
+  const first=await health()
+  const names=await request<{data:{uuid:string}[]}>('layers/layer_names')
+  if(names.data.length!==first.layers||new Set(names.data.map(l=>l.uuid)).size!==first.layers)throw Error(stale)
+  const layers:Layer[]=[]
+  for(const {uuid} of names.data)layers.push(await readLayer(uuid))
+  const {macros}=await request<{macros:Macro[]}>('macros')
+  const catalog:Action[]=[...standard]
+  if(macros.length!==first.macros)throw Error(stale)
+  for(const {name,keycode,key} of macros){
+    if(!name||!validCode(keycode)||!Array.isArray(key)||catalog.some(a=>a.code===keycode))throw Error('Invalid shortcut data.')
+    catalog.push({name,code:keycode,group:'Shortcuts',chord:key.filter(Boolean)})
+  }
+  const led=await readLights()
+  const wake=await request<Wake>('proximity')
+  const {brightness}=led
+  if(!Number.isInteger(brightness)||brightness<0||brightness>100)throw Error('Invalid brightness.')
+  const last=await health()
+  if(last.revision!==first.revision)throw Error(stale)
+  return {health:last,layers,catalog,led,wake}
+}
+
+export async function saveLayer(next:Layer, previous:Layer, revision:number){
+  const current=await readLayer(next.uuid)
+  const h=await health()
+  if(h.revision!==revision||JSON.stringify(current)!==JSON.stringify(previous))throw Error(stale)
+  const result=await request<{saved:boolean,uuid:string}>('layers','PUT',next)
+  if(!result.saved||result.uuid!==next.uuid||JSON.stringify(await readLayer(next.uuid))!==JSON.stringify(next))
+    throw Error('Save could not be verified. Reload to check the deck.')
+  return health()
+}
+
+async function readLights(){
+  const bank=await request<Bank>('led')
+  if(!Array.isArray(bank.effects)||!bank.effects.some(effect=>effect.mode===bank.mode))
+    throw Error('Lighting settings are unavailable. Update the deck firmware.')
+  return bank
+}
+
+async function checkRevision(revision:number){
+  if((await health()).revision!==revision)throw Error(stale)
+}
+
+// Volatile, expiring updates never write flash. Check the revision on commit.
+export async function previewLights(effect:Effect,home:boolean){
+  const result=await request<{lightingQueued:boolean}>('led/preview','POST',home?{brightness:effect.brightness}:payload(effect))
+  if(!result.lightingQueued)throw Error('Lighting is busy. Try again.')
+}
+
+export async function saveLights(effect:Effect,revision:number,home:boolean,isCurrent:()=>boolean){
+  await checkRevision(revision)
+  if(!isCurrent())return
+  const patch=home?{brightness:effect.brightness}:payload(effect)
+  const result=await request<{lightingQueued:boolean}>('led','POST',patch)
+  const led=await readLights()
+  const actual=currentEffect(led)
+  for(const [key,value] of Object.entries(patch)){
+    if(actual[key as keyof Effect]!==value)throw Error('Lighting was not confirmed. Reload to check the deck.')
+  }
+  return {led,queued:result.lightingQueued,health:await health()}
+}
+
+export async function saveWake(next:Wake,previous:Wake,revision:number){
+  await checkRevision(revision)
+  const patch={enabled:next.enabled,threshold:next.threshold,
+    ...(previous.timeoutEditable&&previous.timeout!==next.timeout?{timeout:next.timeout}:{})}
+  const wake=await request<Wake>('proximity','POST',patch)
+  if(wake.enabled!==next.enabled||wake.threshold!==next.threshold||wake.timeout!==next.timeout)
+    throw Error('Wake settings were not confirmed. Reload to check the deck.')
+  return {wake,health:await health()}
+}
+
+export function wifiValid(ssid:string,pass:string){
+  const bytes=(s:string)=>new TextEncoder().encode(s).length
+  return !ssid.includes('\0')&&!pass.includes('\0')&&bytes(ssid)>=1&&bytes(ssid)<=31&&
+    bytes(pass)>=8&&bytes(pass)<=63&&bytes(JSON.stringify({ssid,pass}))<384
+}
+export async function join(ssid:string,pass:string){
+  if(!wifiValid(ssid,pass))throw Error('Check the network name and password.')
+  if(!(await health()).hotspot)throw Error('Connect to the deck’s setup hotspot first.')
+  const result=await request<{saved:boolean}>('connect','POST',{ssid,pass})
+  if(!result.saved)throw Error('Network settings were not confirmed.')
+}
+
+export async function downloadBackup(size:number){
+  const res=await fetch('/api/profile',{cache:'no-store',mode:'same-origin',redirect:'error'})
+  if(res.status===403)throw new Locked('Approval expired. Sign in again.')
+  if(!res.ok)throw Error('Backup download failed.')
+  const file=await res.blob()
+  if(!size||file.size!==size)throw Error('Incomplete backup. Try again.')
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(file)
+  link.download='DeepDeck-'+new Date().toISOString().slice(0,10)+'.ddp'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+}

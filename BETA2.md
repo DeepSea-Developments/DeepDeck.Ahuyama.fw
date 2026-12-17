@@ -1,6 +1,6 @@
 # Phoenix beta 2 development
 
-Build for the original ESP32 Ahuyama with ESP-IDF 5.1.1, the checked-in sdkconfig, dependencies.lock and original single-app partition table. The editor is embedded in the application. No SPIFFS, bootloader or partition update is needed on a compatible beta 1 bench deck.
+Build for the original ESP32 Ahuyama with ESP-IDF 5.1.1, the checked-in sdkconfig, dependencies.lock and original single-app partition table. First run `npm ci` and `npm run build` in `web-ahuyama`. The application embeds [the Svelte editor](web-ahuyama/README.md) at `/`. No SPIFFS, bootloader or partition update is needed on a compatible beta 1 bench deck.
 
 Run `python3 tests/host.py` with Ubuntu 24.04 and GCC 13. This extracts types and constants from the shipped headers, builds the production report and profile functions with GCC static analysis, and runs gcov, AddressSanitizer and UBSan with an in-memory flash adapter. It covers synthetic storage errors, 1,000 edit cycles, active-ID selection, duplicate actions, held keys and invalid mappings. Hardware scheduling and actual flash power loss require separate tests.
 
@@ -10,21 +10,21 @@ Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` a
 
 New builds migrate layers, palettes, macros, RGB, proximity and OLED timeout once. The original namespaces are retained. Each profile has two alternating NVS slots, monotonically increasing generations and CRC32. The highest valid generation wins. A prior valid generation enables one-level undo. Restoring an old application shows its legacy settings. A later return to beta 2 resumes the newer slots. Export before downgrading.
 
-The .ddp file is the 4,368-byte, versioned ESP32 profile with no pointers, Wi-Fi credentials or BLE bonds. Treat the file as private. CRC is for corruption detection. Files require matching format, ABI and hardware. Advanced tap dance, mod-tap and leader key data remain in the legacy store with read-only HTTP views. The editor reset affects layers, their colors and macros. Wi-Fi, BLE, display timeout and lighting settings survive a mapping reset.
+The .ddp file is the 4,368-byte, versioned ESP32 profile with no pointers, Wi-Fi credentials or BLE bonds. Treat the file as private. CRC is for corruption detection. Files require matching format, ABI and hardware. Advanced tap dance, mod-tap and leader key data remain in the legacy store with read-only HTTP views. The mapping reset API affects layers, their colors and macros. Wi-Fi, BLE, display timeout and lighting settings survive a mapping reset.
 
 Profiles from the previous beta (4,228 bytes) are supported in NVS, restore and undo. The firmware validates the old checksum and version before generating independent effect settings in RAM. The first save writes v2 to the alternate slot. A reboot can choose either valid version by generation. The active version is always exported as v2. Older firmware cannot read v2, so keep a v1 export and an encrypted settings snapshot for rollback.
 
 ## Operation
 
-Hold both knobs and choose **Edit code**. Sign in with the six digits within two minutes. The code works once, with at most five attempts. Leave **Trust this browser** checked on a private computer to stay signed in at the same deck address across restarts. The cookie lasts up to a year. The deck keeps the last four approvals until revoked or displaced, using SHA-256 digests in a separate NVS namespace. Backups, imports and undo do not change trust. Uncheck the box to use a single temporary session for 15 minutes or until restart.
+Hold both knobs and choose **Edit code**. Sign in with the six digits within two minutes. The code works once, with at most five attempts. Check **Remember this browser** on a private computer to stay signed in at the same deck address across restarts. The cookie lasts up to a year. The deck keeps the last four approvals until revoked or displaced, using SHA-256 digests in a separate NVS namespace. Backups, imports and undo do not change trust. Uncheck the box to use a single temporary session for 15 minutes or until restart.
 
-**Deck tools → Sign out** revokes this browser. **Forget browsers → Forget all** on the deck revokes all approvals, including a lost browser. Only version, sign-in state and static editor files are available before signing in. The connection uses plain HTTP. Use a trusted local network.
+**Sign out** revokes this browser. **Forget browsers → Forget all** on the deck revokes all approvals, including a lost browser. Only version, sign-in state and static editor files are available before signing in. The connection uses plain HTTP. Use a trusted local network.
 
-Use **Test controls** with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. The health API returns only the latest event and a sequence counter during an authorized test. Polling can miss closely spaced events. Use paced actions for human tests.
+For API tests, start control testing with all controls released. The 60-second mode suppresses mapped input. Keys are 1–16 in row order. IDs 17–21 and 22–26 are left and right clockwise, counterclockwise, press, hold and double press. IDs 27–32 are up, down, left, right, near and far. The health API returns only the latest event and a sequence counter during an authorized test. Polling can miss closely spaced events. Use paced actions for human tests.
 
 ### Lighting
 
-Choose **Device → LEDs** in the editor, or select a lighting mode and brightness in the on-device menu. Every mode remembers its settings, including brightness. When migrating from v1, Rainbow and Progressive use the old brightness multiplied by HSV value, rounded to a percent. Other modes inherit the previous brightness. Legacy Pulsating becomes a two-beat response. Speed ranges from 0% (slowest) to 100% (fastest). The existing API delay code is 255 at the slowest end and 1 at the fastest. Layer palettes and individual key colors stay in the Keys editor.
+Adjust brightness on **Home**, open **Lighting** for all effect settings, or select a lighting mode and brightness in the on-device menu. Every mode remembers its settings, including brightness. When migrating from v1, Rainbow and Progressive use the old brightness multiplied by HSV value, rounded to a percent. Other modes inherit the previous brightness. Legacy Pulsating becomes a two-beat response. Speed ranges from 0% (slowest) to 100% (fastest). The existing API delay code is 255 at the slowest end and 1 at the fastest. Layer palettes and individual key colors stay in **Keymap**.
 
 | Mode | Number | Behavior |
 | --- | ---: | --- |
@@ -44,7 +44,7 @@ Choose **Device → LEDs** in the editor, or select a lighting mode and brightne
 
 The driver consumes key-down edges once per refresh. It retains recent heat levels only in RAM and clears animation state on effect change. A tap during **Test controls** still produces lighting without sending a shortcut. Repeated taps on a single key in one frame coalesce. Changing speed adjusts the phase or decay over time instead of inserting an off interval. Solid colors interpolate across four frames.
 
-The editor previews at most once per 100 ms with only one lighting request in flight. It saves automatically after a 400 ms pause. The retry button appears on a failed save. Authenticated POST requests to `/api/led/preview` update only RAM and expire after 2.5 seconds. GET `/api/led` returns the saved settings and an `effects` array. POST `/api/led` loads the selected effect, applies the supplied fields and saves it in the profile. A repeat save leaves the undo slot intact. The v2 value field is fixed at 100. Slot numbers 6 and 7 stay reserved.
+The editor previews at most once per 85 ms with only one lighting request in flight. It saves automatically after a 450 ms pause. The retry button appears on a failed save. Authenticated POST requests to `/api/led/preview` update only RAM and expire after 2.5 seconds. GET `/api/led` returns the saved settings and an `effects` array. POST `/api/led` loads the selected effect, applies the supplied fields and saves it in the profile. A repeat save leaves the undo slot intact. The v2 value field is fixed at 100. Slot numbers 6 and 7 stay reserved.
 
 The original ESP32 RMT blocks 0 through 6 hold the entire keyboard frame. Channel 7 drives notification LEDs. The USB fixture reads the encoded keyboard symbols from the transmit buffer with `DD FRAME`. It cannot measure the physical LEDs.
 

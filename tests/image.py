@@ -13,5 +13,8 @@ assert (b'0.6.2-b2T\0' if fixture else b'0.6.2-b2\0') in image
 for marker in [b'DD CODE ',b'DD PAIR',b'DD LINK REQUEST',b'DD NEXT',b'DD FIXTURE 1',b'DD RUN ',b'DD SIM ',b'DD ID ',b'DD BLE ',b'DD FORGET',b'DD FORGOT ',b'DD FRAME ',b'DD HOTSPOT ',b'DD AP\0',b'DD NOIP',b'DD REJECT',b'DD NET TEST',b'DD WIFI DROPPED']:
     assert (marker in image)==fixture,marker
 assert b'DD USB setup' not in image
-assert (root/'main/beta_web.bin').read_bytes() in image
+page=(root/'web-ahuyama/dist/deepdeck.html.gz').read_bytes()
+assert 0<len(page)<=75*1024 and image.count(page)==1
+assert b'/ahuyama.html\0' in image and b'/index.html\0' in image
+assert b'/polyfills.' not in image and b'/runtime.' not in image
 print(name,len(image),'bytes,',0x200000-len(image),'bytes free. SHA-256',hashlib.sha256(image).hexdigest())

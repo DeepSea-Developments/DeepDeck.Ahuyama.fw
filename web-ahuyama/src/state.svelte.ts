@@ -1,0 +1,227 @@
+import {action, encoder, keys, label, type Slot, type Motion, knobActions} from './deck'
+import {currentEffect,type Effect,type Wake} from './lighting'
+export type Page='Home'|'Keymap'|'Lighting'|'Device'
+import * as api from './api'
+
+const PREVIEW_MS=85
+const SAVE_MS=450
+type Change = {effect:Effect, home:boolean, due:number}
+
+export const motions=Object.keys(knobActions) as Motion[]
+export const num=(n:number)=>String(n+1).padStart(2,'0')
+export const named=(id:Slot)=>id.kind==='key'?'Key '+num(id.index):(id.side==='left'?'Left':'Right')+' knob'
+
+export class Editor {
+  snapshot=$state.raw<api.Snapshot>(undefined!)
+  active=$state(0)
+  layer=$state<api.Snapshot['layers'][number]>(undefined!)
+  health=$derived(this.snapshot?.health)
+  catalog=$derived(this.snapshot?.catalog)
+  page=$state<Page>('Home')
+  edit=$derived(this.page==='Keymap')
+  light=$state<Effect>(undefined!)
+  wake=$state<Wake>(undefined!)
+  restarting=$state(false)
+  get brightness(){return this.light.brightness}
+  lightState=$state<'idle'|'syncing'|'saved'|'failed'>('idle')
+  private change?:Change
+  private previewed?:Change
+  private nextPreview=0
+  private lightTimer?:ReturnType<typeof setTimeout>
+  private sending=false
+  private afterSave?:()=>void
+
+  // A single writer owns preview and persistence. Inputs stay live during I/O.
+  changeLight(values:Partial<Effect>){
+    if(this.stale||this.locked||this.busy)return
+    Object.assign(this.light,values)
+    this.change={effect:currentEffect(this.light),home:this.page==='Home',due:performance.now()+SAVE_MS}
+    this.lightState='syncing'
+    this.error=''
+    void this.syncLights()
+  }
+  private async syncLights(){
+    if(this.sending||!this.change||this.lightState!=='syncing')return
+    clearTimeout(this.lightTimer)
+    const job=this.change
+    const now=performance.now()
+    const commit=!!this.afterSave||now>=job.due
+    const next=job===this.previewed?job.due:Math.min(this.nextPreview,job.due)
+    if(!commit&&now<next){
+      this.lightTimer=setTimeout(()=>this.syncLights(),Math.ceil(next-now))
+      return
+    }
+    this.sending=true
+    try{
+      if(!commit){
+        this.nextPreview=now+PREVIEW_MS
+        await api.previewLights(job.effect,job.home)
+        this.previewed=job
+      }else{
+        const result=await api.saveLights(job.effect,this.health.revision,job.home,()=>job===this.change)
+        if(!result)return
+        this.snapshot={...this.snapshot,health:result.health,led:result.led}
+        if(job!==this.change)return
+        this.light=currentEffect(result.led)
+        this.change=this.previewed=undefined
+        this.lightState='saved'
+        if(result.queued===false)this.message('Saved. The lighting controller is busy.')
+        const resume=this.afterSave
+        this.afterSave=undefined
+        resume?.()
+      }
+    }catch(err){
+      this.afterSave=undefined
+      this.lightState='failed'
+      this.fail(err)
+    }finally{
+      this.sending=false
+      if(this.lightState==='syncing')void this.syncLights()
+    }
+  }
+  retryLights(){
+    if(!this.change||this.stale||this.locked)return
+    this.error=''
+    this.lightState='syncing'
+    this.change.due=0
+    void this.syncLights()
+  }
+  flushLights(){
+    if(this.change&&this.lightState==='syncing'){
+      this.change.due=0
+      void this.syncLights()
+    }
+  }
+  selection=$state<Slot>({kind:'key',index:0})
+  key=$derived(this.selection.kind==='key'?keys(this.layer)[this.selection.index]:null)
+  code=$derived(this.selection.kind==='knob'?encoder(this.layer,this.selection.side)[this.selection.motion]:this.key!.key_code)
+  current=$derived(action(this.code,this.catalog))
+  dirty=$derived(!!this.snapshot&&(
+    JSON.stringify(this.layer)!==JSON.stringify(this.snapshot.layers[this.active])||
+    this.lightState==='syncing'||this.lightState==='failed'||
+    JSON.stringify(this.wake)!==JSON.stringify(this.snapshot.wake)))
+  query=$state('')
+  category=$state('All')
+  legends=$state(true)
+  notice=$state('')
+  error=$state('')
+  locked=$state(false)
+  busy=$state(false)
+  stale=$state(false)
+  pending=$state<null|(()=>void)>(null)
+  timer:ReturnType<typeof setTimeout>|undefined
+  polling=false
+  message(text:string){
+    this.notice=text
+    clearTimeout(this.timer)
+    this.timer=setTimeout(()=>this.notice='',2300)
+  }
+  fail(err:unknown){
+    this.error=err instanceof Error?err.message:'Connection failed.'
+    if(err instanceof api.Locked)this.locked=true
+    if(this.error===api.stale)this.stale=true
+  }
+  async run(fn:()=>Promise<void>){
+    if(this.busy)return
+    this.busy=true
+    this.error=''
+    try{await fn()}catch(err){this.fail(err)}
+    finally{this.busy=false}
+  }
+  connect(code='', remember=false){
+    return this.run(async()=>{
+      if(code)await api.pair(code,remember)
+      if(this.dirty){
+        const h=await api.health()
+        this.locked=false
+        if(h.revision!==this.health.revision)throw Error(api.stale)
+        this.snapshot={...this.snapshot,health:h}
+        if(this.change)this.retryLights()
+        return
+      }
+      const fresh=await api.load()
+      this.snapshot=fresh
+      this.active=fresh.health.layer
+      this.locked=this.stale=false
+      this.undo()
+    })
+  }
+  async poll(){
+    if(this.restarting||this.busy||this.lightState==='syncing'||this.polling||this.locked||!this.snapshot||this.stale||document.hidden)return
+    const old=this.snapshot
+    this.polling=true
+    try{
+      const h=await api.health()
+      if(this.busy||this.change||this.snapshot!==old)return
+      if(h.revision!==old.health.revision)throw Error(api.stale)
+      this.snapshot={...old,health:h}
+    }catch(err){if(!this.busy&&!this.change&&this.snapshot===old)this.fail(err)}
+    finally{this.polling=false}
+  }
+  logout(){
+    this.guard(()=>this.run(async()=>{
+      await api.signOut()
+      this.locked=true
+      this.snapshot=undefined!
+      this.page='Home'
+      this.resetSearch()
+    }))
+  }
+  save(){
+    if(!this.dirty||this.stale)return
+    if(this.change){this.afterSave=()=>this.finish();this.retryLights();return}
+    return this.run(async()=>{
+      const old=this.snapshot
+      if(this.page==='Device'){
+        const result=await api.saveWake(this.wake,old.wake,old.health.revision)
+        this.snapshot={...old,...result}
+        this.wake=structuredClone(result.wake)
+      }else{
+        const layer=$state.snapshot(this.layer)
+        const health=await api.saveLayer(layer,old.layers[this.active],old.health.revision)
+        const layers=old.layers.slice()
+        layers[this.active]=layer
+        this.snapshot={...old,health,layers}
+      }
+      this.busy=false
+      this.message('Saved to DeepDeck')
+      this.finish()
+    })
+  }
+  undo(){
+    clearTimeout(this.lightTimer)
+    this.change=this.previewed=this.afterSave=undefined
+    this.lightState='idle'
+    this.layer=structuredClone(this.snapshot.layers[this.active])
+    this.light=currentEffect(this.snapshot.led)
+    this.wake=structuredClone(this.snapshot.wake)
+  }
+  guard(fn:()=>void){
+    if(this.lightState==='syncing'){
+      this.afterSave=fn
+      this.flushLights()
+    }else if(this.dirty)this.pending=fn
+    else fn()
+  }
+  finish(){const fn=this.pending;this.pending=null;fn?.()}
+  discard(){this.undo();this.finish()}
+  resetSearch(){this.query='';this.category='All'}
+  go(page:Page){
+    if(page!==this.page)this.guard(()=>{this.page=page;this.notice='';this.resetSearch();window.scrollTo(0,0)})
+  }
+  join(ssid:string,pass:string){
+    if(this.dirty||!this.health.hotspot||this.stale)return
+    return this.run(async()=>{
+      await api.join(ssid,pass)
+      this.restarting=true
+    })
+  }
+  select(s:Slot){this.page='Keymap';this.notice='';this.selection=s;this.resetSearch()}
+  switchLayer(i:number){
+    if(i!==this.active)this.guard(()=>{this.active=i;this.undo();this.resetSearch()})
+  }
+  assign(code:number){
+    if(this.selection.kind==='knob')encoder(this.layer,this.selection.side)[this.selection.motion]=code
+    else if(this.key){this.key.key_code=code;this.key.name=label(code,this.catalog)}
+  }
+}
