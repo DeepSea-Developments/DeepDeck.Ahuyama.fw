@@ -2,6 +2,7 @@
 // macros, system keys, modifiers, saved profiles or network command path.
 // One request per action. Window closes after 15 minutes or DD STOP.
 #include "esp_wifi.h"
+extern void bench_start_hotspot(void);
 static void bench_run(int id)
 {
     dd_layer fixture = {0};
@@ -61,6 +62,12 @@ static void bench_task(void *unused)
         }
         line[len]=0;
         if(!strcmp(line,"DD STOP")) break;
+        if(!strcmp(line,"DD AP")){
+            printf("DD HOTSPOT 1\n");
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(80));
+            bench_start_hotspot();
+        }
         if(!strcmp(line,"DD PAIR")){
             dd_pair_start();
             printf("DD CODE %06u\n",dd_pair_code());

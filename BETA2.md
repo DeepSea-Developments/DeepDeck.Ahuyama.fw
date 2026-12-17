@@ -20,4 +20,6 @@ Use **Test controls** with all controls released. The 60-second mode suppresses 
 
 ### Bench smoke test
 
+The temporary USB command `DD AP` restarts the fixture into hotspot mode for one boot. It bypasses the credential lookup without changing saved network settings. After the test, reset the board to resume normal station startup. `DD LINK` disconnects the station to exercise the reconnect timer. Neither command is included in the owner image. Station startup and AP fallback now share one Wi-Fi driver and one retry timer. Radio configuration stays in RAM. The network selected through the editor is still saved in the existing credential namespace.
+
 On a single USB-connected development deck with the matching fixture image, install pyserial and run `python3 tests/board.py --port PORT --ip ADDRESS` with its actual serial port and local IP. The fixture listens for 15 minutes from boot. This verifies 68 full report buffers on 32 inputs plus a held-key chord, isolated from BLE. It temporarily sets the OLED timeout to four seconds in RAM. Reboot afterward. For the owner image, the serial fixture commands must be absent. The private Windows hardware suite also checks the BLE Raw Input collection with an isolated foreground receiver.

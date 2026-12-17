@@ -10,7 +10,7 @@ fixture=name=='beta-test'
 assert image[0]==233 and len(image)<=0x200000
 assert hashlib.sha256(image[:-32]).digest()==image[-32:]
 assert (b'0.6.2-b2T\0' if fixture else b'0.6.2-b2\0') in image
-for marker in [b'DD CODE ',b'DD PAIR',b'DD LINK REQUEST',b'DD NEXT',b'DD FIXTURE 1',b'DD RUN ',b'DD SIM ',b'DD ID ',b'DD BLE ']:
+for marker in [b'DD CODE ',b'DD PAIR',b'DD LINK REQUEST',b'DD NEXT',b'DD FIXTURE 1',b'DD RUN ',b'DD SIM ',b'DD ID ',b'DD BLE ',b'DD HOTSPOT ',b'DD AP\0']:
     assert (marker in image)==fixture,marker
 assert b'DD USB setup' not in image
 assert (root/'main/beta_web.bin').read_bytes() in image

@@ -65,6 +65,18 @@ static volatile bool retry_pending;
 static esp_timer_handle_t retry_timer;
 static unsigned retry_delay = 1;
 
+#ifdef DD_BENCH_USB
+#include "esp_attr.h"
+// A software reset can exercise first-run provisioning without clearing NVS.
+static RTC_NOINIT_ATTR uint32_t once_ap;
+#define AP_TEST_MAGIC 0x44444150u
+void bench_start_hotspot(void)
+{
+    once_ap = AP_TEST_MAGIC;
+    esp_restart();
+}
+#endif
+
 static void retry_station(void *unused)
 {
     if (retry_pending && esp_wifi_connect() != ESP_OK && retry_pending)
@@ -130,14 +142,7 @@ void wifi_AP_event_handler(void *arg, esp_event_base_t event_base,
 void wifi_init_softap(void)
 {
 	ESP_LOGI("", "init AP Mode");
-	// ESP_ERROR_CHECK(esp_netif_init());
-	// ESP_ERROR_CHECK(esp_event_loop_create_default());
-    const esp_timer_create_args_t timer = {.callback=retry_station, .name="dd_wifi"};
-    ESP_ERROR_CHECK(esp_timer_create(&timer, &retry_timer));
 	esp_netif_create_default_wifi_ap();
-
-	wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-	ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
 	ESP_ERROR_CHECK(
 		esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_AP_event_handler, NULL, NULL));
@@ -223,9 +228,6 @@ void wifi_init_sta(bool mode, char *ssid, char *pass)
 		}
 	}
 
-	wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-	ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-
 	esp_event_handler_instance_t instance_any_id;
 	esp_event_handler_instance_t instance_got_ip;
 	ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
@@ -295,6 +297,8 @@ void wifi_init_sta(bool mode, char *ssid, char *pass)
 	ESP_ERROR_CHECK(esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, instance_got_ip));
 	ESP_ERROR_CHECK(esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, instance_any_id));
 	vEventGroupDelete(s_wifi_event_group);
+	// Configure the fallback AP before the radio starts advertising it.
+	if (myflag) ESP_ERROR_CHECK(esp_wifi_stop());
 }
 
 static char *getAuthModeName(wifi_auth_mode_t auth_mode)
@@ -366,6 +370,10 @@ void wifiInit(void *params)
 
 	ESP_ERROR_CHECK(esp_netif_init());
 	ESP_ERROR_CHECK(esp_event_loop_create_default());
+#ifdef DD_BENCH_USB
+    bool test_ap = esp_reset_reason() == ESP_RST_SW && once_ap == AP_TEST_MAGIC;
+    once_ap = 0;
+#endif
     const esp_timer_create_args_t timer = {.callback=retry_station, .name="dd_wifi"};
     ESP_ERROR_CHECK(esp_timer_create(&timer, &retry_timer));
 
@@ -390,6 +398,17 @@ void wifiInit(void *params)
 				esp_restart();
 			}
 
+			// One driver for both station startup and any subsequent fallback.
+			wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+			ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+			ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+#ifdef DD_BENCH_USB
+            if (test_ap) {
+                test_ap = false;
+                wifi_init_softap();
+                continue;
+            }
+#endif
 			ESP_LOGI(":", "Searching for wifi credentials");
 
 			ESP_ERROR_CHECK(nvs_open("wifiCreds", NVS_READWRITE, &nvs));
@@ -399,10 +418,13 @@ void wifiInit(void *params)
 
 			if (nvs_get_str(nvs, "ssid", NULL, &ssidLen) == ESP_OK)
 			{
-				if (ssidLen > 0)
+				if (ssidLen > 1 && ssidLen <= 32)
 				{
 					ssid = malloc(ssidLen);
-					nvs_get_str(nvs, "ssid", ssid, &ssidLen);
+					if (ssid && nvs_get_str(nvs, "ssid", ssid, &ssidLen) != ESP_OK) {
+						free(ssid);
+						ssid = NULL;
+					}
 				}
 			}
 			else
@@ -412,11 +434,13 @@ void wifiInit(void *params)
 
 			if (nvs_get_str(nvs, "pass", NULL, &passLen) == ESP_OK)
 			{
-				if (passLen > 0)
+				if (passLen > 0 && passLen <= 64)
 				{
 					pass = malloc(passLen);
-					nvs_get_str(nvs, "pass", pass, &passLen);
-					// myflag = false;
+					if (pass && nvs_get_str(nvs, "pass", pass, &passLen) != ESP_OK) {
+						free(pass);
+						pass = NULL;
+					}
 				}
 			}
 			else
@@ -440,8 +464,6 @@ void wifiInit(void *params)
 			{
 				wifi_init_softap();
 			}
-
-			ESP_ERROR_CHECK(esp_wifi_start());
 		}
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
