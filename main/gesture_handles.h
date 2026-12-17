@@ -32,6 +32,10 @@ extern TaskHandle_t xOledTask;
 extern SemaphoreHandle_t xSemaphore;
 
 bool gesture_online(void);
+bool gesture_blocked(void);
+#ifdef DD_BENCH_USB
+unsigned gesture_probe(void);
+#endif
 bool gesture_service(void);
 void apds9960_init(i2c_bus_handle_t *i2cbus);
 void gesture_tick(void);

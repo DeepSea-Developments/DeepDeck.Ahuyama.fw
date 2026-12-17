@@ -157,6 +157,7 @@ static void bench_task(void *unused)
             dd_pair_start();
             printf("DD CODE %06u\n",dd_pair_code());
         }
+        if(!strcmp(line,"DD SENSOR"))printf("DD SENSOR %u\n",gesture_probe());
         if(!strcmp(line,"DD FRAME"))bench_led_frame();
         if(len==10 && !memcmp(line,"DD LIGHT ",9) && line[9]>='0' && line[9]<='6' && rgb_shortcuts_available()){
             rgb_shortcut(DD_LIGHT_TOGGLE+line[9]-'0');

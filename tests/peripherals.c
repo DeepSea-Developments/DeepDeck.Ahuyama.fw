@@ -150,10 +150,10 @@ static bool pending, irq_low;
 #define xSemaphoreCreateBinary() (&pending)
 #define gpio_get_level(gpio) (!irq_low)
 #define config_interrupt() true
+#define DD_BENCH_USB 1
 #include "sensor.inc"
 
 #include "../main/waves.h"
-#define DD_BENCH_USB 1
 enum { S_SETTINGS=1, GESTURE_SIZE=6, keyboard_q=1, joystick_q=1 };
 typedef struct { uint16_t gesture_map[6]; } dd_layer;
 static int deepdeck_status;
@@ -341,6 +341,18 @@ int main(void)
     assert(apds9960_try_wave(sensor,&pair,50,true)==ESP_OK && !pair.first && !pair.second);
     puts("PASS ordered FIFO direction reversal and suppression");
     check_wave_dispatch();
+    registers[APDS9960_GSTATUS]=1;
+    registers[APDS9960_PDATA]=100;
+    invalid_at=0;
+    read_gesture();
+    assert(gesture_online() && gesture_blocked() && !gesture_service());
+    registers[APDS9960_PDATA]=1;
+    assert(!gesture_service() && gesture_blocked());
+    registers[APDS9960_GSTATUS]=0;
+    irq_low=false;
+    assert(!gesture_service() && !gesture_blocked() && gesture_service());
+    assert(commands==2);
+    puts("PASS sustained gesture occupancy, hand clearance and automatic rearm");
     assert(apds9960_delete(&sensor)==ESP_OK);
     assert(i2c_bus_device_delete(&panel)==ESP_OK);
     assert(i2c_bus_delete(&panel_bus)==ESP_OK && !held && !live);

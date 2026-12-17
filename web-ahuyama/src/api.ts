@@ -9,7 +9,7 @@ export type Health = {
   version:string, unlocked:boolean, loginRequired:boolean, bluetooth:boolean, hotspot:boolean,
   layer:number, layers:number, macros:number, revision:number, errors:number, profileBytes:number, trusted:boolean,
   uptime?:number,reset?:number,freeHeap?:number,lowHeap?:number,largest?:number,recovery?:boolean,
-  testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean,
+  testing?:boolean, event?:number, seen?:number, testSeconds?:number, oledOnline?:boolean, gestureOnline?:boolean, gestureBlocked?:boolean,
   wifiSetupMenu?:boolean, network?:string, ip?:string, rssi?:number, channel?:number
   mouseV2?:boolean
   lightingShortcuts?:boolean

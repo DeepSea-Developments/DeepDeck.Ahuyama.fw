@@ -39,7 +39,11 @@ TaskHandle_t xGesture;
 
 static i2c_bus_handle_t sensor_bus;
 static apds9960_handle_t apds9960;
-static atomic_bool sensor_online;
+static atomic_bool sensor_online, sensor_blocked;
+static uint8_t clear_samples;
+#ifdef DD_BENCH_USB
+static atomic_uint last_proximity, stalled_fifo, sensor_failures;
+#endif
 static TickType_t sensor_last_check;
 static bool interrupt_ready, armed;
 static uint8_t consecutive;
@@ -70,8 +74,24 @@ bool gesture_online(void)
 	return atomic_load(&sensor_online);
 }
 
+bool gesture_blocked(void)
+{
+    return atomic_load(&sensor_blocked);
+}
+#ifdef DD_BENCH_USB
+unsigned gesture_probe(void)
+{
+    return (unsigned)atomic_load(&last_proximity) | ((atomic_load(&stalled_fifo)&255)<<8)
+        | ((atomic_load(&sensor_failures)&255)<<16) | (gesture_blocked()<<24);
+}
+#endif
+
 static void sensor_offline(void)
 {
+#ifdef DD_BENCH_USB
+    atomic_fetch_add(&sensor_failures,1);
+#endif
+    atomic_store(&sensor_blocked,false);
 	atomic_store(&sensor_online, false);
 	sensor_last_check = xTaskGetTickCount();
 	armed = false;
@@ -112,6 +132,24 @@ void apds9960_init(i2c_bus_handle_t *i2cbus)
 bool gesture_service(void)
 {
 	TickType_t now = xTaskGetTickCount();
+    // A stationary object can keep GVALID set indefinitely. Leave proximity
+    // running on its own until the field clears, without dispatching old data.
+    if (gesture_blocked()) {
+        uint8_t sample;
+        if (apds9960_try_proximity(apds9960,&sample)!=ESP_OK) {
+            sensor_offline();
+            return false;
+        }
+#ifdef DD_BENCH_USB
+        atomic_store(&last_proximity,sample);
+#endif
+        clear_samples=sample<DEFAULT_GEXTH ? clear_samples+1 : 0;
+        if (clear_samples>=2) {
+            atomic_store(&sensor_blocked,false);
+            sensor_start();
+        }
+        return false;
+    }
 	if (now - sensor_last_check >= pdMS_TO_TICKS(1000)) {
 		sensor_last_check = now;
 		if (!gesture_online()) sensor_start();
@@ -333,7 +371,18 @@ void read_gesture(void)
     bool unchanged=sync_context();
     static const uint8_t thresholds[]={65,50,35};
     apds_wave trace;
-    if(apds9960_try_wave(apds9960,&trace,thresholds[context.options.sensitivity],context.options.compound)!=ESP_OK){
+    esp_err_t result=apds9960_try_wave(apds9960,&trace,thresholds[context.options.sensitivity],context.options.compound);
+    if(result==ESP_ERR_TIMEOUT && apds9960_enable_gesture_engine(apds9960,false)==ESP_OK){
+        // Timeout here means two seconds of continuous samples, not an I2C error.
+#ifdef DD_BENCH_USB
+        atomic_fetch_add(&stalled_fifo,1);
+#endif
+        atomic_store(&sensor_blocked,true);
+        clear_samples=0;
+        wave=(dd_wave_state){0};
+        return;
+    }
+    if(result!=ESP_OK){
         sensor_offline();
         sync_context();
         return;

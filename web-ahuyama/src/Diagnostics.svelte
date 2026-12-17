@@ -74,6 +74,7 @@
   <h2><Activity size={21}/>Control test</h2>
   {#if e.health.oledOnline===false}<p role="alert">Display offline. Retrying automatically.</p>{/if}
   {#if e.health.gestureOnline===false}<p role="alert">Gesture sensor offline. Retrying automatically.</p>{/if}
+  {#if e.health.gestureBlocked}<p role="status">Clear the space above the gesture sensor to resume swipes.</p>{/if}
   <p>Release all keys and knobs first. Testing pauses shortcuts for up to 60 seconds.</p>
   <button class="neutral" disabled={pending||e.dirty||e.stale} onclick={()=>toggle(true)}>Test controls</button>
 </div>

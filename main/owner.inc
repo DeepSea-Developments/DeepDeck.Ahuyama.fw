@@ -82,6 +82,7 @@ static esp_err_t health_api(httpd_req_t *req)
     if(!allowed)return respond_json(req,o);
     cJSON_AddBoolToObject(o,"oledOnline",oled_online());
     cJSON_AddBoolToObject(o,"gestureOnline",gesture_online());
+    cJSON_AddBoolToObject(o,"gestureBlocked",gesture_blocked());
     dd_wave_options options;
     profile_waves(&options);
     cJSON *gestures=cJSON_AddObjectToObject(o,"gestures");
