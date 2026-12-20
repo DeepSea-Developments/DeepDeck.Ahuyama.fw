@@ -7,13 +7,36 @@ static esp_err_t start_if_enabled(void);
 // A link can already occupy the controller while authentication is pending.
 static bool linking;
 static dd_peer link_peer;
-static uint32_t link_started;
-static void link_open(const uint8_t *addr){
-    portENTER_CRITICAL(&hosts_mux);
-    memcpy(link_peer.id,addr,sizeof link_peer.id);
-    linking=true;
-    link_started=(uint32_t)(esp_timer_get_time()/1000);
-    portEXIT_CRITICAL(&hosts_mux);
+static uint32_t link_started,link_serial;
+extern bool dd_bond_encrypted(uint8_t addr[6]);
+static bool rejecting;
+static int directed_type=-1;
+static uint32_t directed_until;
+
+// Only direct an invitation to an address confirmed by the stack as
+// the saved peer's stable identity. Never advertise a private peer's
+// resolved address or guess its address type from the display suffix.
+static int stable_type(const dd_peer *target){
+    if(!target)return -1;
+    int count=esp_ble_get_bond_device_num();
+    if(count<=0 || count>DD_HOSTS)return -1;
+    esp_ble_bond_dev_t *list=calloc(count,sizeof *list);
+    if(!list)return -1;
+    int type=-1;
+    if(esp_ble_get_bond_device_list(&count,list)==ESP_OK){
+        for(int i=0;i<count;i++){
+            const esp_ble_pid_keys_t *id=&list[i].bond_key.pid_key;
+            if(memcmp(list[i].bd_addr,target->id,6) ||
+               !(list[i].bond_key.key_mask & ESP_BLE_ID_KEY_MASK) ||
+               memcmp(id->static_addr,target->id,6))continue;
+            if(id->addr_type==BLE_ADDR_TYPE_PUBLIC ||
+               (id->addr_type==BLE_ADDR_TYPE_RANDOM && (target->id[0]&0xc0)==0xc0))
+                type=id->addr_type;
+            break;
+        }
+    }
+    free(list);
+    return type;
 }
 
 // Remember an explicit last-host removal across power cycles. A factory
@@ -60,9 +83,22 @@ void dd_hosts_read(dd_hosts *out){
     *out=peers;
     portEXIT_CRITICAL(&hosts_mux);
 }
+// Track even rejected GATT links until the disconnect event. A request
+// to release the connection can race the stack's initial setup.
+bool dd_host_open(const uint8_t *addr){
+    portENTER_CRITICAL(&hosts_mux);
+    link_peer=to_peer(addr);
+    link_serial++;
+    linking=true;
+    link_started=host_now();
+    rejecting=!host_allowed(&peers,link_peer,link_started);
+    bool accept=!rejecting;
+    portEXIT_CRITICAL(&hosts_mux);
+    return accept;
+}
 bool dd_host_accept(const uint8_t *addr){
     portENTER_CRITICAL(&hosts_mux);
-    bool accept=host_allowed(&peers,to_peer(addr),host_now());
+    bool accept=(!linking || !rejecting) && host_allowed(&peers,to_peer(addr),host_now());
     portEXIT_CRITICAL(&hosts_mux);
     return accept;
 }
@@ -128,9 +164,14 @@ void dd_host_cancel(void){
     start_if_enabled();
 }
 bool dd_host_wait(const dd_peer *target){
+    int type=stable_type(target);
     portENTER_CRITICAL(&hosts_mux);
     bool current=target && peers.connected && same_host(peers.active,*target);
     bool accepted=!current && host_wait(&peers,target,host_now());
+    if(accepted){
+        directed_type=type;
+        directed_until=host_now()+5000u;
+    }
     portEXIT_CRITICAL(&hosts_mux);
     if(current)return true;
     if(!accepted)return false;

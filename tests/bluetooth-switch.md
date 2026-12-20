@@ -28,3 +28,21 @@ Connect restricts acceptance to one saved identity until connection, cancel,
 Stop waiting, another selection or restart. Normal reconnect policy resumes
 after a successful connection. If a prompt appears on an existing device,
 cancel it and capture the reproduction before trying any bond removal.
+
+## Regression checks for reconnection order
+
+- With both radios on, start with Windows connected. Select the phone on
+  the OLED. Repeat in reverse. Record whether the prior host still shows
+  connected and whether selecting the existing entry on the phone helps.
+- Include a reset with both bonds stored. Windows can finish encryption
+  before the HID connect callback. For an existing bond, expect an active
+  connection by the next one-second check once the link is encrypted.
+  A new device must still complete normal authentication.
+- Keep the target asleep for at least 25 seconds. For a confirmed public or
+  static identity the first five seconds use directed advertising. A private
+  or unresolved identity uses ordinary advertising immediately. Both paths
+  must reject the other host throughout the wait. Wake the target and check
+  that the active identity changes without a new pairing prompt.
+- When updating ESP-IDF, rebuild the Bluedroid adapter in bond_status.c
+  against the selected SDK. Recheck live LE link, encryption and known-key
+  flags and rerun tests/host.py plus both physical switch directions.

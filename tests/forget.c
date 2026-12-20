@@ -5,7 +5,11 @@
 #include "ble_hosts.h"
 
 typedef int esp_err_t, portMUX_TYPE, nvs_handle_t;
-typedef struct {uint8_t bd_addr[6];} esp_ble_bond_dev_t;
+enum {BLE_ADDR_TYPE_PUBLIC=0,BLE_ADDR_TYPE_RANDOM=1,ESP_BLE_ID_KEY_MASK=2,ADV_TYPE_DIRECT_IND_LOW=4};
+typedef struct {int addr_type;uint8_t static_addr[6];} esp_ble_pid_keys_t;
+typedef struct {int key_mask;esp_ble_pid_keys_t pid_key;} mock_identity;
+typedef struct {uint8_t bd_addr[6];mock_identity bond_key;} esp_ble_bond_dev_t;
+typedef struct {int adv_type,peer_addr_type;uint8_t peer_addr[6];} esp_ble_adv_params_t;
 enum {ESP_OK=0,ESP_ERR_INVALID_SIZE=1,ESP_ERR_NO_MEM=2,NVS_READONLY=3,NVS_READWRITE=4};
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(x) assert(!(*(x))++)
@@ -16,7 +20,7 @@ static unsigned now_ms=1,starts,stops;
 static int bond_count;
 static esp_ble_bond_dev_t bonds[2]={{{1}},{{2}}};
 static bool defer;
-static int hidd_adv_params;
+static esp_ble_adv_params_t hidd_adv_params,last_params;
 static bool fail,drop,stopping,removed,advertising;
 static unsigned releases;
 static int nvs_open(const char *ns,int mode,int *h){*h=1;return 0;}
@@ -29,15 +33,22 @@ static int esp_ble_get_bond_device_list(int *count,esp_ble_bond_dev_t *list){mem
 static int64_t esp_timer_get_time(void){return (int64_t)now_ms*1000;}
 static void dd_request_release(void){releases++;}
 static int esp_ble_gap_stop_advertising(void);
-static int esp_ble_gap_start_advertising(int *params);
+static int esp_ble_gap_start_advertising(esp_ble_adv_params_t *params);
 static int esp_ble_gap_disconnect(uint8_t *addr){stopping=true;return 0;}
 static void vTaskDelay(unsigned ticks);
 static int esp_ble_remove_bond_device(uint8_t *addr);
 #include "../components/ble/ble_hosts.inc"
 
-#include "../components/ble/ble_advertising.inc"
-static int esp_ble_gap_start_advertising(int *params){
+static bool sec_conn,encrypted,rotate;
+bool dd_bond_encrypted(uint8_t addr[6]){
     assert(!hosts_mux);
+    if(rotate)link_serial++;
+    return encrypted;
+}
+#include "../components/ble/ble_advertising.inc"
+static int esp_ble_gap_start_advertising(esp_ble_adv_params_t *params){
+    assert(!hosts_mux);
+    last_params=*params;
     starts++;
     if(!defer){
         advertising=true;
@@ -55,7 +66,7 @@ static int esp_ble_gap_stop_advertising(void){
     return ESP_OK;
 }
 static void connect_peer(dd_peer peer){
-    link_open(peer.id);
+    assert(dd_host_open(peer.id));
     advertising=false;
     host_connected(&peers,peer);
 }
@@ -152,7 +163,7 @@ int main(void){
     defer=false;
     host_watchdog(NULL);
     assert(starts==before+1 && advertising);
-    link_open(a.id);
+    assert(dd_host_open(a.id));
     assert(dd_host_wait(&a) && !stopping);
     now_ms+=11999;
     host_watchdog(NULL);
@@ -163,4 +174,46 @@ int main(void){
     vTaskDelay(20);
     assert(!linking && advertising && peers.count==2);
     puts("PASS rapid toggles, failed advertising start and stalled authentication recovery");
+    dd_host_cancel();
+    bonds[0].bond_key=(mock_identity){ESP_BLE_ID_KEY_MASK,{BLE_ADDR_TYPE_PUBLIC,{1}}};
+    now_ms=UINT32_MAX-200;
+    assert(dd_host_wait(&a));
+    assert(adv_directed && last_params.adv_type==ADV_TYPE_DIRECT_IND_LOW);
+    assert(!memcmp(last_params.peer_addr,a.id,6));
+    now_ms+=5000;
+    host_watchdog(NULL);
+    assert(!adv_directed && advertising && !last_params.adv_type);
+    assert(!dd_host_open(b.id));
+    assert(linking && rejecting && !dd_host_accept(b.id));
+    host_watchdog(NULL);
+    assert(stopping);
+    vTaskDelay(20);
+    assert(!linking && advertising && !dd_host_accept(b.id));
+    connect_peer(a);
+    assert(dd_host_wait(&b) && !adv_directed && advertising);
+    dd_host_cancel();
+    bonds[0].bond_key.pid_key.addr_type=BLE_ADDR_TYPE_RANDOM;
+    assert(stable_type(&a)<0);
+    bonds[0].bond_key.pid_key.addr_type=BLE_ADDR_TYPE_PUBLIC;
+    bonds[0].bond_key.pid_key.static_addr[0]=9;
+    assert(stable_type(&a)<0);
+    puts("PASS targeted advertisement, private peer fallback and rejected link recovery");
+    assert(dd_host_wait(&b) && dd_host_open(b.id));
+    check_saved_link();
+    assert(!sec_conn && !peers.connected);
+    rotate=encrypted=true;
+    check_saved_link();
+    assert(!sec_conn && !peers.connected);
+    rotate=false;
+    host_watchdog(NULL);
+    assert(sec_conn && peers.connected && same_host(peers.active,b));
+    assert(dd_host_wait(NULL));
+    sec_conn=false;
+    assert(!dd_host_open(b.id));
+    check_saved_link();
+    assert(!sec_conn && !peers.connected);
+    assert(dd_host_open(c.id));
+    check_saved_link();
+    assert(!sec_conn && !peers.connected && peers.count==2);
+    puts("PASS encrypted saved reconnect, link change, unencrypted, rejected and unpaired guards");
 }

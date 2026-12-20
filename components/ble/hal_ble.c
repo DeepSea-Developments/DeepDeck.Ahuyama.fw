@@ -134,8 +134,7 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 		break;
 	case ESP_HIDD_EVENT_BLE_CONNECT:
 		ESP_LOGI(LOG_TAG, "ESP_HIDD_EVENT_BLE_CONNECT");
-		link_open(param->connect.remote_bda);
-        hid_conn_id = param->connect.conn_id;
+		hid_conn_id = param->connect.conn_id;
 		break;
 	case ESP_HIDD_EVENT_BLE_DISCONNECT:
 		portENTER_CRITICAL(&hosts_mux);
@@ -191,10 +190,18 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
         dd_request_release();
         uint8_t *addr=param->ble_security.auth_cmpl.bd_addr;
         portENTER_CRITICAL(&hosts_mux);
-        sec_conn=param->ble_security.auth_cmpl.success && host_allowed(&peers,to_peer(addr),host_now());
-        if(sec_conn)host_connected(&peers,to_peer(addr));
+        dd_peer peer=to_peer(addr);
+        bool current=linking && same_host(link_peer,peer);
+        bool allowed=param->ble_security.auth_cmpl.success &&
+            host_allowed(&peers,peer,host_now());
+        if(current){
+            rejecting|=!allowed;
+            sec_conn=!rejecting;
+            if(sec_conn)host_connected(&peers,peer);
+        }
+        bool close=!allowed || (current && rejecting);
         portEXIT_CRITICAL(&hosts_mux);
-        if(!sec_conn)esp_ble_gap_disconnect(addr);
+        if(close)esp_ble_gap_disconnect(addr);
         break;
     }
 	default:

@@ -81,6 +81,7 @@ void dd_hosts_read(dd_hosts *out);
 bool dd_host_wait(const dd_peer *target);
 void dd_host_cancel(void);
 bool dd_host_remove(dd_peer peer);
+bool dd_host_open(const uint8_t *addr);
 bool dd_host_accept(const uint8_t *addr);
 bool dd_host_pause(void);
 bool dd_host_power(bool enabled);
