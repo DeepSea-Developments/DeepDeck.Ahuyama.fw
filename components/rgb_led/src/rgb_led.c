@@ -39,6 +39,22 @@ static dd_energy_frame energy;
 static dd_energy_settings preview_prefs;
 static uint32_t preview_revision;
 static int64_t preview_until;
+static uint32_t sample_rgb, sample_revision;
+static int64_t sample_until;
+
+// A separate lease also works when previewing a highlight or palette. The
+// animation task is still the only writer to either physical LED strip.
+void rgb_color_sample(const uint8_t color[3],uint32_t revision)
+{
+    int64_t until=color?esp_timer_get_time()+2500000LL:0;
+    uint32_t value=color?0x1000000u | color[0]<<16 | color[1]<<8 | color[2]:0;
+    portENTER_CRITICAL(&press_lock);
+    sample_rgb=value;
+    sample_until=until;
+    sample_revision=revision;
+    portEXIT_CRITICAL(&press_lock);
+}
+
 
 void rgb_input_activity(void)
 {
@@ -347,6 +363,7 @@ void key_led_modes(void)
     uint8_t target[3] = {0};
     unsigned fade = 0;
     rgb_update_t edit={0};
+    uint32_t displayed_sample=0;
 
     while (true)
     {
@@ -375,7 +392,7 @@ void key_led_modes(void)
                 animation=(dd_animation){0};
                 if (next.mode.mode == RGB_MODE_OFF)
                     ESP_ERROR_CHECK(rgb_key->clear(rgb_key, 100));
-                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
+                if(!displayed_sample)ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif, 100));
             }
             led_mode = next.mode;
             modes = led_mode.mode;
@@ -405,15 +422,29 @@ void key_led_modes(void)
         presses=0;
         bool activity=input_activity;
         input_activity=false;
+        uint32_t sample=sample_until>now && sample_revision==revision?sample_rgb:0;
         if(preview_until>now && preview_revision==revision)prefs=preview_prefs;
         portEXIT_CRITICAL(&press_lock);
         unsigned previous=energy.level;
         repaint|=dd_energy_step(&energy,&prefs,now,dt,hits,
             activity || (changed && !next.profile_sync),modes!=RGB_MODE_OFF);
+        if(sample!=displayed_sample){
+            // A consistent reference independent of effect brightness, idle
+            // dimming and animation phase. Scale to 25% for the status LEDs.
+            if(sample){
+                uint8_t r=(sample>>16)&255,g=(sample>>8)&255,b=sample&255;
+                for(unsigned k=0;k<RGB_LED_NOTIFICATION_NUMBER;k++)
+                    ESP_ERROR_CHECK(rgb_notif->set_pixel(rgb_notif,k,(r+2)/4,(g+2)/4,(b+2)/4));
+                ESP_ERROR_CHECK(rgb_notif->refresh(rgb_notif,100));
+            }else if(!energy.level || modes!=RGB_MODE_PROGRESSIVE){
+                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif,100));
+            }
+            displayed_sample=sample;
+        }
         if(!energy.level){
             if(previous){
                 ESP_ERROR_CHECK(rgb_key->clear(rgb_key,100));
-                ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif,100));
+                if(!sample)ESP_ERROR_CHECK(rgb_notif->clear(rgb_notif,100));
                 animation=(dd_animation){0};
             }
             continue;
@@ -428,7 +459,7 @@ void key_led_modes(void)
             uint32_t r,g,b;
             dd_pixel(&animation, &led_mode, i, &r,&g,&b);
             ESP_ERROR_CHECK(key_set_pixel(i,r,g,b));
-            if (modes==RGB_MODE_PROGRESSIVE && i==0) {
+            if (!sample && modes==RGB_MODE_PROGRESSIVE && i==0) {
                 for(unsigned k=0;k<RGB_LED_NOTIFICATION_NUMBER;k++)
                     ESP_ERROR_CHECK(notif_set_pixel(k,r,g,b));
                 ESP_ERROR_CHECK(rgb_notif->refresh(rgb_notif,100));

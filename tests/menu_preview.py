@@ -56,6 +56,9 @@ with tempfile.TemporaryDirectory() as tmp:
         data=subprocess.check_output([exe,title,str(row),str(saved),*items])
         assert len(data)==1024 and any(data[:256]) and any(data[256:])
         frames[key]=base64.b64encode(data).decode()
+    for hue in [0,6,60,120,180,191,197,240,300,354,359]:
+        for sat in [0,5,50,95,100]:
+            frame(f'mix|{hue}|{sat}','Mix color',[str(hue),str(sat)])
     for title,items in names.items():
         if title=='LED level':
             for i,item in enumerate(items[:-1]):

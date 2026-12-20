@@ -120,3 +120,29 @@ static void draw_level(u8g2_t *u,const char *title,int value,int saved)
     u8g2_SetFont(u,u8g2_font_7x13B_tf);
     u8g2_DrawStr(u,left+w+3,48,"%");
 }
+
+// Horizontal hue wraps, vertical saturation runs from white to vivid.
+// Keep the two labels above the OLED's yellow/blue boundary.
+static void draw_mix(u8g2_t *u,unsigned hue,unsigned sat)
+{
+    char label[16];
+    u8g2_ClearBuffer(u);
+    u8g2_SetDrawColor(u,1);
+    u8g2_SetFont(u,u8g2_font_7x13B_tf);
+    snprintf(label,sizeof label,"L Hue %u",hue);
+    u8g2_DrawStr(u,0,11,label);
+    snprintf(label,sizeof label,"R Sat %u",sat);
+    u8g2_DrawStr(u,128-u8g2_GetStrWidth(u,label),11,label);
+    u8g2_DrawRFrame(u,1,16,126,34,4);
+    for(int x=7;x<=121;x+=19)
+        for(int y=21;y<=45;y+=6)u8g2_DrawPixel(u,x,y);
+    int x=7+(hue*114+180)/360,y=45-(sat*24+50)/100;
+    u8g2_DrawLine(u,x,16,x,18);
+    u8g2_DrawLine(u,1,y,3,y);
+    u8g2_DrawDisc(u,x,y,3,U8G2_DRAW_ALL);
+    u8g2_SetDrawColor(u,0);
+    u8g2_DrawDisc(u,x,y,1,U8G2_DRAW_ALL);
+    u8g2_SetDrawColor(u,1);
+    u8g2_DrawStr(u,1,63,"L Save");
+    u8g2_DrawStr(u,71,63,"R Cancel");
+}

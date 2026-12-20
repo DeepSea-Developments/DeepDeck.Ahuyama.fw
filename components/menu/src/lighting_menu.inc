@@ -4,7 +4,8 @@ typedef struct {
     uint32_t revision;
     rgb_mode_t led;
     dd_energy_settings prefs;
-    bool energy;
+    bool energy,sampling;
+    uint8_t fallback[3];
     uint8_t layer,slot,color[3];
 } light_edit;
 
@@ -12,8 +13,15 @@ static light_edit light_preview;
 static bool previewing;
 static TickType_t refreshed;
 
+static uint8_t *channels(light_edit *v);
 static void send_preview(void)
 {
+    if(light_preview.sampling){
+        uint8_t *rgb=channels(&light_preview);
+        if(light_preview.slot && light_preview.slot<=16 && !(rgb[0] || rgb[1] || rgb[2]))
+            rgb=light_preview.fallback;
+        rgb_color_sample(rgb,light_preview.revision);
+    }
     if(light_preview.energy)rgb_energy_preview(&light_preview.prefs,light_preview.revision);
     else if(light_preview.slot)rgb_preview_palette(&light_preview.led,light_preview.slot,light_preview.color);
     else rgb_publish(&light_preview.led,true);
@@ -37,6 +45,7 @@ static void end_preview(void)
 {
     if(!previewing)return;
     previewing=false;
+    if(light_preview.sampling)rgb_color_sample(NULL,0);
     if(light_preview.energy)rgb_energy_preview(NULL,0);
     else rgb_sync_profile(&light_preview.led);
 }
@@ -187,6 +196,62 @@ static bool adjust(light_edit *v,light_field f)
     return false;
 }
 
+// Convert only when entering the plane. Keep the two coordinates independent
+// during rotation, including the hue at zero saturation.
+static void mix_origin(const uint8_t c[3],int *hue,int *sat,int *peak)
+{
+    int r=c[0],g=c[1],b=c[2];
+    int high=r>g?r:g,low=r<g?r:g;
+    if(b>high)high=b;
+    if(b<low)low=b;
+    int range=high-low;
+    *peak=high;
+    *sat=high?(range*100+high/2)/high:0;
+    if(!range){*hue=0;return;}
+    int angle=high==r?60*(g-b):high==g?120*range+60*(b-r):240*range+60*(r-g);
+    *hue=((angle+360*range+range/2)/range)%360;
+}
+static bool mix_color(light_edit *v)
+{
+    uint8_t *c=channels(v),original[3];
+    memcpy(original,c,3);
+    int h0,s0,peak;
+    mix_origin(c,&h0,&s0,&peak);
+    int hue=h0,sat=s0;
+    bool neutral=s0==0;
+    xQueueReset(events);
+    while(!leaving){
+        if(hue==h0 && sat==s0)memcpy(c,original,3);
+        else{
+            uint32_t r,g,b;
+            hsv2rgb(hue,sat,100,&r,&g,&b);
+            // Retain a custom RGB level. Pure black needs a visible starting level.
+            unsigned level=peak?peak:255;
+            c[0]=(r*level+127)/255;
+            c[1]=(g*level+127)/255;
+            c[2]=(b*level+127)/255;
+        }
+        preview(v);
+        draw_mix(&u8g2,hue,sat);
+        u8g2_SendBuffer(&u8g2);
+        menu_event_t e;
+        do e=next_event();while(e==MENU_NONE && profile_revision()==v->revision);
+        if(e==MENU_HOME || profile_revision()!=v->revision)break;
+        if(e==MENU_SELECT)return true;
+        if(e==MENU_DOWN || e==MENU_UP){
+            hue=(hue+(e==MENU_DOWN?6:354))%360;
+            if(neutral)sat=100;
+        }else{
+            sat+=e==MENU_NEXT?5:-5;
+            if(sat>100)sat=100;
+            if(sat<0)sat=0;
+        }
+        neutral=false;
+    }
+    memcpy(c,original,3);
+    return false;
+}
+
 static const struct {const char *name;uint8_t rgb[3];} swatches[]={
     {"Sky",{91,220,255}},{"Mint",{25,230,170}},{"Gold",{252,217,97}},
     {"Orange",{255,137,78}},{"Rose",{255,82,107}},{"Pink",{238,119,255}},
@@ -196,32 +261,39 @@ static const struct {const char *name;uint8_t rgb[3];} swatches[]={
 static bool choose_color(light_edit *v)
 {
     enum { N=sizeof swatches/sizeof *swatches };
-    const char *names[N+2];
-    int saved=N;
+    const char *names[N+3];
+    names[0]="Mix color";
+    int saved=0;
     uint8_t *c=channels(v),original[3];
     memcpy(original,c,3);
+    v->sampling=true;
     for(int i=0;i<N;i++){
-        names[i]=swatches[i].name;
-        if(!memcmp(c,swatches[i].rgb,3))saved=i;
+        names[i+1]=swatches[i].name;
+        if(!memcmp(c,swatches[i].rgb,3))saved=i+1;
     }
-    if(v->slot && v->slot<=16)names[N-1]="Use layer";
-    names[N]="Custom RGB";
-    names[N+1]="Back";
-    int row=saved;
+    if(v->slot && v->slot<=16)names[N]="Use layer";
+    names[N+1]="Custom RGB";
+    names[N+2]="Back";
+    int row=0;
     xQueueReset(events);
     while(!leaving){
-        memcpy(c,row<N?swatches[row].rgb:original,3);
+        memcpy(c,row>0 && row<=N?swatches[row-1].rgb:original,3);
         preview(v);
         char title[16]="Color";
         if(v->slot && v->slot<=16)snprintf(title,sizeof title,"Key %u",v->slot);
-        draw_menu_list(&u8g2,title,names,N+2,row,saved,false);
+        draw_menu_list(&u8g2,title,names,N+3,row,saved,false);
         u8g2_SendBuffer(&u8g2);
         menu_event_t e;
         do e=next_event();while(e==MENU_NONE);
         if(e==MENU_HOME)return false;
         if(e==MENU_SELECT){
-            if(row==N+1)return false;
-            if(row<N)return true;
+            if(row==N+2)return false;
+            if(row==0){
+                if(mix_color(v))return true;
+                if(profile_revision()!=v->revision)return false;
+                continue;
+            }
+            if(row<=N)return true;
             // Apply all three channels together, with no intermediate saves.
             int channel=0;
             while(!leaving){
@@ -234,7 +306,7 @@ static bool choose_color(light_edit *v)
                 adjust(v,RED+channel);
                 preview(v);
             }
-        }else row=(row+light_step(e,3)+N+2)%(N+2);
+        }else row=(row+light_step(e,3)+N+3)%(N+3);
     }
     return false;
 }
@@ -254,6 +326,9 @@ static bool select_palette(light_edit *v,bool key)
         unsigned k=selected_key-1;
         if(!p.key_map[k/4][k%4]){light_notice("Key not mapped");return false;}
         v->slot=selected_key;
+        v->fallback[0]=p.layer_color.r;
+        v->fallback[1]=p.layer_color.g;
+        v->fallback[2]=p.layer_color.b;
     }
     dd_key_color_t c=*palette_slot(&p,v->slot);
     v->color[0]=c.r;v->color[1]=c.g;v->color[2]=c.b;

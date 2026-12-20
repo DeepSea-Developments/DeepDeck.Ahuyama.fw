@@ -18,7 +18,7 @@ static int dial_pos;
 #define u8g2_DrawBox(...) ((void)0)
 #define u8g2_SendBuffer(...) ((void)0)
 #define draw_level(u,t,n,s) assert((n)>=0 && (n)<=100)
-#define draw_menu_list(u,t,items,count,row,saved,root) assert(strlen(t)<=13 && (row)<(count) && strlen(items[row])<=14)
+#define draw_menu_list(u,t,items,count,row,saved,root) assert(strlen(t)<=13 && (saved)>=0 && (saved)<(count) && (row)<(count) && strlen(items[row])<=14)
 #define TURN(...) dial=(menu_event_t[]){__VA_ARGS__,MENU_NONE};dial_pos=0
 static void refresh_lights(void);
 static void end_preview(void);
@@ -42,6 +42,16 @@ static int pick_item(const char *title,const char *const *items,int count,int cu
 static bool preview_on;
 static void rgb_energy_preview(const dd_energy_settings *v,uint32_t rev){preview_on=v!=NULL;}
 #endif
+static bool sampling;
+static uint8_t sample[3];
+static void rgb_color_sample(const uint8_t *rgb,uint32_t revision){
+    sampling=rgb!=NULL;
+    if(rgb){
+        assert(revision==profile_revision());
+        memcpy(sample,rgb,3);
+    }
+}
+#define draw_mix(u,h,s) assert((h)>=0 && (h)<360 && (s)>=0 && (s)<=100)
 #include "../components/menu/src/lighting_menu.inc"
 
 static void exercise_lighting_menu(void)
@@ -87,17 +97,66 @@ static void exercise_lighting_menu(void)
     assert(adjust(&v,LEVEL));
     uint8_t col[]={17,34,51};
     memcpy(v.led.rgb,col,3);
-    TURN(MENU_SELECT,MENU_SELECT,MENU_NEXT,MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_DOWN,
+    TURN(MENU_UP,MENU_UP,MENU_SELECT,MENU_SELECT,MENU_NEXT,MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_DOWN,
          MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_PREV,MENU_SELECT,MENU_DOWN,MENU_SELECT);
     assert(choose_color(&v));
     assert(v.led.rgb[0]==33 && v.led.rgb[1]==35 && v.led.rgb[2]==35);
     end_preview();
-    TURN(MENU_DOWN,MENU_DOWN,MENU_SELECT);
+    TURN(MENU_DOWN,MENU_SELECT);
     assert(choose_color(&v) && !memcmp(v.led.rgb,swatches[0].rgb,3));
     end_preview();
     TURN(MENU_HOME);
     assert(!choose_color(&v));
     end_preview();
+    rev=profile_revision();
+    memcpy(v.led.rgb,col,3);
+    TURN(MENU_SELECT,MENU_DOWN,MENU_UP,MENU_NEXT,MENU_PREV,MENU_SELECT);
+    assert(choose_color(&v) && sampling && !memcmp(sample,col,3));
+    assert(!memcmp(v.led.rgb,col,3) && profile_revision()==rev);
+    end_preview();
+    assert(!sampling);
+    // Hue wraps in both directions. Right turns change saturation only.
+    memcpy(v.led.rgb,(uint8_t[]){255,0,0},3);
+    TURN(MENU_SELECT,MENU_UP,MENU_PREV,MENU_SELECT);
+    assert(choose_color(&v) && sample[0]==255 && sample[1]==12 && sample[2]==37);
+    end_preview();
+    TURN(MENU_SELECT,MENU_DOWN,MENU_NEXT,MENU_NEXT,MENU_HOME,MENU_HOME);
+    assert(!choose_color(&v) && v.led.rgb[1]==12);
+    end_preview();
+    memset(v.led.rgb,0,3);
+    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT);
+    assert(choose_color(&v) && sample[0]==255 && sample[1]==25 && sample[2]==0);
+    end_preview();
+    memset(v.led.rgb,255,3);
+    TURN(MENU_SELECT,MENU_NEXT,MENU_PREV,MENU_PREV,MENU_SELECT);
+    assert(choose_color(&v) && sample[0]==255 && sample[1]==255 && sample[2]==255);
+    end_preview();
+    for(int h=0;h<360;h++){
+        uint32_t r,g,b;
+        hsv2rgb(h,100,100,&r,&g,&b);
+        int hue,sat,peak;
+        mix_origin((uint8_t[]){r,g,b},&hue,&sat,&peak);
+        assert(hue==h && sat==100 && peak==255);
+    }
+    assert(profile_revision()==rev && !sampling);
+    // Exercise the full Color -> Mix color -> Save path and reboot.
+    v=active_light();
+    rgb_mode_t old=v.led;
+    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_SELECT,MENU_DOWN,MENU_PREV,
+         MENU_SELECT,MENU_HOME,MENU_HOME);
+    menu_effects();
+    assert(!sampling && !previewing && profile_revision()==rev+1);
+    rgb_mode_t mixed=live->led;
+    assert(memcmp(old.rgb,mixed.rgb,3) && mixed.brightness==old.brightness);
+    reboot();
+    assert(!memcmp(&live->led,&mixed,sizeof mixed));
+    v=active_light();
+    v.slot=1;
+    memcpy(v.fallback,col,3);
+    TURN(MENU_SELECT,MENU_SELECT);
+    assert(choose_color(&v) && !memcmp(sample,col,3));
+    end_preview();
+    v=active_light();
     assert(select_palette(&v,false));
     memcpy(v.color,col,3);
     preview(&v);
