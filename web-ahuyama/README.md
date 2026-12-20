@@ -29,7 +29,7 @@ Use **Device → Manage networks** in the embedded editor to save up to four pas
 
 **Test & connect** temporarily disconnects the editor. The deck saves the new settings once it joins the chosen network and gets an IP address. A failed connection returns to the previous working network or the setup hotspot. On startup the deck tries the last confirmed choice first, then cycles through the saved list.
 
-For initial setup or recovery, hold both knobs and open **Wi-Fi setup**. Choose **Start setup** or **Show setup QR**. Scan the QR or join **AHUYAMA** with the hotspot password on the screen. Stay connected even if the phone reports no internet. If the setup prompt does not open, visit [192.168.4.1/setup](http://192.168.4.1/setup). Press the left knob on the QR screen to request an Edit code.
+For initial setup or recovery, hold both knobs and open **Wi-Fi**. Choose **Start setup** or **Show setup QR**. Scan the QR or join **AHUYAMA** with the hotspot password on the screen. Stay connected even if the phone reports no internet. If the setup prompt does not open, visit [192.168.4.1/setup](http://192.168.4.1/setup). Press the left knob on the QR screen to request an Edit code.
 
 The deck opens setup automatically on first use or after six unsuccessful startup attempts. With saved networks it retries after an unattended minute, or after three idle minutes when configuring. **Stop setup** returns to saved Wi-Fi immediately. With no saved network the hotspot remains available until you connect or stop it. Reopen it from the deck or restart.
 
