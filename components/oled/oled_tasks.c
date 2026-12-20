@@ -105,7 +105,7 @@ void oled_feedback(const char *message,unsigned duration_ms)
     portEXIT_CRITICAL(&banner_mux);
 }
 
-void oled_dashboard(bool connected,bool force)
+void oled_dashboard(const char *bluetooth,bool force)
 {
     char status[sizeof network],feedback[sizeof notice];
     TickType_t now=xTaskGetTickCount();
@@ -120,9 +120,9 @@ void oled_dashboard(bool connected,bool force)
     memcpy(feedback,notice,sizeof feedback);
     portEXIT_CRITICAL(&banner_mux);
 
-    static bool last_connection;
-    force|=last_connection!=connected;
-    last_connection=connected;
+    static char last_connection[8];
+    force|=strcmp(last_connection,bluetooth)!=0;
+    strlcpy(last_connection,bluetooth,sizeof last_connection);
     uint8_t unused;
     while(layer_recieve_q && xQueueReceive(layer_recieve_q,&unused,0))force=true;
     while(led_recieve_q && xQueueReceive(led_recieve_q,&locks,0))force=true;
@@ -135,8 +135,8 @@ void oled_dashboard(bool connected,bool force)
     // Status stays in rows 0–15, title and grid in 16–63.
     u8g2_ClearBuffer(&u8g2);
     u8g2_SetFont(&u8g2,u8g2_font_5x7_tf);
-    u8g2_DrawStr(&u8g2,0,10,connected?"BT on":"BT off");
-    u8g2_DrawStr(&u8g2,35,10,status);
+    u8g2_DrawStr(&u8g2,0,10,last_connection);
+    u8g2_DrawStr(&u8g2,38,10,status);
     u8g2_DrawHLine(&u8g2,0,14,128);
     if(feedback[0])u8g2_DrawStr(&u8g2,0,25,feedback);
     else if(icon)u8g2_DrawBitmap(&u8g2,prefs.compact?60:0,18,1,7,dd_glyphs[icon-1].rows);

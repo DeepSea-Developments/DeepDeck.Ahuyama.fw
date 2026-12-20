@@ -19,6 +19,14 @@ static inline int host_index(const dd_hosts *s,dd_peer peer){
     for(unsigned i=0;i<s->count;i++)if(same_host(s->hosts[i],peer))return (int)i;
     return -1;
 }
+// Seven 5px characters fit beside the longest Wi-Fi banner.
+static inline const char *host_banner(const dd_hosts *s){
+    if(s->mode==DD_OFF)return "BT off";
+    if(s->mode==DD_PAUSED)return "BT idle";
+    if(s->mode==DD_PAIR)return "BT pair";
+    if(s->mode==DD_SWITCH || s->mode==DD_WAITING)return "BT wait";
+    return s->connected?"BT on":"BT wait";
+}
 static inline bool host_listening(const dd_hosts *s){
     return s->mode!=DD_OFF && s->mode!=DD_PAUSED && !s->connected;
 }

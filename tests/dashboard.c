@@ -64,38 +64,38 @@ static void u8g2_SendBuffer(unsigned *g){if(!symbols)assert(labels==16);frames++
 #include "dashboard.inc"
 
 int main(void){
-    oled_dashboard(false,false);
+    oled_dashboard("BT off",false);
     assert(!strcmp(bt,"BT off")&&!strcmp(link,"Wi-Fi offline"));
     wifi_connected_oled("AP 192.168.4.1");
-    oled_dashboard(false,false);
+    oled_dashboard("BT off",false);
     assert(!strcmp(link,"AP 192.168.4.1"));
-    oled_dashboard(true,false);
+    oled_dashboard("BT on",false);
     assert(!strcmp(bt,"BT on")&&frames==3);
     wifi_connected_oled("255.255.255.255");
     pending=3;
-    oled_dashboard(false,false);
+    oled_dashboard("BT off",false);
     assert(!strcmp(link,"255.255.255.255")&&!strcmp(bt,"BT off")&&!pending);
-    oled_dashboard(false,false);
+    oled_dashboard("BT off",false);
     assert(frames==4);
     now=UINT32_MAX-200;
     oled_feedback("Volume +",650);
-    oled_dashboard(false,false);
+    oled_dashboard("BT off",false);
     assert(!strcmp(middle,"Volume +"));
     now+=651;
-    oled_dashboard(false,false);
+    oled_dashboard("BT off",false);
     assert(!strcmp(middle,"12345678901234"));
     wifi_connected_oled("Wi-Fi connecting");
-    oled_dashboard(false,true);
+    oled_dashboard("BT off",true);
     assert(!strcmp(link,"Wi-Fi connecting")&&frames==7);
     prefs.icons[0]=1;
     symbols=true;
-    oled_dashboard(false,true);
+    oled_dashboard("BT off",true);
     assert(glyph_count==3 && fallback==1);
     prefs.compact=1;
-    oled_dashboard(true,true);
+    oled_dashboard("BT on",true);
     assert(glyph_count==4 && labels<16);
     oled_feedback("Return Right",600);
-    oled_dashboard(true,false);
+    oled_dashboard("BT on",false);
     assert(!strcmp(middle,"Return Right") && glyph_count==4);
     oled_update_contrast(false);
     assert(contrast>=200 && contrast_calls==1);
@@ -118,6 +118,15 @@ int main(void){
     oled_update_contrast(true);
     oled_update_contrast(false);
     assert(contrast_calls==count+1);
+    wifi_connected_oled("AP 255.255.255.255");
+    oled_dashboard("BT idle",false);
+    unsigned before=frames;
+    oled_dashboard("BT wait",false);
+    assert(frames==before+1 && !strcmp(bt,"BT wait"));
+    oled_dashboard("BT wait",false);
+    assert(frames==before+1);
+    oled_dashboard("BT pair",false);
+    assert(frames==before+2 && !strcmp(bt,"BT pair"));
     puts("PASS compact dashboard, glyphs, fallback, contrast cancel, rollover and wake");
     puts("PASS independent Bluetooth and Wi-Fi, 16 labels, redraw, bounds and feedback expiry");
 }

@@ -39,7 +39,7 @@ void deinit_oled(void);
 
 // Dashboard rendering belongs to the OLED task. The other functions copy
 // a short status or a temporary, non-sensitive message from another task.
-void oled_dashboard(bool connected,bool force);
+void oled_dashboard(const char *bluetooth,bool force);
 void wifi_connected_oled(const char *status);
 void oled_feedback(const char *message,unsigned duration_ms);
 

@@ -29,6 +29,7 @@
 
 // HID Ble functions
 #include "hal_ble.h"
+#include "ble_hosts.h"
 
 #include "keycode_conv.h"
 
@@ -172,9 +173,10 @@ void oled_task(void *pvParameters)
             }
             else
             {
-                bool connected = halBLEIsConnected();
-                if (!connected) DEEP_SLEEP = false;
-                oled_dashboard(connected,redraw);
+                dd_hosts bluetooth;
+                dd_hosts_read(&bluetooth);
+                if (!bluetooth.connected) DEEP_SLEEP = false;
+                oled_dashboard(host_banner(&bluetooth),redraw);
                 redraw = false;
             }
 			break;

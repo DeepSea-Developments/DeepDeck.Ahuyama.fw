@@ -5,6 +5,12 @@
 int main(void) {
     dd_hosts s={0};
     dd_peer a={{1}},b={{2}},c={{3}};
+    assert(!strcmp(host_banner(&s),"BT wait"));
+    assert(!strcmp(host_banner(&(dd_hosts){.mode=DD_OFF}),"BT off"));
+    assert(!strcmp(host_banner(&(dd_hosts){.mode=DD_PAUSED}),"BT idle"));
+    assert(!strcmp(host_banner(&(dd_hosts){.mode=DD_PAIR}),"BT pair"));
+    assert(!strcmp(host_banner(&(dd_hosts){.mode=DD_WAITING}),"BT wait"));
+    assert(!strcmp(host_banner(&(dd_hosts){.connected=true}),"BT on"));
     assert(host_allowed(&s,a,0));
     host_connected(&s,a);
     assert(!host_allowed(&s,b,1));
