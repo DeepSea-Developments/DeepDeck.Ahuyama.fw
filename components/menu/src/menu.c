@@ -249,6 +249,24 @@ static menu_event_t next_event(void)
     return event;
 }
 
+static int pick_led_level(int current,int saved)
+{
+    const int last=sizeof menu_brightness_values/sizeof *menu_brightness_values-1;
+    xQueueReset(events);
+    while(!leaving){
+        draw_level(&u8g2,"LED level",menu_brightness_values[current],saved);
+        u8g2_SendBuffer(&u8g2);
+        menu_event_t e;
+        do e=next_event();while(e==MENU_NONE);
+        if(e==MENU_HOME)return -1;
+        if(e==MENU_SELECT)return current;
+        current+=e==MENU_DOWN?1:e==MENU_UP?-1:e==MENU_NEXT?3:-3;
+        if(current<0)current=0;
+        if(current>last)current=last;
+    }
+    return -1;
+}
+
 static void heading(const char *title,const char *hint)
 {
     u8g2_ClearBuffer(&u8g2);
@@ -484,15 +502,9 @@ static menu_ret menu_stop_wifi(void)
 
 static menu_ret menu_contrast(void)
 {
-    int value=profile_display_contrast();
+    int original=profile_display_contrast(),value=original;
     while(!leaving){
-        char label[26];
-        heading("Display","L Save       R Cancel");
-        u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
-        snprintf(label,sizeof label,"%d%%",value);
-        u8g2_DrawStr(&u8g2,49,30,label);
-        u8g2_DrawFrame(&u8g2,3,37,122,10);
-        u8g2_DrawBox(&u8g2,4,38,value*120/100,8);
+        draw_level(&u8g2,"Display",value,original);
         u8g2_SendBuffer(&u8g2);
         oled_contrast_preview(value);
         menu_event_t e=MENU_NONE;
@@ -598,16 +610,16 @@ void menu_screen(void)
         }
         int saved=m->current_selection?m->current_selection():-1;
         int initial=saved>=0?saved:(int)cursor[depth];
-        // Profiles can contain arbitrary percentages and timeouts. Only
-        // mark a listed value if it matches the saved setting exactly.
+        // Show the actual saved percentage even between preset levels.
         if(menu==LED_BRIGHTNESS_MENU){
             rgb_mode_t led;
-            if(nvs_load_led_mode(&led)!=ESP_OK || led.brightness!=menu_brightness_values[initial])saved=-1;
+            saved=nvs_load_led_mode(&led)==ESP_OK?led.brightness:menu_brightness_values[initial];
         }
 #ifdef SCREENSAVER_MENU_ENABLED
         if(menu==SCREENSAVER_MENU && screensaver_get_timeout_sec()!=screensaver_menu_seconds[initial])saved=-1;
 #endif
-        int row=pick_list(m->title,names,count,initial,saved,depth==0,NULL);
+        int row=menu==LED_BRIGHTNESS_MENU?pick_led_level(initial,saved):
+            pick_list(m->title,names,count,initial,saved,depth==0,NULL);
         if(row<0 || (menu==WIFI_SETUP_MENU && count==2 && row==1)){
             if(!depth)return;
             depth--;

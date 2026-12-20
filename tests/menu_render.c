@@ -24,21 +24,15 @@ int main(int argc,char **argv)
     char pos[24];
     snprintf(pos,sizeof pos,"%d/%d",current+1,count);
     if(count>1)assert(u8g2_GetStrWidth(&panel,title)+u8g2_GetStrWidth(&panel,pos)<119);
-    if(count==1){
+    if(count==1 && saved>=0){
+        draw_level(&panel,title,atoi(names[0]),saved);
+    }else if(count==1){
         u8g2_ClearBuffer(&panel);
         u8g2_SetFont(&panel,u8g2_font_5x7_tf);
         u8g2_DrawStr(&panel,1,10,title);
         u8g2_DrawHLine(&panel,0,14,128);
-        if(saved>=0){
-            u8g2_DrawStr(&panel,1,62,"L Save       R Cancel");
-            u8g2_SetFont(&panel,u8g2_font_7x13B_tf);
-            u8g2_DrawStr(&panel,49,30,names[0]);
-            u8g2_DrawFrame(&panel,3,37,122,10);
-            u8g2_DrawBox(&panel,4,38,saved*120/100,8);
-        }else{
-            u8g2_SetFont(&panel,u8g2_font_7x13B_tf);
-            u8g2_DrawStr(&panel,(128-u8g2_GetStrWidth(&panel,names[0]))/2,40,names[0]);
-        }
+        u8g2_SetFont(&panel,u8g2_font_7x13B_tf);
+        u8g2_DrawStr(&panel,(128-u8g2_GetStrWidth(&panel,names[0]))/2,40,names[0]);
     }else draw_menu_list(&panel,title,names,count,current,saved,root);
     assert(fwrite(u8g2_GetBufferPtr(&panel),1,1024,stdout)==1024);
 }

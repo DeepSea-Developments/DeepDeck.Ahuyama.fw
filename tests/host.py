@@ -53,9 +53,13 @@ with tempfile.TemporaryDirectory() as tmp:
             '-I',str(wd),'-I',str(root/'components/ble/include'),
             str(root/'tests/forget.c'),'-o','forget')
         print(run('./forget'))
-        (wd/'brightness.inc').write_text(''.join(
+        levels=extract('components/menu/src/menu.c','#define BRIGHTNESS_LEVELS','#undef X')
+        levels=levels.split('#define X(pct)')[0]
+        levels+='#define X(pct) pct,\nstatic const uint8_t menu_brightness_values[]={BRIGHTNESS_LEVELS};\n#undef X\n'
+        (wd/'brightness.inc').write_text(levels+''.join(
             extract('components/menu/src/menu.c',signature+'\n{','\n}')
             for signature in (
+                'static int pick_led_level(int current,int saved)',
                 'static void brightness_feedback(const char *title,int value,bool saved)',
                 'static menu_ret menu_set_brightness(uint8_t percent)',
                 'static menu_ret menu_contrast(void)')))

@@ -24,8 +24,8 @@ static unsigned xTaskGetTickCount(void){return ticks;}
 #define pdMS_TO_TICKS(n) (n)
 #define heading(a,b) ((void)0)
 #define u8g2_SetFont(...) ((void)0)
-#define u8g2_DrawFrame(...) ((void)0)
-#define u8g2_DrawBox(...) ((void)0)
+#define draw_level(u,title,value,saved) do{assert((value)>=1 && (value)<=100);draws++;}while(0)
+#define xQueueReset(...) ((void)0)
 #define u8g2_SendBuffer(...) ((void)0)
 #define u8g2_DrawStr(a,x,y,text) do{assert(strlen(text)<sizeof last);strcpy(last,text);draws++;}while(0)
 static void oled_contrast_preview(int v){preview=v;}
@@ -47,6 +47,12 @@ static void reset(void){
     memset(input,0,sizeof input);
 }
 int main(void){
+    reset();input[0]=MENU_NEXT;input[1]=MENU_DOWN;input[2]=MENU_SELECT;
+    assert(pick_led_level(21,90)==22 && draws==3 && !published);
+    reset();input[0]=MENU_PREV;input[1]=MENU_UP;input[2]=MENU_SELECT;
+    assert(pick_led_level(1,2)==0 && draws==3 && !published);
+    reset();input[0]=MENU_DOWN;input[1]=MENU_HOME;
+    assert(pick_led_level(5,6)==-1 && !published);
     for(int i=90;i<=100;i+=10){
         reset();
         assert(menu_set_brightness(i)==mret_goto_main_menu && led==i);

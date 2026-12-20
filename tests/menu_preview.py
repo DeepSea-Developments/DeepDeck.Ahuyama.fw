@@ -20,11 +20,15 @@ names={
     'Wi-Fi':labels('m_wifi_array'),
     'Sign out all?':labels('m_forget_array'),
     'Bluetooth on':['Disconnect','Active A1B2C3','Saved 112233','Pair new','Turn off','Forget all','Back'],
-    'BT on / idle':['Reconnect','Saved A1B2C3','Pair new','Turn off','Forget all','Back'],
+    'BT on / idle':['Reconnect','Saved A1B2C3','Saved 112233','Pair new','Turn off','Forget all','Back'],
     'BT waiting':['Stop waiting','Saved A1B2C3','Waiting 112233','Pair new','Turn off','Forget all','Back'],
     'Bluetooth off':['Turn on','Back'],
     'Clear hosts?':['Cancel','Forget all'],
     'Active A1B2C3':['Disconnect','Forget device','Back'],
+    'Active 112233':['Disconnect','Forget device','Back'],
+    'Saved 112233':['Connect','Forget device','Back'],
+    'Saved A1B2C3':['Connect','Forget device','Back'],
+    'Waiting A1B2C3':['Connect','Forget device','Back'],
     'Waiting 112233':['Connect','Forget device','Back'],
     'Stop setup?':['Cancel','Use saved Wi-Fi'],
 }
@@ -41,15 +45,26 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(data)==1024 and any(data[:256]) and any(data[256:])
         frames[key]=base64.b64encode(data).decode()
     for title,items in names.items():
+        if title=='LED level':
+            for i,item in enumerate(items[:-1]):
+                for j,old in enumerate(items[:-1]):
+                    frame(f'{title}|{i}|{j}',title,[item],0,int(old.split()[0]))
+            continue
         for i in range(len(items)):
             frame(f'{title}|{i}|-1',title,items,i)
-            if title in ['LED level','LED effect','Timeout']:
+            if title in ['LED effect','Timeout']:
                 for j in range(len(items)-1):
                     frame(f'{title}|{i}|{j}',title,items,i,j)
     frame('full','Bluetooth on',['Disconnect','Active A1B2C3']+['Saved FFFFFF']*14+['Turn off','Forget all','Back'],16)
+    for label,title,first in [('phone','Bluetooth on','Disconnect'),('laptop','BT waiting','Stop waiting')]:
+        entries=[first,'Saved A1B2C3','Active 112233'] if label=='phone' else [first,'Waiting A1B2C3','Saved 112233']
+        names[label]=entries+names[title][3:]
+        for i in range(len(names[label])):
+            frame(f'{label}|{i}|-1',title,names[label],i)
     frame('empty','Bluetooth on',['Pair new','Turn off','Back'])
     for i in range(10,101,5):
-        frame('display'+str(i),'Display',[str(i)+'%'],0,i)
+        for saved in range(10,101,5):
+            frame(f'display{i}|{saved}','Display',[str(i)+'%'],0,saved)
     for i in range(1,101):
         frame('save'+str(i),'LED brightness',['Saved   '+str(i)+'%'])
         frame('oled'+str(i),'OLED brightness',['Saved   '+str(i)+'%'])
