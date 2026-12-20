@@ -1,5 +1,6 @@
 """Run Wi-Fi fault tests against a provisioned Ahuyama USB fixture only."""
 import argparse
+from release_version import FIXTURE_VERSION
 import http.client
 import ipaddress
 import json
@@ -32,7 +33,7 @@ def observe(port, command):
         assert not any(x in line for x in (b"Guru Meditation", b"Brownout", b"panic", b"assert failed"))
         if b"rst:0x" in line:
             boots += 1
-        if b"DD ready 0.6.2-b2T" in line:
+        if ("DD ready " + FIXTURE_VERSION).encode() in line:
             ready = True
         match = re.search(rb"DD WIFI ([A-Z_]+)(?: (-?\d+))?", line)
         if match:
@@ -57,7 +58,7 @@ def verify_http(address):
             response = client.getresponse()
             assert response.status == 200
             health = json.loads(response.read())
-            assert health["version"] == "0.6.2-b2T" and not health["unlocked"]
+            assert health["version"] == FIXTURE_VERSION and not health["unlocked"]
             return
         except (ConnectionError, TimeoutError):
             if attempt == 2:

@@ -1,6 +1,6 @@
-# Ahuyama verification · Phoenix beta 2
+# Ahuyama verification - Phoenix 0.7.0 RC1
 
-December 17, 2026 · Original ESP32 · Svelte editor · 128 × 64 yellow and blue OLED
+Original ESP32 with the embedded Svelte editor. Use the BIN checksum from manifest.json to identify the exact build.
 
 ## Checks to perform by hand
 
@@ -26,11 +26,28 @@ Start by downloading a full backup in **Device**. Use a spare layer and a blank 
 | 16 · LED idle | Enable a highlight, set dim earlier than off, and wait. Try a key, a knob and a gesture separately. | The pressed key fades back to the effect. Idle changes leave the saved brightness intact. Each first action wakes the lights and still runs. |
 | 17 · Volume and shortcuts | On a spare profile with factory defaults compare the Chrome and Media left knobs. Assign one macro to each knob, move the layer, then repeat. | Clockwise increases volume on both defaults. Both custom assignments survive the move. Pre-existing profiles keep their saved directions. |
 
-## Checks performed during development
+## RC1 engineering results
+
+These checks used an already provisioned dual-slot ESP32 with a 1,536,000-byte application slot. The board previously ran Academy on a legacy partition layout. This is not evidence of migration directly from stock v0.5.4.
+
+| Check | Result |
+| --- | --- |
+| Build | ESP-IDF 5.1.1 owner and isolated fixture images passed descriptor, digest, embedded editor, command marker and smaller-slot checks. The owner build has no fixture or Academy command interface. |
+| Software | Host tests passed with the ESP-IDF cJSON parser and sanitizers. Seven measured modules had 96.04 to 100 percent line coverage. This is selective coverage. Eight browser suites, type checks, QR decoding and the packaged editor build passed. The editor accepted the matching versions and rejected the previous beta. |
+| USB report loop | The fixture compared 68 keyboard reports in each of five conditions. All 340 matched, including expected releases and holding a key across a clockwise turn. This test bypasses Bluetooth and physical actuation. |
+| Peripheral failures | Repeated the report suite with display, gesture sensor and simultaneous I2C failures, then cleared the faults and repeated. Separately booted with all three fault masks and with none. All four boots reached the ready, hotspot and HTTP server markers. After clearing each mask the sensor failure counter stabilized and the settings menu responded. |
+| Recovery | Verified an encrypted full flash backup before writing. After the diagnostic runs, the settings partition was byte-identical. Reinstalled the prior Academy application, verified its checksum and received its training-mode handshake. |
+| Normal firmware | Flashed only the owner application. The image matched flash on write and again after boot. Settings were still byte-identical. Bootloader, partition table, OTA selectors, alternate application and adjacent web storage matched the pre-test snapshot. Both first boot and deliberate reboot reported 0.7.0-rc1, setup AP and HTTP server startup. This board had no configured LAN. These markers alone do not verify a wireless client connection. |
+| Archive safeguards | Rejected the fixture, previous Academy application, corrupt digest, wrong version, wrong chip, oversized application, altered embedded page and a fixture marker injected into the normal image. |
+| Open checks | Run the manual rows above on the normal image. Real wireless delivery, phone setup, visual behavior, detents, other layouts and operating systems, stock upgrades and extended daily use still require RC1 evidence. |
+
+## Historical beta 2 results
+
+The following results describe beta builds only. They are included for regression planning.
 
 The earlier three-batch run used a normal application with SHA-256 `71b10fa2514531b411eec3ff36ba390c331d04a978d46b0226247a5229cea7ef`. The local editor gzip has SHA-256 `b4b8f4e56922eccc3a691b3938cf734d84bcb170271fed83065b1b5a7cedcdd1`. Build metadata may change an image hash across environments.
 
-The results below cover the current build unless a row specifies an earlier run. The results combine simulated browser responses, production code compiled for a host computer and tests on one physical ESP32. A USB fixture injects specific events without requiring a person to press the keys. Those tests cannot establish the mechanical feel, actual hand tracking or the panel’s color boundary.
+The results below cover beta 2 unless a row specifies an earlier run. The results combine simulated browser responses, production code compiled for a host computer and tests on one physical ESP32. A USB fixture injects specific events without requiring a person to press the keys. Those tests cannot establish the mechanical feel, actual hand tracking or the panel’s color boundary.
 
 | Check | Method | Result |
 | --- | --- | --- |

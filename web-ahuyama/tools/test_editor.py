@@ -20,7 +20,7 @@ for i,name in enumerate(['Studio','Editing video','Numpad','Another layer']):
     layers[f'aa000{i}']=layer
 macros=[dict(name=n,keycode=500+i,key=[224,k,0]) for i,(n,k) in enumerate(zip(
     ['Copy','Paste','Cut','Save','Undo','Redo','Find','Switch','CustomMacro'],[6,25,27,22,29,28,9,43,10]))]
-status=dict(version='0.6.2-b2T',loginRequired=True,bluetooth=True,hotspot=False,
+status=dict(version=(ROOT.parent/'version.txt').read_text().strip(),loginRequired=True,bluetooth=True,hotspot=False,
             layers=len(layers),layer=1,revision=2,macros=len(macros),errors=0,profileBytes=4,network='Studio Wi-Fi',ip='192.168.1.14',
             rssi=-58,channel=6,wifiSetupMenu=True)
 effects={i:dict(mode=i,brightness=68,S=70,speed=128,color='#47dcff') for i in range(15) if i not in (6,7)}
@@ -236,6 +236,18 @@ def test():
                 assert not p.evaluate('''[...document.querySelectorAll('nav button,.mode,.cta,.neutral')].some(b=>b.clientWidth&&b.scrollWidth>b.clientWidth+2)'''), (name,w)
                 if w in (390,1366):shot(name+str(w))
         try:
+            expected=status['version']
+            try:
+                status['version']='0.6.2-b2'
+                p.goto(url)
+                p.locator('main').get_by_text('This editor requires Phoenix '+expected+' firmware.',exact=True).wait_for()
+                assert not writes and not p.locator('.pcb').count()
+                status['version']=expected+'T'
+                p.reload()
+                p.locator('.code input').wait_for()
+            finally:
+                status['version']=expected
+            print('PASS incompatible firmware refused, fixture recognized')
             p.goto(url)
             p.locator('.code input').wait_for()
             shot('login')

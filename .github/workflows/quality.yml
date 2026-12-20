@@ -78,9 +78,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: beta
+          - name: owner
             fixture: "OFF"
-          - name: beta-test
+          - name: fixture
             fixture: "ON"
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           source "$IDF_PATH/export.sh"
-          idf.py -DDEEPDECK_BENCH=${{ matrix.fixture }} -DPROJECT_VER=phoenix-${{ matrix.name }} build
+          idf.py -DDEEPDECK_BENCH=${{ matrix.fixture }} build
           {
             echo "### ${{ matrix.name }} at $GITHUB_SHA"
             echo '~~~'
@@ -103,3 +103,6 @@ jobs:
             echo '~~~'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           idf.py size
+      - name: Verify owner archive
+        if: matrix.name == 'owner'
+        run: python3 tests/package.py build/DeepDeck.bin build/rc

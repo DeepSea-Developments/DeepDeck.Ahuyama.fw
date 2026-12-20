@@ -3,13 +3,18 @@ import argparse, http.client, ipaddress
 import json, time, re, serial
 from serial.tools.list_ports import comports
 import portal
+from release_version import FIXTURE_VERSION
 if not __debug__: raise RuntimeError("Assertions required")
 args=argparse.ArgumentParser()
 args.add_argument("--port",required=True)
-args.add_argument("--ip",required=True)
+transport=args.add_mutually_exclusive_group(required=True)
+transport.add_argument("--ip")
+transport.add_argument("--usb-only",action="store_true",
+                       help="Check report generation and I2C fault isolation without joining Wi-Fi")
 cfg=args.parse_args()
-ip=ipaddress.IPv4Address(cfg.ip)
-assert ip.is_private and not ip.is_loopback and not ip.is_link_local
+if cfg.ip:
+    ip=ipaddress.IPv4Address(cfg.ip)
+    assert ip.is_private and not ip.is_loopback and not ip.is_link_local
 cookie=""
 def get(path, body=None, expected=200):
     client=http.client.HTTPConnection(str(ip),timeout=10)
@@ -26,13 +31,14 @@ def get(path, body=None, expected=200):
         return json.loads(response.read())
     finally:client.close()
 def state():return get('/api/proximity')
-assert get('/api/config')['FWVersion']=='0.6.2-b2T'
-assert not get('/api/health')['unlocked']
-get('/api/layers/layer_names',expected=403)
-get('/api/led/preview','{"mode":3}',expected=403)
-for endpoint in ('gestures','macros','layers/manage','undo','test'):
-    get('/api/'+endpoint,'{}',expected=403)
-get('/api/profile',expected=403)
+if cfg.ip:
+    assert get('/api/config')['FWVersion']==FIXTURE_VERSION
+    assert not get('/api/health')['unlocked']
+    get('/api/layers/layer_names',expected=403)
+    get('/api/led/preview','{"mode":3}',expected=403)
+    for endpoint in ('gestures','macros','layers/manage','undo','test'):
+        get('/api/'+endpoint,'{}',expected=403)
+    get('/api/profile',expected=403)
 assert any(p.device==cfg.port and p.vid==0x10c4 and p.pid==0xea60 for p in comports())
 port=serial.Serial(port=None,baudrate=115200,timeout=.15,write_timeout=.4)
 port.port=cfg.port
@@ -54,9 +60,36 @@ def command(cmd,ack):
 def check(n,expected):
     reports=command(f'DD SIM {n:02}',f'DD LOOPED {n:02}')
     assert [bytes([m,0,a,b])+bytes(26) for m,a,b in expected]==reports,(n,reports,expected)
+def reports_test():
+    for start,end,name in [(0,16,'matrix'),(16,21,'left knob'),(21,26,'right knob'),(26,32,'gestures')]:
+        for n in range(start,end):
+            check(n,[(0,n+4,0),(0,0,0)])
+            if n==0 and cfg.ip:
+                time.sleep(.25)
+                assert not state()['blanked']
+                print('PASS wake state on first simulated input')
+        print('PASS',name,end-start,'actions, expected press and release')
+    check(32,[(0,4,0),(0,4,20),(0,4,0),(0,0,0)])
+    print('PASS held key across left clockwise tap. 68 full 30-byte reports checked. BLE bypassed.')
+
 with port:
     command('DD PING','DD FIXTURE 1')
     print('USB fixture ready')
+    if cfg.usb_only:
+        reports_test()
+        # Test transfers use the isolated report queue even with a paired host.
+        try:
+            for mask in (1,2,3):
+                command(f'DD I2C {mask}',f'DD I2C {mask}')
+                time.sleep(2.2)
+                reports_test()
+                print('PASS report generation during I2C fault mask',mask)
+        finally:
+            command('DD I2C 0','DD I2C 0')
+        time.sleep(2.2)
+        reports_test()
+        print('PASS post-fault reports. Visual and sensor recovery need separate checks.')
+        raise SystemExit(0)
     port.write(b'DD PAIR\n')
     until=time.monotonic()+4
     while time.monotonic()<until:
@@ -100,16 +133,7 @@ with port:
         before=state()
         assert before['timeout']==4 and before['blanked'],before
         print('PASS idle blank state')
-        for start,end,name in [(0,16,'matrix'),(16,21,'left knob'),(21,26,'right knob'),(26,32,'gestures')]:
-            for n in range(start,end):
-                check(n,[(0,n+4,0),(0,0,0)])
-                if n==0:
-                    time.sleep(.25)
-                    assert not state()['blanked']
-                    print('PASS wake state on first simulated input')
-            print('PASS',name,end-start,'actions, expected press and release')
-        check(32,[(0,4,0),(0,4,20),(0,4,0),(0,0,0)])
-        print('PASS held key across left clockwise tap. 68 full 30-byte reports checked. BLE bypassed.')
+        reports_test()
     finally:
         assert not get('/api/lock','{}')['unlocked']
         get('/api/led',expected=403)

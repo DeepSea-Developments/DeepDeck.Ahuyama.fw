@@ -4,6 +4,14 @@
 # CMakeLists in this exact order for cmake to work correctly
 cmake_minimum_required(VERSION 3.5)
 
+# Keep the IDF image descriptor, health endpoint and embedded editor in sync.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" PROJECT_VER LIMIT_COUNT 1)
+if(DEEPDECK_BENCH)
+    string(APPEND PROJECT_VER "T")
+endif()
+add_compile_definitions(DD_FIRMWARE_VERSION="${PROJECT_VER}")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 add_compile_options(-Wno-error=missing-braces)

@@ -1,5 +1,7 @@
 # DeepDeck Ahuyama
 
+**Phoenix 0.7.0 RC1** is for supervised testing on the original ESP32. Read the [upgrade limits and acceptance checklist](docs/RC1.md) before installation.
+
 DeepDeck is an open-source 4×4 Bluetooth keyboard built around the original ESP32. It serves the Ahuyama editor over local Wi-Fi. Key mappings, text macros and lighting run on the deck even when the browser is closed.
 
 ![The Ahuyama editor showing a video editing layer, two knobs, gesture sensor, display and brightness controls](docs/ahuyama-home.jpg)

@@ -6,7 +6,7 @@ Run `python3 tests/host.py` on Ubuntu. The peripheral suite substitutes a fake I
 
 ## Isolated board procedure
 
-Use the temporary `beta-test` build from [the firmware test guide](../BETA2.md). Keep the normal image available for the final installation. These USB commands exist only during the fixture's 15-minute window. Use a 115200 baud terminal with LF endings. Do not record raw serial output, approval codes or cookies.
+Use the temporary `fixture` build from [the firmware test guide](../BETA2.md). Keep the normal image available for the final installation. These USB commands exist only during the fixture's 15-minute window. Use a 115200 baud terminal with LF endings. Do not record raw serial output, approval codes or cookies.
 
 1. Connect Bluetooth to a test host and confirm Wi-Fi. In an approved browser, check that `GET /api/health` reports both `oledOnline` and `gestureOnline` as true. In a private window, verify those fields are hidden and `GET /api/profile` returns 403.
 2. Send `DD I2C 1` for a simulated OLED timeout, `DD I2C 2` for a sensor missing acknowledgement, or `DD I2C 3` for both. The fixture echoes the command. Wait at least two seconds. Only the selected peripherals should report false. The fault is injected at the point of command submission while the mutex is held.

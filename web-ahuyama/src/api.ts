@@ -1,3 +1,4 @@
+import versionText from '../../version.txt?raw'
 import {currentEffect,payload,type Effect,type Bank,type Wake} from './lighting'
 import type {ResolvedLayer} from './share'
 import {waves, rows, knobActions, type Layer} from './deck'
@@ -49,9 +50,10 @@ export async function request<T>(path:string, method='GET', body?:unknown, revis
 
 export const pair=(code:string,remember:boolean)=>request('pair','POST',{code:Number(code),remember})
 export const signOut=()=>request('lock','POST',{})
+const firmwareVersion=versionText.trim()
 export async function health(){
   const h=await request<Health>('health')
-  if(!h.loginRequired || !/^0\.6\.2-b2T?$/.test(h.version))throw Error('This editor requires Phoenix 0.6.2-b2 firmware.')
+  if(!h.loginRequired || (h.version!==firmwareVersion && h.version!==firmwareVersion+'T'))throw Error('This editor requires Phoenix '+firmwareVersion+' firmware.')
   if(!h.unlocked)throw new Locked('Enter the Edit code shown on your DeepDeck.')
   if(!Number.isInteger(h.revision)||!Number.isInteger(h.layers)||h.layers<1||h.layers>10||
      !Number.isInteger(h.layer)||h.layer<0||h.layer>=h.layers)throw Error('Invalid deck status.')

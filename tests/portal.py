@@ -1,6 +1,7 @@
 """Read-only checks while joined to a DeepDeck setup hotspot. No redirects followed."""
 from http.client import HTTPConnection
 import gzip
+from release_version import VERSION, FIXTURE_VERSION
 import json
 import secrets
 import socket
@@ -75,7 +76,7 @@ def check():
     code,_,data = get('/api/health')
     assert code == 200, 'Join the DeepDeck setup hotspot first'
     status = json.loads(data)
-    assert status['version'] in ('0.6.2-b2','0.6.2-b2T') and not status['unlocked']
+    assert status['version'] in (VERSION, FIXTURE_VERSION) and not status['unlocked']
     code,_,page = get('/setup')
     assert code == 200 and b'DeepDeck' in gzip.decompress(page)
     assert get('/api/networks')[0] == 403

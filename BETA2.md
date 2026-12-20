@@ -1,12 +1,16 @@
-# Phoenix beta 2 development
+# Phoenix 0.7.0 RC1 development
 
 Build for the original ESP32 Ahuyama with ESP-IDF 5.1.1, the checked-in sdkconfig, dependencies.lock and original single-app partition table. First run `npm ci` and `npm run build` in `web-ahuyama`. The application embeds [the Svelte editor](web-ahuyama/README.md) at `/`. No SPIFFS, bootloader or partition update is needed on a compatible beta 1 bench deck.
 
 Run `python3 tests/host.py` with Ubuntu 24.04 and GCC 13. Use `DD_HOST_CJSON="$IDF_PATH/components/json/cJSON" python3 tests/host.py` to include JSON endpoint tests. CI pins that same parser revision. This extracts types and constants from the shipped headers, builds the production report and profile functions with GCC static analysis, and runs gcov, AddressSanitizer and UBSan with an in-memory flash adapter. It covers synthetic storage errors, 1,000 edit cycles, active-ID selection, duplicate actions, held keys and invalid mappings. Hardware scheduling and actual flash power loss require separate tests.
 
-Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` and check it with `python3 tests/image.py beta build/DeepDeck.bin`. Build a temporary fixture separately with `idf.py -B build-test -DDEEPDECK_BENCH=ON build`. Verify with `python3 tests/image.py beta-test build-test/DeepDeck.bin`. Only use that second image on an isolated development board. Its USB testing commands include session approval and synthetic keyboard input. Never distribute it. Release builds contain none of these commands.
+Build the normal application with `idf.py -B build -DDEEPDECK_BENCH=OFF build` and check it with `python3 tests/image.py owner build/DeepDeck.bin`. Build a temporary fixture separately with `idf.py -B build-test -DDEEPDECK_BENCH=ON build`. Verify with `python3 tests/image.py fixture build-test/DeepDeck.bin`. Only use that second image on an isolated development board. Its USB testing commands include session approval and synthetic keyboard input. Never distribute it. Release builds contain none of these commands.
 
 See the [verification matrices](TEST-MATRIX.md) for automated results and physical checks.
+
+The root version.txt supplies the ESP-IDF descriptor, API version and embedded editor gate. The isolated fixture appends T. Run `python3 tests/package.py build/DeepDeck.bin dist` to create the owner ZIP with checksums. Rebuild the editor before both applications if the version changes.
+
+For a deck without a configured network, run `python3 tests/board.py --port PORT --usb-only` with the isolated fixture. It sends 32 fixed actions and a held-key combination to a private queue under five conditions. This briefly simulates peripheral faults. Keep hands clear until the test completes. If interrupted, reboot into the normal image.
 
 ## Profile v4
 
