@@ -195,7 +195,7 @@ static void bench_task(void *unused)
             printf("DD STACK %u\n",rgb?(unsigned)uxTaskGetStackHighWaterMark(rgb):0u);
         }
         if(!strcmp(line,"DD BLE")){
-            disconnect_ble();printf("DD BLE %d\n",1);
+            printf("DD BLE %d\n",dd_host_pause());
         }
         if(strlen(line)==8 && !memcmp(line,"DD ID ",6) && line[6]>='0' && line[6]<='3' && line[7]>='0' && line[7]<='9'){
             unsigned id=10*(line[6]-'0')+line[7]-'0';
@@ -212,7 +212,7 @@ static void bench_task(void *unused)
             int current=state.connected?host_index(&state,state.active)+1:0;
             if(!strcmp(line,"DD HOSTS"))
                 printf("DD HOSTS %u %d %d\n",state.count,current,state.mode);
-            else printf("DD REJOIN %d\n",current && dd_host_wait(&state.active));
+            else printf("DD REJOIN %d\n",(current || state.mode==DD_PAUSED) && dd_host_wait(&state.active));
         }
         if(!strcmp(line,"DD BOOK") || !strcmp(line,"DD ABORT")){
             screensaver_wake();

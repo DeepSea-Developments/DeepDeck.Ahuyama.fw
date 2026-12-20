@@ -1,4 +1,4 @@
-# Phoenix 0.7.0 RC1 development
+# Phoenix 0.7.0 RC2 development
 
 Build for the original ESP32 Ahuyama with ESP-IDF 5.1.1, the checked-in sdkconfig, dependencies.lock and original single-app partition table. First run `npm ci` and `npm run build` in `web-ahuyama`. The application embeds [the Svelte editor](web-ahuyama/README.md) at `/`. No SPIFFS, bootloader or partition update is needed on a compatible beta 1 bench deck.
 
@@ -11,6 +11,8 @@ See the [verification matrices](TEST-MATRIX.md) for automated results and physic
 The root version.txt supplies the ESP-IDF descriptor, API version and embedded editor gate. The isolated fixture appends T. Run `python3 tests/package.py build/DeepDeck.bin dist` to create the owner ZIP with checksums. Rebuild the editor before both applications if the version changes.
 
 For a deck without a configured network, run `python3 tests/board.py --port PORT --usb-only` with the isolated fixture. It sends 32 fixed actions and a held-key combination to a private queue under five conditions. This briefly simulates peripheral faults. Keep hands clear until the test completes. If interrupted, reboot into the normal image.
+
+To test manual disconnection on a paired fixture, run `python3 tests/ble_pause.py --port PORT`. Keep the host nearby with Bluetooth enabled. The script requests a temporary pause, checks the roster for twelve seconds, then requests the same host again. Verify input separately after reconnect. Never use a real pairing to automate a destructive forget test.
 
 ## Profile v4
 

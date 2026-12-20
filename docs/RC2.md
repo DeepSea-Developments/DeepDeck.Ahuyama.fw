@@ -1,4 +1,4 @@
-# DeepDeck Phoenix 0.7.0 RC1
+# DeepDeck Phoenix 0.7.0 RC2
 
 This internal release candidate targets Ahuyama on the original ESP32. The ZIP includes one application with its offline editor. Bluetooth keyboard input is enabled after installation. Academy training mode is unavailable on this build. Keep hands clear during startup and use a blank document for shortcuts.
 
@@ -11,9 +11,17 @@ This internal release candidate targets Ahuyama on the original ESP32. The ZIP i
 
 ## First boot
 
-Confirm 0.7.0-rc1 in Device info or the health API. Hold both knobs for settings. Turn and press the left to select, and press the right to go back. Use Wi-Fi setup on a trusted network, scan the OLED, then use the Edit code. If the setup window fails, open http://192.168.4.1/setup while connected to the hotspot. After joining your LAN use the IP on the display if the local name fails. The editor uses plain HTTP.
+Confirm 0.7.0-rc2 in Device info or the health API. Hold both knobs for settings. Turn and press the left to select, and press the right to go back. Use Wi-Fi setup on a trusted network, scan the OLED, then use the Edit code. If the setup window fails, open http://192.168.4.1/setup while connected to the hotspot. After joining your LAN use the IP on the display if the local name fails. The editor uses plain HTTP.
 
 Back up before editing. Check layer names, macro counts, mappings and saved lighting. Profile imports accept v1 through v4 and export v4. Profiles can contain private macro text. They exclude Bluetooth bonds, network credentials, browser approvals and artwork.
+
+## Disconnecting and forgetting Bluetooth hosts
+
+**Disconnect BLE** pauses reconnection until you choose **Reconnect BLE**, switch hosts, start pairing or reboot. Accidental link loss still allows automatic reconnection. Use Disconnect to take a break without removing any pairing.
+
+**Forget host** deletes the deck's copy of a pairing. **Forget all hosts** clears all Bluetooth pairings on the deck. After the last removal the deck waits for explicit pairing, including after a restart. On Windows, open Settings > Bluetooth & devices, remove the old DeepDeck entry, then choose **Bluetooth > Pair new** on the deck and add it again in Windows. The deck cannot clear the computer's saved keys. **Forget browsers** affects editor approvals separately.
+
+USB-powered boards no longer expose a simulated battery. Some hosts cache the old Bluetooth service list. Recheck after reconnecting before taking any further steps.
 
 ## Acceptance
 

@@ -31,7 +31,7 @@ manifest = {
 files = {
     name + '.bin': image,
     'manifest.json': (json.dumps(manifest, indent=2) + '\n').encode(),
-    'README.md': (root / 'docs/RC1.md').read_bytes(),
+    'README.md': (root / 'docs/RC2.md').read_bytes(),
     'TEST-MATRIX.md': (root / 'TEST-MATRIX.md').read_bytes(),
 }
 files['SHA256SUMS'] = ''.join(

@@ -25,6 +25,25 @@ int main(void) {
     assert(s.mode==DD_AUTO && s.connected && host_index(&s,b)==0);
     host_removed(&s,b);
     assert(!s.connected && !s.count);
+    assert(s.mode==DD_PAUSED && !host_allowed(&s,b,70000));
+    assert(host_wait(&s,NULL,80000));
+    assert(host_allowed(&s,b,80001));
+    assert(!host_allowed(&s,b,140000) && s.mode==DD_PAUSED);
+    assert(host_wait(&s,NULL,150000));
+    host_connected(&s,b);
+    host_pause(&s);
+    s.connected=false;
+    assert(!host_allowed(&s,b,999999) && !host_allowed(&s,c,999999));
+    assert(host_wait(&s,&b,UINT32_MAX-5));
+    assert(host_allowed(&s,b,10) && !host_allowed(&s,c,10));
+    host_cancel(&s);
+    assert(!host_allowed(&s,b,11));
+    assert(host_wait(&s,&b,20));
+    host_connected(&s,b);
+    s.connected=false; // accidental link loss still reconnects
+    assert(host_allowed(&s,b,22) && s.mode==DD_AUTO);
+    host_removed(&s,b);
+    puts("Manual disconnect, explicit resume, last-host removal and cancel PASS");
     for (int i=0;i<DD_HOSTS;i++) host_connected(&s,(dd_peer){{i+10}});
     assert(!host_wait(&s,NULL,0));
     assert(!host_allowed(&s,c,0));

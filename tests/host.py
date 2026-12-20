@@ -48,6 +48,20 @@ with tempfile.TemporaryDirectory() as tmp:
         run('gcc','-std=c11','-Wall','-Werror','-fsanitize=address,undefined','-no-pie',
             str(root/'tests/hosts.c'),'-o','hosts')
         print(run('./hosts'))
+        (wd/'esp_timer.h').touch()
+        run('gcc','-std=c11','-Wall','-Werror','-fsanitize=address,undefined','-no-pie',
+            '-I',str(wd),'-I',str(root/'components/ble/include'),
+            str(root/'tests/forget.c'),'-o','forget')
+        print(run('./forget'))
+        (wd/'brightness.inc').write_text(''.join(
+            extract('components/menu/src/menu.c',signature+'\n{','\n}')
+            for signature in (
+                'static void brightness_feedback(const char *title,int value,bool saved)',
+                'static menu_ret menu_set_brightness(uint8_t percent)',
+                'static menu_ret menu_contrast(void)')))
+        run('gcc','-std=c11','-Wall','-Werror','-fsanitize=address,undefined','-no-pie',
+            '-I',str(wd),str(root/'tests/brightness.c'),'-o','brightness')
+        print(run('./brightness'))
         run('gcc','-std=c11','-g','-O0','-no-pie','-Wall','-Werror','-Wno-unused-function',
             '-fsanitize=address,undefined','-fno-sanitize-recover=all',
             '-I',str(wd),'-I',str(root/'main'),str(root/'tests/mouse.c'),'-o','mouse')

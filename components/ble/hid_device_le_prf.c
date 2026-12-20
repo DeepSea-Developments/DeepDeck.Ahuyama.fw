@@ -181,6 +181,7 @@ static const uint8_t hidReportMap[] = {
 		0xC0,            // End Collection
 		};
 
+#ifdef BATT_STAT
 /// Battery Service Attributes Indexes
 enum {
 	BAS_IDX_SVC,
@@ -194,7 +195,7 @@ enum {
 };
 
 static uint16_t battery_table[BAS_IDX_NB];
-
+#endif
 #define HI_UINT16(a) (((a) >> 8) & 0xFF)
 #define LO_UINT16(a) ((a) & 0xFF)
 #define PROFILE_NUM            1
@@ -224,9 +225,10 @@ static const uint8_t hidInfo[HID_INFORMATION_LEN] = { LO_UINT16(0x0111),
 		HID_KBD_FLAGS                                     // Flags
 		};
 
+#ifdef BATT_STAT
 // HID External Report Reference Descriptor
 static uint16_t hidExtReportRefDesc = ESP_GATT_UUID_BATTERY_LEVEL;
-
+#endif
 // HID Report Reference characteristic descriptor, mouse input
 static uint8_t hidReportRefMouseIn[HID_REPORT_REF_LEN] = { HID_RPT_ID_MOUSE_IN,
 		HID_REPORT_TYPE_INPUT };
@@ -272,8 +274,10 @@ static const uint16_t hid_proto_mode_uuid = ESP_GATT_UUID_HID_PROTO_MODE;
 static const uint16_t hid_kb_input_uuid = ESP_GATT_UUID_HID_BT_KB_INPUT;
 static const uint16_t hid_kb_output_uuid = ESP_GATT_UUID_HID_BT_KB_OUTPUT;
 static const uint16_t hid_mouse_input_uuid = ESP_GATT_UUID_HID_BT_MOUSE_INPUT;
+#ifdef BATT_STAT
 static const uint16_t hid_repot_map_ext_desc_uuid =
 		ESP_GATT_UUID_EXT_RPT_REF_DESCR;
+#endif
 static const uint16_t hid_report_ref_descr_uuid = ESP_GATT_UUID_RPT_REF_DESCR;
 ///the propoty definition
 static const uint8_t char_prop_read = ESP_GATT_CHAR_PROP_BIT_READ;
@@ -283,6 +287,7 @@ static const uint8_t char_prop_read_write = ESP_GATT_CHAR_PROP_BIT_WRITE
 static const uint8_t char_prop_read_notify = ESP_GATT_CHAR_PROP_BIT_READ
 		| ESP_GATT_CHAR_PROP_BIT_NOTIFY;
 
+#ifdef BATT_STAT
 /// battary Service
 static const uint16_t battary_svc = ESP_GATT_UUID_BATTERY_SERVICE_SVC;
 
@@ -290,7 +295,7 @@ static const uint16_t bat_lev_uuid = ESP_GATT_UUID_BATTERY_LEVEL;
 static const uint8_t bat_lev_ccc[2] = { 0x00, 0x00 };
 static const uint16_t char_format_uuid = ESP_GATT_UUID_CHAR_PRESENT_FORMAT;
 
-static uint8_t battary_lev = 50;
+static uint8_t battary_lev;
 /// Full HRS Database Description - Used to add attributes into the database
 static const esp_gatts_attr_db_t bas_att_db[BAS_IDX_NB] = {
 // Battary Service Declaration
@@ -321,7 +326,31 @@ static const esp_gatts_attr_db_t bas_att_db[BAS_IDX_NB] = {
 				] = { { ESP_GATT_AUTO_RSP }, { ESP_UUID_LEN_16,
 						(uint8_t *) &char_format_uuid, ESP_GATT_PERM_READ,
 						sizeof(struct prf_char_pres_fmt), 0, NULL } }, };
-
+#define COMPANION_UUID battary_svc
+#define COMPANION_DB bas_att_db
+#else
+// Keep all existing HID and CCCD handles stable for bonded hosts. The
+// USB board uses the five preceding attributes for Device Information.
+static const uint16_t info_svc=ESP_GATT_UUID_DEVICE_INFO_SVC;
+static const uint16_t model_uuid=ESP_GATT_UUID_MODEL_NUMBER_STR;
+static const uint16_t maker_uuid=ESP_GATT_UUID_MANU_NAME;
+static const uint16_t description_uuid=ESP_GATT_UUID_CHAR_DESCRIPTION;
+static const char model[]="DeepDeck Ahuyama", maker[]="DeepSea Developments";
+static const char report_description[]="DeepDeck HID reports";
+#define INFO_ATTR(uuid, data, size) {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, \
+    (uint8_t *)&(uuid), ESP_GATT_PERM_READ, (size), (size), (uint8_t *)&(data)}}
+static const esp_gatts_attr_db_t info_db[]={
+    INFO_ATTR(primary_service_uuid,info_svc,sizeof info_svc),
+    INFO_ATTR(character_declaration_uuid,char_prop_read,CHAR_DECLARATION_SIZE),
+    INFO_ATTR(model_uuid,model,sizeof model-1),
+    INFO_ATTR(character_declaration_uuid,char_prop_read,CHAR_DECLARATION_SIZE),
+    INFO_ATTR(maker_uuid,maker,sizeof maker-1),
+};
+#define COMPANION_UUID info_svc
+#define COMPANION_DB info_db
+#endif
+#define COMPANION_COUNT (sizeof COMPANION_DB/sizeof COMPANION_DB[0])
+_Static_assert(COMPANION_COUNT==5,"Preserve HID attribute handles");
 /// Full Hid device Database Description - Used to add attributes into the database
 static esp_gatts_attr_db_t hidd_le_gatt_db[HIDD_LE_IDX_NB] = {
 		// HID Service Declaration
@@ -331,12 +360,11 @@ static esp_gatts_attr_db_t hidd_le_gatt_db[HIDD_LE_IDX_NB] = {
 						ESP_GATT_PERM_READ_ENCRYPTED, sizeof(uint16_t),
 						sizeof(hid_le_svc), (uint8_t *) &hid_le_svc } },
 
-		// HID Service Declaration
+		// Include the companion service
 		[HIDD_LE_IDX_INCL_SVC] = { { ESP_GATT_AUTO_RSP }, { ESP_UUID_LEN_16,
 				(uint8_t *) &include_service_uuid, ESP_GATT_PERM_READ,
 				sizeof(esp_gatts_incl_svc_desc_t),
 				sizeof(esp_gatts_incl_svc_desc_t), (uint8_t *) &incl_svc } },
-
 		// HID Information Characteristic Declaration
 		[HIDD_LE_IDX_HID_INFO_CHAR] = { { ESP_GATT_AUTO_RSP }, {
 				ESP_UUID_LEN_16, (uint8_t *) &character_declaration_uuid,
@@ -374,12 +402,17 @@ static esp_gatts_attr_db_t hidd_le_gatt_db[HIDD_LE_IDX_NB] = {
 				HIDD_LE_REPORT_MAP_MAX_LEN, sizeof(hidReportMap),
 				(uint8_t *) &hidReportMap } },
 
+#ifdef BATT_STAT
 		// Report Map Characteristic - External Report Reference Descriptor
 		[HIDD_LE_IDX_REPORT_MAP_EXT_REP_REF] = { { ESP_GATT_AUTO_RSP }, {
 				ESP_UUID_LEN_16, (uint8_t *) &hid_repot_map_ext_desc_uuid,
 				ESP_GATT_PERM_READ, sizeof(uint16_t), sizeof(uint16_t),
 				(uint8_t *) &hidExtReportRefDesc } },
-
+#else
+        [HIDD_LE_IDX_REPORT_MAP_EXT_REP_REF] =
+            INFO_ATTR(description_uuid,report_description,sizeof report_description-1),
+#undef INFO_ATTR
+#endif
 		// Protocol Mode Characteristic Declaration
 		[HIDD_LE_IDX_PROTO_MODE_CHAR] = { { ESP_GATT_AUTO_RSP }, {
 				ESP_UUID_LEN_16, (uint8_t *) &character_declaration_uuid,
@@ -627,21 +660,17 @@ void esp_hidd_prf_cb_hdl(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if,
 		break;
 	}
 	case ESP_GATTS_CREAT_ATTR_TAB_EVT: {
-		if (param->add_attr_tab.num_handle == BAS_IDX_NB
-				&& param->add_attr_tab.svc_uuid.uuid.uuid16
-						== ESP_GATT_UUID_BATTERY_SERVICE_SVC
-				&& param->add_attr_tab.status == ESP_GATT_OK) {
-			incl_svc.start_hdl = param->add_attr_tab.handles[BAS_IDX_SVC];
-			incl_svc.end_hdl = incl_svc.start_hdl + BAS_IDX_NB - 1;
-			ESP_LOGI(HID_LE_PRF_TAG,
-					"%s(), start added the hid service to the stack database. incl_handle = %d",
-					__func__, incl_svc.start_hdl);
-			esp_ble_gatts_create_attr_tab(hidd_le_gatt_db, gatts_if,
-					HIDD_LE_IDX_NB, 0);
-			memcpy(battery_table, param->add_attr_tab.handles, sizeof(battery_table));
-		}
-		if (param->add_attr_tab.num_handle == HIDD_LE_IDX_NB
-				&& param->add_attr_tab.status == ESP_GATT_OK) {
+        if(param->add_attr_tab.status!=ESP_GATT_OK || !param->add_attr_tab.num_handle)break;
+        if(param->add_attr_tab.num_handle==COMPANION_COUNT &&
+           param->add_attr_tab.svc_uuid.uuid.uuid16==COMPANION_UUID){
+            incl_svc.start_hdl=param->add_attr_tab.handles[0];
+            incl_svc.end_hdl=param->add_attr_tab.handles[COMPANION_COUNT-1];
+#ifdef BATT_STAT
+            memcpy(battery_table,param->add_attr_tab.handles,sizeof battery_table);
+#endif
+            esp_ble_gatts_create_attr_tab(hidd_le_gatt_db,gatts_if,HIDD_LE_IDX_NB,0);
+        }
+        if (param->add_attr_tab.num_handle == HIDD_LE_IDX_NB) {
 			memcpy(hidd_le_env.hidd_inst.att_tbl, param->add_attr_tab.handles,
 					HIDD_LE_IDX_NB * sizeof(uint16_t));
 			ESP_LOGI(HID_LE_PRF_TAG, "hid svc handle = %x",
@@ -661,10 +690,10 @@ void esp_hidd_prf_cb_hdl(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if,
 }
 
 void hidd_le_create_service(esp_gatt_if_t gatts_if) {
-	/* Here should added the battery service first, because the hid service should include the battery service.
-	 After finish to added the battery service then can added the hid service. */
-	esp_ble_gatts_create_attr_tab(bas_att_db, gatts_if, BAS_IDX_NB, 0);
-
+#ifdef BATT_STAT
+    battary_lev=get_battery_level();
+#endif
+    esp_ble_gatts_create_attr_tab(COMPANION_DB,gatts_if,COMPANION_COUNT,0);
 }
 
 void hidd_le_init(void) {

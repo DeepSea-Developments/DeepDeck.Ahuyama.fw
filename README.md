@@ -1,6 +1,6 @@
 # DeepDeck Ahuyama
 
-**Phoenix 0.7.0 RC1** is for supervised testing on the original ESP32. Read the [upgrade limits and acceptance checklist](docs/RC1.md) before installation.
+**Phoenix 0.7.0 RC2** is for supervised testing on the original ESP32. Read the [upgrade limits and acceptance checklist](docs/RC2.md) before installation.
 
 DeepDeck is an open-source 4×4 Bluetooth keyboard built around the original ESP32. It serves the Ahuyama editor over local Wi-Fi. Key mappings, text macros and lighting run on the deck even when the browser is closed.
 
@@ -16,6 +16,14 @@ DeepDeck is an open-source 4×4 Bluetooth keyboard built around the original ESP
 4. **For first use**, open **Wi-Fi setup → Start setup** or **Show setup QR**. Scan the OLED code or use the Wi-Fi name and password on the screen. Stay connected when your phone reports no internet. If the setup window doesn't appear, open [192.168.4.1/setup](http://192.168.4.1/setup).
 5. **Approve the browser** by pressing the left knob on the QR screen or selecting **Edit code** in the menu. Enter the six digits within two minutes. Use a trusted network because local HTTP is unencrypted.
 6. **Choose a network** in **Device → Manage networks**. Test a password-protected 2.4 GHz network. Reopen the editor at the new address after the switch. The menu’s **Stop setup** returns to a saved network. A failed test leaves the last working credentials intact.
+
+## Disconnecting and forgetting Bluetooth hosts
+
+**Disconnect BLE** pauses reconnection until you choose **Reconnect BLE**, switch hosts, start pairing or reboot. Accidental link loss still allows automatic reconnection. Use Disconnect to take a break without removing any pairing.
+
+**Forget host** deletes the deck's copy of a pairing. **Forget all hosts** clears all Bluetooth pairings on the deck. After the last removal the deck waits for explicit pairing, including after a restart. On Windows, open Settings > Bluetooth & devices, remove the old DeepDeck entry, then choose **Bluetooth > Pair new** on the deck and add it again in Windows. The deck cannot clear the computer's saved keys. **Forget browsers** affects editor approvals separately.
+
+USB-powered boards no longer expose a simulated battery. Some hosts cache the old Bluetooth service list. Recheck after reconnecting before taking any further steps.
 
 ## Where to find things
 

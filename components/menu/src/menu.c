@@ -113,12 +113,7 @@ char menu_subtitles[menu_num][MENU_CHAR_NUM] =
 };
 
 // --------------------Main Menu!-------------------------------
-static menu_ret menu_disconnect_ble(void)
-{
-    extern void disconnect_ble(void);
-    disconnect_ble();
-    return mret_exit;
-}
+static menu_ret menu_disconnect_ble(void);
 static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
 static menu_ret menu_setup_wifi(void);
 static menu_ret menu_stop_wifi(void);
@@ -140,7 +135,7 @@ char menu_main_description[7][MENU_CHAR_NUM] =
         "LED configuration",
         "LED brightness",
         "Screensaver",
-        "DancingBerlin",
+        "Dancing Berlin",
         //"Go to Sleep",
         "Exit",
         "Disconnect BLE", "Edit code"};
@@ -375,6 +370,22 @@ static void message(const char *text)
     while(xTaskGetTickCount()-start<pdMS_TO_TICKS(1900) && next_event()==MENU_NONE){}
 }
 
+static void brightness_feedback(const char *title,int value,bool saved)
+{
+    heading(title,saved?"Returning to menu":"Press to return");
+    char text[20];
+    if(saved)snprintf(text,sizeof text,"Saved   %d%%",value);
+    else strcpy(text,"Save failed");
+    u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
+    u8g2_DrawStr(&u8g2,(128-u8g2_GetStrWidth(&u8g2,text))/2,40,text);
+    u8g2_SendBuffer(&u8g2);
+    TickType_t start=xTaskGetTickCount();
+    while(!leaving && (!saved || xTaskGetTickCount()-start<pdMS_TO_TICKS(1100))){
+        menu_event_t e=next_event();
+        if(e==MENU_SELECT || e==MENU_HOME)break;
+    }
+}
+
 static void wait_for_host(const dd_peer *host)
 {
     if(!dd_host_wait(host)){message("Cannot start");return;}
@@ -382,6 +393,11 @@ static void wait_for_host(const dd_peer *host)
     uint32_t last=0;
     while(!leaving){
         dd_hosts_read(&state);
+        if(state.mode==DD_PAUSED){
+            dd_host_cancel();
+            message("Paused - try Pair new");
+            return;
+        }
         if(state.mode==DD_AUTO){
             message(state.connected?"Connected":"Timed out");
             return;
@@ -400,6 +416,17 @@ static void wait_for_host(const dd_peer *host)
         if(e==MENU_HOME || e==MENU_SELECT)break;
     }
     dd_host_cancel();
+}
+
+static menu_ret menu_disconnect_ble(void)
+{
+    dd_hosts state;
+    dd_hosts_read(&state);
+    if(!state.connected && state.mode==DD_PAUSED){
+        if(!state.count)wait_for_host(NULL);
+        else wait_for_host(host_index(&state,state.active)>=0?&state.active:&state.hosts[0]);
+    }else message(dd_host_pause()?"Paused - pairing kept":"Could not disconnect");
+    return mret_none;
 }
 
 static void host_label(char *text,dd_peer peer,bool connected)
@@ -424,7 +451,7 @@ static void bluetooth_menu(void)
         }
         items[s.count+1]=s.count?"Forget all hosts":"No saved hosts";
         items[s.count+2]="Back";
-        int choice=pick_item("Bluetooth",items,s.count+3,0);
+        int choice=pick_item(s.mode==DD_PAUSED?"Bluetooth paused":"Bluetooth",items,s.count+3,0);
         if(choice<0 || choice==s.count+2)return;
         if(!choice){
             if(s.count<DD_HOSTS)wait_for_host(NULL);
@@ -440,7 +467,8 @@ static void bluetooth_menu(void)
             if(!op){
                 if(active){
                     dd_hosts current;dd_hosts_read(&current);
-                    if(current.connected && same_host(peer,current.active))disconnect_ble();
+                    if(current.connected && same_host(peer,current.active))
+                        message(dd_host_pause()?"Paused - pairing kept":"Could not disconnect");
                 }else wait_for_host(&peer);
                 continue;
             }
@@ -460,7 +488,13 @@ static void bluetooth_menu(void)
             }
             if(host_index(&check,selected)>=0){ok=false;break;}
         }
-        message(ok?"Forgot - unpair on host":"Check saved hosts");
+        if(!ok){message("Check saved hosts");continue;}
+        heading("Host forgotten","Press to return");
+        u8g2_DrawStr(&u8g2,1,25,"Remove DeepDeck from");
+        u8g2_DrawStr(&u8g2,1,37,"Bluetooth on your PC,");
+        u8g2_DrawStr(&u8g2,1,49,"then choose Pair new.");
+        u8g2_SendBuffer(&u8g2);
+        while(next_event()==MENU_NONE){}
     }
 }
 
@@ -521,12 +555,9 @@ static menu_ret menu_contrast(void)
         for(int j=0;j<250 && e==MENU_NONE;j++)e=next_event();
         if(e==MENU_HOME)break;
         if(e==MENU_SELECT){
-            if(profile_display_save_contrast(value)!=ESP_OK){
-                heading("OLED brightness","Press to return");
-                u8g2_DrawStr(&u8g2,3,35,"Could not save");
-                u8g2_SendBuffer(&u8g2);
-                while(next_event()==MENU_NONE){}
-            }
+            bool saved=profile_display_save_contrast(value)==ESP_OK;
+            oled_contrast_preview(0);
+            brightness_feedback("OLED brightness",value,saved);
             break;
         }
         if(e!=MENU_NONE)value+=e==MENU_DOWN?5:e==MENU_UP?-5:e==MENU_NEXT?20:-20;
@@ -561,7 +592,7 @@ static void info_menu(void)
         if(page==0){
             dd_hosts state;dd_hosts_read(&state);
             if(state.connected)host_label(first,state.active,true);
-            else strcpy(first,"Disconnected");
+            else strcpy(first,state.mode==DD_PAUSED?"Paused":"Disconnected");
             snprintf(second,sizeof second,"%u saved hosts",state.count);
             strcpy(third,"DeepDeck");
         }else if(page==1){
@@ -612,6 +643,13 @@ void menu_screen(void)
             if(count>=32)return;
             names[count]=m->menu_item_array[count].description;
             count++;
+        }
+        if(menu==MAIN_MENU){
+            dd_hosts state;dd_hosts_read(&state);
+            for(unsigned i=0;i<count;i++)
+                if(m->menu_item_array[i].function_pointer==menu_disconnect_ble)
+                    names[i]=state.mode==DD_PAUSED?(state.count?"Reconnect BLE":"Pair Bluetooth"):
+                             state.connected?"Disconnect BLE":"Pause Bluetooth";
         }
         if (menu==WIFI_SETUP_MENU) {
             if (dd_setup_active()) names[1]="Show setup QR";
@@ -799,21 +837,15 @@ static menu_ret menu_set_brightness(uint8_t percent)
 {
   rgb_mode_t led_mode;
 
+  uint32_t revision=profile_revision();
   rgb_mode_defaults(&led_mode);
   nvs_load_led_mode(&led_mode);
 
   led_mode.brightness = percent;
-
-  if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
-  rgb_publish(&led_mode, false);
-
-  ESP_LOGI("MENU_LED", "brightness set to %d%%", percent);
-
-  /* Stay on this menu rather than returning to the top. The LEDs change as
-     soon as the queue is read, so with this many levels the useful thing is to
-     step through them and watch, not to walk back in for each one. "Back"
-     leaves. */
-  return mret_none;
+  bool saved=profile_led_at(led_mode,revision)==ESP_OK;
+  if(saved)rgb_publish(&led_mode,false);
+  brightness_feedback("LED brightness",percent,saved);
+  return saved?mret_goto_main_menu:mret_none;
 }
 
 /* Closest listed value, so a brightness set over the API to something that is

@@ -20,6 +20,10 @@ assert image[48:80].split(b'\0')[0]==version
 assert image[80:112].split(b'\0')[0]==b'DeepDeck'
 assert version+b'\0' in image[288:]
 assert b'DDA1 SAFE' not in image
+# Standard USB-powered builds keep the Device Information and HID slots.
+# Changing these silently can break the report handles cached by old hosts.
+for label in (b'DeepDeck Ahuyama', b'DeepSea Developments', b'DeepDeck HID reports'):
+    assert label+bytes(1) in image, label
 for marker in [b'DD BOOK',b'DD ABORT',b'DD WORD ',b'DD HOSTS ',b'DD REJOIN ',b'DD MENU ',b'DD BACK ',b'DD CODE ',b'DD PAIR',b'DD LINK REQUEST',b'DD NEXT',b'DD FIXTURE 1',b'DD RUN ',b'DD SIM ',b'DD ID ',b'DD BLE ',b'DD FORGET',b'DD FORGOT ',b'DD FRAME ',b'DD HOTSPOT ',b'DD AP\0',b'DD NOIP',b'DD REJECT',b'DD NET TEST',b'DD WIFI DROPPED',b'DD I2C ',b'DD I2CBOOT ',b'DD LIGHT ',b'DD STACK ',b'DD WAVE ',b'DD SENSOR ']:
     assert (marker in image)==fixture,marker
 assert b'DD USB setup' not in image

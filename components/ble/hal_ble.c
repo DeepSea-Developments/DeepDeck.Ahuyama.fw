@@ -23,6 +23,7 @@
 
 #include "hal_ble.h"
 #include "input_gate.h"
+#include "nvs.h"
 
 #define LOG_TAG "hal_ble"
 #define MAX_MTU 517 // Max possible mtu size
@@ -95,6 +96,13 @@ static esp_ble_adv_params_t hidd_adv_params = { .adv_int_min = 0x20,
 		.channel_map = ADV_CHNL_ALL, .adv_filter_policy =
 				ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY, };
 
+static esp_err_t start_if_enabled(void){
+    dd_hosts s;
+    dd_hosts_read(&s);
+    if(s.mode==DD_PAUSED || s.connected)return ESP_OK;
+    return esp_ble_gap_start_advertising(&hidd_adv_params);
+}
+
 ///@brief Is Keyboard interface active?
 uint8_t activateKeyboard = 0;
 ///@brief Is Mouse interface active?
@@ -138,7 +146,7 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 		sec_conn = false;
         dd_request_release();
 		ESP_LOGI(LOG_TAG, "ESP_HIDD_EVENT_BLE_DISCONNECT");
-		esp_ble_gap_start_advertising(&hidd_adv_params);
+		start_if_enabled();
 		break;
 	case ESP_HIDD_EVENT_BLE_VENDOR_REPORT_WRITE_EVT:
 		ESP_LOGI(LOG_TAG, "%s, ESP_HIDD_EVENT_BLE_VENDOR_REPORT_WRITE_EVT",
@@ -156,8 +164,15 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 static void gap_event_handler(esp_gap_ble_cb_event_t event,
 		esp_ble_gap_cb_param_t *param) {
 	switch (event) {
-	case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
-		esp_ble_gap_start_advertising(&hidd_adv_params);
+	case ESP_GAP_BLE_ADV_START_COMPLETE_EVT: {
+        // A local pause may race an asynchronous advertising request.
+        dd_hosts s;
+        dd_hosts_read(&s);
+        if(s.mode==DD_PAUSED)esp_ble_gap_stop_advertising();
+        break;
+    }
+    case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
+		start_if_enabled();
 		break;
     case ESP_GAP_BLE_REMOVE_BOND_DEV_COMPLETE_EVT:
         if(param->remove_bond_dev_cmpl.status==ESP_BT_STATUS_SUCCESS){
@@ -176,6 +191,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
         portENTER_CRITICAL(&hosts_mux);
         sec_conn=param->ble_security.auth_cmpl.success && host_allowed(&peers,to_peer(addr),host_now());
         if(sec_conn)host_connected(&peers,to_peer(addr));
+        else if(peers.mode==DD_PAIR && peers.resume_paused)host_pause(&peers);
         portEXIT_CRITICAL(&hosts_mux);
         if(!sec_conn)esp_ble_gap_disconnect(addr);
         break;
@@ -429,7 +445,9 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 		ESP_LOGE(LOG_TAG, "register CB failed");
 		return ESP_FAIL;
 	}
+#ifdef BATT_STAT
 	esp_ble_gatts_app_register(BATTRAY_APP_ID);
+#endif
 	if (esp_ble_gatts_app_register(HIDD_APP_ID) != ESP_OK) {
 		ESP_LOGE(LOG_TAG, "Register App failed");
 		return ESP_FAIL;

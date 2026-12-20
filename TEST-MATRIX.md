@@ -1,4 +1,4 @@
-# Ahuyama verification - Phoenix 0.7.0 RC1
+# Ahuyama verification - Phoenix 0.7.0 RC2
 
 Original ESP32 with the embedded Svelte editor. Use the BIN checksum from manifest.json to identify the exact build.
 
@@ -26,7 +26,27 @@ Start by downloading a full backup in **Device**. Use a spare layer and a blank 
 | 16 · LED idle | Enable a highlight, set dim earlier than off, and wait. Try a key, a knob and a gesture separately. | The pressed key fades back to the effect. Idle changes leave the saved brightness intact. Each first action wakes the lights and still runs. |
 | 17 · Volume and shortcuts | On a spare profile with factory defaults compare the Chrome and Media left knobs. Assign one macro to each knob, move the layer, then repeat. | Clockwise increases volume on both defaults. Both custom assignments survive the move. Pre-existing profiles keep their saved directions. |
 
-## RC1 engineering results
+## RC2 menu checks
+
+| Check | Expected behavior |
+| --- | --- |
+| LED brightness | Save 90% and then 100%. Each shows the saved percentage for about one second and returns to the main menu with LED brightness highlighted. Reopening starts on the saved value. |
+| OLED brightness | Save 90%, then preview another value and cancel with the right knob. Only the save gets a confirmation. The saved value returns after cancel. |
+| Dancing Berlin | Watch three loops. Check the ear tips, alternating paws, curled tail and bottom edge on the two-color panel. |
+| Disconnect BLE | Start from a paired host. Disconnect from the main menu and check for 30 seconds without pressing keys. Reconnect explicitly and repeat using the active host submenu. Confirm a normal song or volume binding still works. |
+| Forget | Only with a disposable pairing, forget the last host. No reconnect churn should occur, even after reboot. Remove the stale entry from the host before starting Pair new. Test on a second host separately. |
+| Battery | On the USB-only deck verify that a fresh service discovery shows HID without Battery Service. Distinguish stale Windows UI from a live service. |
+
+### RC2 engineering evidence
+
+The companion service now describes the device on USB-only boards. The five companion attributes and HID descriptor positions stay in place because changing the report handles stopped input on a previously paired Windows PC during development.
+
+- Host tests passed for LED 90% and 100%, OLED 90%, timed confirmation, cancellation, storage failure, explicit pause, reconnect, removal and timeout. These simulate controls and storage.
+- The ESP32 diagnostic build remained paused for 20 samples over at least 12 seconds. Explicit reconnect restored the same host and saved host count. A Windows Raw Input receiver verified all 32 injected actions and a held key across a knob turn before and after the pause. These inputs cross the real BLE radio but bypass physical switches.
+- A Windows uncached service query returned one HID service and no battery service. Windows retained the previous battery entry in its cached list. Check the actual Settings display separately.
+- The real pairing was preserved. Forgetting the last host, rebooting after removal and pairing from a clean host remain manual checks. Confirm the animation and brightness readability on the physical display.
+
+## Historical RC1 engineering results
 
 These checks used an already provisioned dual-slot ESP32 with a 1,536,000-byte application slot. The board previously ran Academy on a legacy partition layout. This is not evidence of migration directly from stock v0.5.4.
 
