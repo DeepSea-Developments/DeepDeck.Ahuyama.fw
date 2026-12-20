@@ -335,6 +335,40 @@ static void brightness_feedback(const char *title,int value,bool saved)
     }
 }
 
+static void host_text(char *text,const dd_hosts *s,dd_peer peer,const char *prefix)
+{
+    int idx=host_index(s,peer);
+    uint8_t name=idx>=0?s->names[idx]:0;
+    if(name && name<dd_host_name_count)
+        snprintf(text,MENU_CHAR_NUM,"%s%s",prefix,dd_host_names[name]);
+    else snprintf(text,MENU_CHAR_NUM,"%s%02X%02X%02X",prefix,peer.id[3],peer.id[4],peer.id[5]);
+}
+
+static void rename_host(const dd_hosts *s,dd_peer peer)
+{
+    int idx=host_index(s,peer);
+    if(idx<0)return;
+    char title[16];
+    snprintf(title,sizeof title,"Name %02X%02X%02X",peer.id[3],peer.id[4],peer.id[5]);
+    const char *items[32];
+    uint8_t ids[32];
+    int n=0,current=0;
+    for(unsigned i=0;i<dd_host_name_count;i++){
+        if(!host_name_available(s,peer,i))continue;
+        if(s->names[idx]==i)current=n;
+        ids[n]=i;
+        items[n++]=dd_host_names[i];
+    }
+    items[n]="Back";
+    // A radio reconnect does not change the identity being named.
+    int pick=pick_list(title,items,n+1,current,current,false,NULL);
+    if(pick<0 || pick==n || pick==current)return;
+    if(!dd_host_rename(peer,ids[pick])){message("Save failed");return;}
+    char result[20];
+    snprintf(result,sizeof result,"Saved  %s",ids[pick]?items[pick]:"ID");
+    message(result);
+}
+
 static void wait_for_host(const dd_peer *host)
 {
     if(!dd_host_wait(host)){message("Cannot start");return;}
@@ -355,8 +389,11 @@ static void wait_for_host(const dd_peer *host)
             heading(host?"Saved device":"Pair new","Press to cancel");
             char text[24];
             u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
-            if(host)snprintf(text,sizeof text,"%02X%02X%02X   %lu s",
-                host->id[3],host->id[4],host->id[5],(unsigned long)seconds);
+            if(host){
+                char name[MENU_CHAR_NUM];
+                host_text(name,&state,*host,"");
+                snprintf(text,sizeof text,"%.8s   %lu s",name,(unsigned long)seconds);
+            }
             else snprintf(text,sizeof text,"Waiting  %lu s",(unsigned long)seconds);
             u8g2_DrawStr(&u8g2,1,26,text);
             u8g2_DrawStr(&u8g2,1,42,host?"Select DeepDeck":"Find DeepDeck");
@@ -367,12 +404,6 @@ static void wait_for_host(const dd_peer *host)
         if(e==MENU_HOME || e==MENU_SELECT)break;
     }
     dd_host_cancel();
-}
-
-static void host_label(char *text,dd_peer peer,const char *status)
-{
-    snprintf(text,MENU_CHAR_NUM,"%s %02X%02X%02X",status,
-             peer.id[3],peer.id[4],peer.id[5]);
 }
 
 // Hold the selected identity through confirmation, even if the roster changes.
@@ -395,9 +426,9 @@ static void bluetooth_menu(void)
             s.mode==DD_PAUSED?"Reconnect":"Pause";
         int first=n;
         for(int i=0;i<s.count;i++){
-            const char *status=s.connected && same_host(s.hosts[i],s.active)?"Active":
-                waiting && same_host(s.hosts[i],s.target)?"Waiting":"Saved";
-            host_label(labels[i],s.hosts[i],status);
+            const char *status=s.connected && same_host(s.hosts[i],s.active)?"Active ":
+                waiting && same_host(s.hosts[i],s.target)?"Waiting ":"Saved ";
+            host_text(labels[i],&s,s.hosts[i],status);
             items[n++]=labels[i];
         }
         int pair=n;
@@ -424,19 +455,22 @@ static void bluetooth_menu(void)
         }
         bool all=choice==forget;
         dd_peer peer=s.hosts[all?0:choice-first];
+        char device[MENU_CHAR_NUM];
+        host_text(device,&s,peer,"");
         if(!all){
             bool active=s.connected&&same_host(peer,s.active);
-            const char *options[]={active?"Disconnect":"Connect","Forget device","Back"};
-            int op=pick_list(items[choice],options,3,0,-1,false,&s);
+            const char *options[]={active?"Disconnect":"Connect","Rename","Forget device","Back"};
+            int op=pick_list(device,options,4,0,-1,false,&s);
             if(!op){
                 if(active)message(dd_host_pause()?"BT on / idle":"Try again");
                 else wait_for_host(&peer);
                 continue;
             }
-            if(op!=1)continue;
+            if(op==1){rename_host(&s,peer);continue;}
+            if(op!=2)continue;
         }
         const char *confirm[]={"Cancel",all?"Forget all":"Forget device"};
-        if(pick_item(all?"Clear hosts?":items[choice],confirm,2,0)!=1)continue;
+        if(pick_item(all?"Clear hosts?":device,confirm,2,0)!=1)continue;
         bool ok=true;
         for(int i=0;i<(all?s.count:1);i++){
             dd_peer selected=all?s.hosts[i]:peer;
@@ -548,8 +582,8 @@ static void info_menu(void)
         heading(titles[page],"Turn page    Press back");
         if(page==0){
             dd_hosts state;dd_hosts_read(&state);
-            if(state.connected)host_label(first,state.active,"Active");
-            else if(state.mode==DD_WAITING)host_label(first,state.target,"Waiting");
+            if(state.connected)host_text(first,&state,state.active,"Active ");
+            else if(state.mode==DD_WAITING)host_text(first,&state,state.target,"Waiting ");
             else strcpy(first,state.mode==DD_OFF?"Off":state.mode==DD_PAUSED?"On / idle":"On / available");
             snprintf(second,sizeof second,"%u saved hosts",state.count);
             strcpy(third,"DeepDeck");

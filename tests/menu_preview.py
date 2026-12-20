@@ -24,15 +24,21 @@ names={
     'BT waiting':['Stop waiting','Saved A1B2C3','Waiting 112233','Pair new','Turn off','Forget all','Back'],
     'Bluetooth off':['Turn on','Back'],
     'Clear hosts?':['Cancel','Forget all'],
-    'Active A1B2C3':['Disconnect','Forget device','Back'],
-    'Active 112233':['Disconnect','Forget device','Back'],
-    'Saved 112233':['Connect','Forget device','Back'],
-    'Saved A1B2C3':['Connect','Forget device','Back'],
-    'Waiting A1B2C3':['Connect','Forget device','Back'],
-    'Waiting 112233':['Connect','Forget device','Back'],
+    'Active A1B2C3':['Disconnect','Rename','Forget device','Back'],
+    'Active 112233':['Disconnect','Rename','Forget device','Back'],
+    'Saved 112233':['Connect','Rename','Forget device','Back'],
+    'Saved A1B2C3':['Connect','Rename','Forget device','Back'],
+    'Waiting A1B2C3':['Connect','Rename','Forget device','Back'],
+    'Waiting 112233':['Connect','Rename','Forget device','Back'],
     'Stop setup?':['Cancel','Use saved Wi-Fi'],
 }
 assert len(names['LED level'])==24 and len(names['LED effect'])==13
+roster=(root/'components/ble/ble_hosts.inc').read_text()
+nicknames=re.findall(r'"([^"]+)"',roster.split('dd_host_names[]={',1)[1].split('};',1)[0])
+assert len(nicknames)==len(set(nicknames)) and max(map(len,nicknames))<=8
+names['Name A1B2C3']=nicknames+['Back']
+names['PC']=['Disconnect','Rename','Forget device','Back']
+names['Phone']=['Connect','Rename','Forget device','Back']
 frames={}
 with tempfile.TemporaryDirectory() as tmp:
     exe=Path(tmp)/'render'
@@ -52,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
             continue
         for i in range(len(items)):
             frame(f'{title}|{i}|-1',title,items,i)
-            if title in ['LED effect','Timeout']:
+            if title in ['LED effect','Timeout','Name A1B2C3']:
                 for j in range(len(items)-1):
                     frame(f'{title}|{i}|{j}',title,items,i,j)
     frame('full','Bluetooth on',['Disconnect','Active A1B2C3']+['Saved FFFFFF']*14+['Turn off','Forget all','Back'],16)
@@ -61,6 +67,8 @@ with tempfile.TemporaryDirectory() as tmp:
         names[label]=entries+names[title][3:]
         for i in range(len(names[label])):
             frame(f'{label}|{i}|-1',title,names[label],i)
+    frame('named','Bluetooth on',['Disconnect','Active PC','Saved Phone','Pair new','Turn off','Forget all','Back'],2)
+    frame('long','BT waiting',['Stop waiting','Waiting Laptop 2','Saved Tablet 2','Pair new','Turn off','Forget all','Back'],1)
     frame('empty','Bluetooth on',['Pair new','Turn off','Back'])
     for i in range(10,101,5):
         for saved in range(10,101,5):

@@ -29,6 +29,20 @@ Stop waiting, another selection or restart. Normal reconnect policy resumes
 after a successful connection. If a prompt appears on an existing device,
 cancel it and capture the reproduction before trying any bond removal.
 
+## Device names
+
+1. Choose Bluetooth, select a saved or active device, then choose Rename.
+   Check the original ID in the header and the checkmark on the current
+   name. Use the left knob to select a name. The right knob cancels.
+2. Assign distinct names to the phone and computer. Check that a name
+   assigned to one device is hidden when renaming another. Check the
+   active connection is unchanged. The keyboard name seen by the OS
+   stays the same.
+3. Restart. Switch in both directions using only the names. Check the
+   selected device name on the waiting screen and in Device info.
+4. Select Use ID to restore the original suffix without unpairing.
+   Verify the released name is now offered for another device.
+
 ## Regression checks for reconnection order
 
 - With both radios on, start with Windows connected. Select the phone on

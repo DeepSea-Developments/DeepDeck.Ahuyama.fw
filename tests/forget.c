@@ -10,7 +10,7 @@ typedef struct {int addr_type;uint8_t static_addr[6];} esp_ble_pid_keys_t;
 typedef struct {int key_mask;esp_ble_pid_keys_t pid_key;} mock_identity;
 typedef struct {uint8_t bd_addr[6];mock_identity bond_key;} esp_ble_bond_dev_t;
 typedef struct {int adv_type,peer_addr_type;uint8_t peer_addr[6];} esp_ble_adv_params_t;
-enum {ESP_OK=0,ESP_ERR_INVALID_SIZE=1,ESP_ERR_NO_MEM=2,NVS_READONLY=3,NVS_READWRITE=4};
+enum {ESP_OK=0,ESP_ERR_INVALID_SIZE=1,ESP_ERR_NO_MEM=2,NVS_READONLY=3,NVS_READWRITE=4,ESP_ERR_NVS_NOT_FOUND=5};
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(x) assert(!(*(x))++)
 #define portEXIT_CRITICAL(x) assert((*(x))--==1)
@@ -24,8 +24,24 @@ static esp_ble_adv_params_t hidd_adv_params,last_params;
 static bool fail,drop,stopping,removed,advertising;
 static unsigned releases;
 static int nvs_open(const char *ns,int mode,int *h){*h=1;return 0;}
-static int nvs_get_u8(int h,const char *key,uint8_t *v){*v=!strcmp(key,"bt_off")?off:marker;return 0;}
-static int nvs_set_u8(int h,const char *key,uint8_t v){if(fail)return -1;if(!strcmp(key,"bt_off"))off=v;else marker=v;return 0;}
+static portMUX_TYPE hosts_mux;
+static uint8_t names[3];
+static uint8_t *stored(const char *key){
+    if(!strcmp(key,"bt_off"))return &off;
+    if(!strcmp(key,"bt_unpaired"))return &marker;
+    if(!strcmp(key,"bn_010000000000"))return &names[0];
+    if(!strcmp(key,"bn_020000000000"))return &names[1];
+    if(!strcmp(key,"bn_030000000000"))return &names[2];
+    abort();
+}
+static int nvs_get_u8(int h,const char *key,uint8_t *v){*v=*stored(key);return 0;}
+static int nvs_set_u8(int h,const char *key,uint8_t v){
+    assert(!hosts_mux);
+    if(fail)return -1;
+    *stored(key)=v;
+    return 0;
+}
+static int nvs_erase_key(int h,const char *key){return nvs_set_u8(h,key,0);}
 static int nvs_commit(int h){return 0;}
 static void nvs_close(int h){}
 static int esp_ble_get_bond_device_num(void){return bond_count;}
@@ -130,11 +146,28 @@ int main(void){
     assert(peers.count==2 && peers.connected);
     puts("PASS two hosts, delayed wake, wrong host exclusion, cancellation and reconnect");
 
+    // Peers have the same visible suffix, but distinct full addresses.
+    assert(dd_host_rename(a,1) && dd_host_rename(b,3));
+    assert(!dd_host_rename(c,2) && !dd_host_rename(a,255));
+    assert(!dd_host_rename(a,3) && names[0]==1 && names[1]==3);
+    fail=true;
+    assert(!dd_host_rename(a,2) && peers.names[0]==1);
+    fail=false;
+    assert(peers.connected && same_host(peers.active,b));
     assert(dd_host_power(false) && off && !advertising && !peers.connected);
     assert(!dd_host_wait(&a) && !dd_host_wait(NULL) && !dd_host_accept(b.id));
     bond_count=2;
     memset(&peers,0,sizeof peers);
     assert(read_bonds()==ESP_OK && peers.mode==DD_OFF && peers.count==2);
+    assert(peers.names[0]==1 && peers.names[1]==3);
+    dd_hosts reordered=peers;
+    host_removed(&reordered,a);
+    assert(reordered.names[0]==3 && reordered.names[1]==0);
+    host_connected(&reordered,c);
+    assert(reordered.names[1]==0);
+    assert(dd_host_rename(b,0) && !names[1] && !peers.names[1]);
+    assert(dd_host_rename(a,3) && names[0]==3);
+    puts("PASS durable names, duplicate guard, identical suffixes, reordering, reset and write errors");
     host_watchdog(NULL);
     assert(!advertising);
     fail=true;

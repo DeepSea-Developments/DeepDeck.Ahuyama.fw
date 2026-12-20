@@ -1,5 +1,6 @@
 // No flash or Bluetooth operations inside the cross-core state lock.
 #include "ble_hosts.h"
+#include <stdio.h>
 #include "esp_timer.h"
 static portMUX_TYPE hosts_mux=portMUX_INITIALIZER_UNLOCKED;
 static dd_hosts peers;
@@ -50,6 +51,45 @@ static esp_err_t store_flag(const char *key,uint8_t value){
     nvs_close(h);
     return e;
 }
+const char *const dd_host_names[]={
+    "Use ID","Phone","Tablet","PC","Laptop","Desktop","Mac","iPad",
+    "Work","Home","TV","Console","Studio","Gaming","Phone 2","Tablet 2","PC 2","Laptop 2"
+};
+const unsigned dd_host_name_count=sizeof dd_host_names/sizeof *dd_host_names;
+_Static_assert(sizeof dd_host_names/sizeof *dd_host_names<=30,"OLED name picker capacity");
+
+// The display suffix is not unique. Key each name by all six bytes.
+static void name_key(dd_peer peer,char key[16]){
+    snprintf(key,16,"bn_%02X%02X%02X%02X%02X%02X",peer.id[0],peer.id[1],
+             peer.id[2],peer.id[3],peer.id[4],peer.id[5]);
+}
+static esp_err_t save_name(dd_peer peer,uint8_t name){
+    char key[16];
+    name_key(peer,key);
+    if(name)return store_flag(key,name);
+    nvs_handle_t h;
+    esp_err_t e=nvs_open("config_c",NVS_READWRITE,&h);
+    if(e!=ESP_OK)return e;
+    e=nvs_erase_key(h,key);
+    if(e==ESP_OK)e=nvs_commit(h);
+    else if(e==ESP_ERR_NVS_NOT_FOUND)e=ESP_OK;
+    nvs_close(h);
+    return e;
+}
+bool dd_host_rename(dd_peer peer,uint8_t name){
+    dd_hosts s;
+    dd_hosts_read(&s);
+    int idx=host_index(&s,peer);
+    if(idx<0 || !host_name_available(&s,peer,name))return false;
+    if(s.names[idx]==name)return true;
+    if(save_name(peer,name)!=ESP_OK)return false;
+    portENTER_CRITICAL(&hosts_mux);
+    idx=host_index(&peers,peer);
+    if(idx>=0)peers.names[idx]=name;
+    portEXIT_CRITICAL(&hosts_mux);
+    if(idx<0 && name)save_name(peer,0);
+    return idx>=0;
+}
 static uint32_t host_now(void){return (uint32_t)(esp_timer_get_time()/1000);}
 static dd_peer to_peer(const uint8_t *addr){
     dd_peer p;
@@ -73,6 +113,16 @@ static esp_err_t read_bonds(void){
     if(result==ESP_OK){
         for(int i=0;i<count;i++)peers.hosts[i]=to_peer(list[i].bd_addr);
         peers.count=count;
+        if(nvs_open("config_c",NVS_READONLY,&h)==ESP_OK){
+            for(int i=0;i<count;i++){
+                char key[16];
+                uint8_t name=0;
+                name_key(peers.hosts[i],key);
+                if(nvs_get_u8(h,key,&name)==ESP_OK &&
+                   host_name_available(&peers,peers.hosts[i],name))peers.names[i]=name;
+            }
+            nvs_close(h);
+        }
     }
     free(list);
     return result;

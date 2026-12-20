@@ -177,9 +177,13 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
         break;
     case ESP_GAP_BLE_REMOVE_BOND_DEV_COMPLETE_EVT:
         if(param->remove_bond_dev_cmpl.status==ESP_BT_STATUS_SUCCESS){
+            dd_peer removed=to_peer(param->remove_bond_dev_cmpl.bd_addr);
             portENTER_CRITICAL(&hosts_mux);
-            host_removed(&peers,to_peer(param->remove_bond_dev_cmpl.bd_addr));
+            int idx=host_index(&peers,removed);
+            bool named=idx>=0 && peers.names[idx]!=0;
+            host_removed(&peers,removed);
             portEXIT_CRITICAL(&hosts_mux);
+            if(named && save_name(removed,0)!=ESP_OK)ESP_LOGW(LOG_TAG,"Could not clear device name");
         }
         break;
     case ESP_GAP_BLE_SEC_REQ_EVT:

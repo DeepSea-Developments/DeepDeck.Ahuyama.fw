@@ -9,6 +9,7 @@ typedef struct {uint8_t id[6];} dd_peer;
 typedef enum {DD_AUTO,DD_PAIR,DD_SWITCH,DD_PAUSED,DD_OFF,DD_WAITING} dd_host_mode;
 typedef struct {
     dd_peer hosts[DD_HOSTS],target,active,prior_target;
+    uint8_t names[DD_HOSTS];
     unsigned count;
     bool connected;
     dd_host_mode mode,prior_mode;
@@ -65,18 +66,34 @@ static inline bool host_allowed(dd_hosts *s,dd_peer peer,uint32_t now){
     return known>=0 || !s->count;
 }
 static inline void host_connected(dd_hosts *s,dd_peer peer){
-    if(host_index(s,peer)<0 && s->count<DD_HOSTS)s->hosts[s->count++]=peer;
+    if(host_index(s,peer)<0 && s->count<DD_HOSTS){
+        s->names[s->count]=0;
+        s->hosts[s->count++]=peer;
+    }
     s->active=peer;s->connected=true;s->mode=DD_AUTO;
 }
 static inline void host_removed(dd_hosts *s,dd_peer peer){
     int idx=host_index(s,peer);
     if(idx<0)return;
     s->hosts[idx]=s->hosts[--s->count];
+    s->names[idx]=s->names[s->count];
+    s->names[s->count]=0;
     if(s->connected&&same_host(s->active,peer))s->connected=false;
     if(!s->count)host_pause(s);
     else if(s->mode==DD_SWITCH && same_host(s->target,peer))host_cancel(s);
     else if(s->mode==DD_WAITING && same_host(s->target,peer))host_pause(s);
 }
+// The index is stored on the deck. Extend the list only at the end.
+extern const char *const dd_host_names[];
+extern const unsigned dd_host_name_count;
+static inline bool host_name_available(const dd_hosts *s,dd_peer peer,uint8_t name){
+    if(name>=dd_host_name_count)return false;
+    if(!name)return true;
+    for(unsigned i=0;i<s->count;i++)
+        if(s->names[i]==name && !same_host(s->hosts[i],peer))return false;
+    return true;
+}
+bool dd_host_rename(dd_peer peer,uint8_t name);
 void dd_hosts_read(dd_hosts *out);
 bool dd_host_wait(const dd_peer *target);
 void dd_host_cancel(void);
