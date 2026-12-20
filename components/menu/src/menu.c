@@ -38,78 +38,15 @@
 #define SCREENSAVER_MENU_ENABLED 1
 #endif
 
-#define MAIN_MENU_TITLE "Main Menu " FIRMWARE_VERSION
+#include "menu_list.h"
 
-/* The title is copied into menu_titles[][MENU_CHAR_NUM]. C lets a string that
- * exactly fills a char array drop its terminator without complaint, so a longer
- * FIRMWARE_VERSION would silently ship a menu title that reads off the end of
- * the array. sizeof includes the NUL, so this fails the build instead.
- * As of 0.5.7+fork.1 the title is 22 characters in a 23 byte array - it fits,
- * with exactly one byte to spare. */
-_Static_assert(sizeof(MAIN_MENU_TITLE) <= MENU_CHAR_NUM,
-			   "MAIN_MENU_TITLE (\"Main Menu \" + FIRMWARE_VERSION) does not fit in "
-			   "MENU_CHAR_NUM. Shorten FIRMWARE_VERSION or raise MENU_CHAR_NUM.");
-#define MY_BORDER_SIZE 1
-// #define U8G2_REF_MAN_PIC
-// static const char *TAG = "menu";
-
-
-
-// typedef struct menu_item_str_t{
-//     char * description; //String of the menu item
-//     menu_item_action action;        //Action if the item. It can take to a new menu or run a function
-//     menu_t * next_menu;               // Pointer of the next menu
-//     void (*function_pointer)(void); // Pointer of a function
-
-// } menu_item_t;
-
-// struct menu_str_t{
-//     char * title;
-//     char * subtitle;
-// 	menu_item_t * menu_item_array;
-// };
-
-enum
-{
-  NONE = -1,
-  MAIN_MENU = 0,
-  // BLUETOOTH_MENU,
-  LED_MODE_MENU,
-  LED_BRIGHTNESS_MENU,
+enum {
+    NONE=-1, MAIN_MENU, LIGHT_MENU, DISPLAY_MENU, DEVICE_MENU,
+    LED_MODE_MENU, LED_BRIGHTNESS_MENU,
 #ifdef SCREENSAVER_MENU_ENABLED
-  SCREENSAVER_MENU,
+    SCREENSAVER_MENU,
 #endif
-  FORGET_MENU,
-  WIFI_SETUP_MENU,
-  menu_num
-
-} menu_list;
-
-// Titles array
-char menu_titles[menu_num][MENU_CHAR_NUM] =
-    {
-        MAIN_MENU_TITLE,
-        // "Bluetooth",
-        "LED modes",
-        "LED brightness",
-#ifdef SCREENSAVER_MENU_ENABLED
-        "Screensaver",
-#endif
-        "Forget browsers?",
-        "Wi-Fi setup?",
-};
-
-char menu_subtitles[menu_num][MENU_CHAR_NUM] =
-    {
-        "DeepSea",
-        // "DeepDeck",
-        "DeepDeck",
-        "Dim the keys",
-#ifdef SCREENSAVER_MENU_ENABLED
-        "Blank screen after",
-#endif
-        "Sign out everywhere",
-        "Temporary hotspot",
+    FORGET_MENU, WIFI_SETUP_MENU, menu_num
 };
 
 // --------------------Main Menu!-------------------------------
@@ -117,63 +54,51 @@ static menu_ret menu_disconnect_ble(void);
 static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
 static menu_ret menu_setup_wifi(void);
 static menu_ret menu_stop_wifi(void);
+static menu_ret menu_contrast(void);
+static menu_ret menu_forget(void) { return dd_forget_browsers() ? mret_exit : mret_none; }
+#define BACK_ROW {"Back", MA_FUNCTION, NONE, &menu_goto_main}
+#define END_ROW {NULL, MA_END, NONE, NULL}
+
 static menu_item_t m_wifi_array[] = {
-    {"Cancel", MA_FUNCTION, NONE, &menu_goto_main},
     {"Start setup", MA_FUNCTION, NONE, &menu_setup_wifi},
     {"Stop setup", MA_FUNCTION, NONE, &menu_stop_wifi},
-    {0, MA_END, 0, 0}
+    BACK_ROW, END_ROW
 };
-static menu_ret menu_forget(void) { return dd_forget_browsers() ? mret_exit : mret_none; }
 static menu_item_t m_forget_array[] = {
     {"Cancel", MA_FUNCTION, NONE, &menu_goto_main},
-    {"Forget all", MA_FUNCTION, NONE, &menu_forget},
-    {0, MA_END, 0, 0}
+    {"Sign out all", MA_FUNCTION, NONE, &menu_forget},
+    END_ROW
 };
-char menu_main_description[7][MENU_CHAR_NUM] =
-    {
-        //"Bluetooth",
-        "LED configuration",
-        "LED brightness",
-        "Screensaver",
-        "Dancing Berlin",
-        //"Go to Sleep",
-        "Exit",
-        "Disconnect BLE", "Edit code"};
-static menu_ret menu_contrast(void);
-menu_item_t m_main_array[] =
-    {
-        // Descripción                 //Acción             //Siguiente menu      ó     //Función
-        //  {menu_main_description[0],    MA_MENU,                BLUETOOTH_MENU,             0},
-        {menu_main_description[6], MA_FUNCTION, NONE, &menu_pair},
-        {menu_main_description[0], MA_MENU, LED_MODE_MENU, 0},
-        {menu_main_description[1], MA_MENU, LED_BRIGHTNESS_MENU, 0},
-        {"OLED brightness", MA_FUNCTION, NONE, &menu_contrast},
+static menu_item_t m_light_array[] = {
+    {"Brightness", MA_MENU, LED_BRIGHTNESS_MENU, NULL},
+    {"Effect", MA_MENU, LED_MODE_MENU, NULL},
+    BACK_ROW, END_ROW
+};
+static menu_item_t m_display_array[] = {
+    {"Brightness", MA_FUNCTION, NONE, &menu_contrast},
 #ifdef SCREENSAVER_MENU_ENABLED
-        {menu_main_description[2], MA_MENU, SCREENSAVER_MENU, 0},
+    {"Screen timeout", MA_MENU, SCREENSAVER_MENU, NULL},
 #endif
-        {menu_main_description[3], MA_FUNCTION, NONE, &menu_berlin_dance},
-        {"Bluetooth", MA_HOSTS, NONE, NULL},
-        {"Device info", MA_INFO, NONE, NULL},
-        {menu_main_description[5], MA_FUNCTION, NONE, &menu_disconnect_ble},
-        {"Forget browsers", MA_MENU, FORGET_MENU, 0},
-        {"Wi-Fi setup", MA_MENU, WIFI_SETUP_MENU, 0},
-        {menu_main_description[4], MA_FUNCTION, NONE, &menu_exit},
-        {0, MA_END, 0, 0}};
-// ------------------Bluetooth Menu-------------------------------
-// char menu_bt_description[2][MENU_CHAR_NUM] =
-// {
-//     "Bluetooth 1",
-//     "Bluetooth 2"
-// };
-// menu_item_t m_bluetooth_array[] =
-// {
-//     //Descripción                 //Acción             //Siguiente menu      ó     //Función
-//     {menu_bt_description[0],      MA_FUNCTION,            NONE,                       &splashScreen},
-//     {menu_bt_description[1],      MA_FUNCTION,            NONE,                       &splashScreen},
-//     {0,                           MA_END,                 0,                          0}
-// };
+    BACK_ROW, END_ROW
+};
+static menu_item_t m_device_array[] = {
+    {"Device info", MA_INFO, NONE, NULL},
+    {"Forget browsers", MA_MENU, FORGET_MENU, NULL},
+    BACK_ROW, END_ROW
+};
+menu_item_t m_main_array[] = {
+    {"Edit code", MA_FUNCTION, NONE, &menu_pair},
+    {"Lighting", MA_MENU, LIGHT_MENU, NULL},
+    {"Display", MA_MENU, DISPLAY_MENU, NULL},
+    {"Bluetooth", MA_HOSTS, NONE, NULL},
+    {"Wi-Fi", MA_MENU, WIFI_SETUP_MENU, NULL},
+    {"Device", MA_MENU, DEVICE_MENU, NULL},
+    {"Berlin", MA_FUNCTION, NONE, &menu_berlin_dance},
+    {"Exit", MA_FUNCTION, NONE, &menu_exit},
+    END_ROW
+};
+_Static_assert(sizeof(m_main_array)/sizeof(*m_main_array)==MENU_ICONS+1,"One icon per main row");
 
-// ------------------LED modes -------------------------------
 static menu_ret menu_reactive(void){return menu_send_rgb_mode(RGB_MODE_REACTIVE);}
 static menu_ret menu_ripple(void){return menu_send_rgb_mode(RGB_MODE_RIPPLE);}
 static menu_ret menu_breathing(void){return menu_send_rgb_mode(RGB_MODE_BREATHING);}
@@ -294,18 +219,18 @@ menu_item_t m_screensaver_array[] =
 
 // ----------------------------------- Menu Array ------------------------------------------
 
-menu_t menu_array[menu_num] =
-    {
-        // Title                      //Subtitle                      //Item array
-        {menu_titles[MAIN_MENU], menu_subtitles[MAIN_MENU], m_main_array},
-        //{menu_titles[BLUETOOTH_MENU], menu_subtitles[BLUETOOTH_MENU], &m_bluetooth_array},
-        {menu_titles[LED_MODE_MENU], menu_subtitles[LED_MODE_MENU], m_led_array, menu_rgb_mode_current},
-        {menu_titles[LED_BRIGHTNESS_MENU], menu_subtitles[LED_BRIGHTNESS_MENU], m_led_brightness_array, menu_brightness_current},
+static const menu_t menu_array[menu_num] = {
+    [MAIN_MENU]={"Settings",NULL,m_main_array,NULL},
+    [LIGHT_MENU]={"Lighting",NULL,m_light_array,NULL},
+    [DISPLAY_MENU]={"Display",NULL,m_display_array,NULL},
+    [DEVICE_MENU]={"Device",NULL,m_device_array,NULL},
+    [LED_MODE_MENU]={"LED effect",NULL,m_led_array,menu_rgb_mode_current},
+    [LED_BRIGHTNESS_MENU]={"LED level",NULL,m_led_brightness_array,menu_brightness_current},
 #ifdef SCREENSAVER_MENU_ENABLED
-        {menu_titles[SCREENSAVER_MENU], menu_subtitles[SCREENSAVER_MENU], m_screensaver_array, menu_screensaver_current},
+    [SCREENSAVER_MENU]={"Timeout",NULL,m_screensaver_array,menu_screensaver_current},
 #endif
-        {menu_titles[FORGET_MENU], menu_subtitles[FORGET_MENU], m_forget_array, NULL},
-        {menu_titles[WIFI_SETUP_MENU], menu_subtitles[WIFI_SETUP_MENU], m_wifi_array, NULL},
+    [FORGET_MENU]={"Sign out all?",NULL,m_forget_array,NULL},
+    [WIFI_SETUP_MENU]={"Wi-Fi",NULL,m_wifi_array,NULL}
 };
 
 // The OLED task exclusively owns the menu. Input producers only queue events.
@@ -334,21 +259,12 @@ static void heading(const char *title,const char *hint)
     u8g2_DrawStr(&u8g2,1,62,hint);
 }
 
-static int pick_item(const char *title,const char *const *names,int count,int current)
+static int pick_list(const char *title,const char *const *names,int count,int current,int saved,bool root)
 {
     if(current<0 || current>=count)current=0;
     xQueueReset(events);
     while(!leaving){
-        heading(title,count>4?"L select   R page/back":"L select     R back");
-        int first=current>=2 ? current-1 : 0;
-        if(first+3>count)first=count>3?count-3:0;
-        for(int i=first;i<count && i<first+3;i++){
-            int y=24+(i-first)*12;
-            if(current==i)u8g2_DrawBox(&u8g2,0,y-7,128,10);
-            u8g2_SetDrawColor(&u8g2,current!=i);
-            u8g2_DrawUTF8(&u8g2,4,y,names[i]);
-            u8g2_SetDrawColor(&u8g2,1);
-        }
+        draw_menu_list(&u8g2,title,names,count,current,saved,root);
         u8g2_SendBuffer(&u8g2);
         menu_event_t e;
         do e=next_event();while(e==MENU_NONE);
@@ -361,10 +277,16 @@ static int pick_item(const char *title,const char *const *names,int count,int cu
     return -1;
 }
 
+static int pick_item(const char *title,const char *const *names,int count,int current)
+{
+    return pick_list(title,names,count,current,-1,false);
+}
+
 static void message(const char *text)
 {
-    heading("Bluetooth","Press to return");
-    u8g2_DrawStr(&u8g2,1,33,text);
+    heading("Bluetooth","");
+    u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
+    u8g2_DrawStr(&u8g2,1,39,text);
     u8g2_SendBuffer(&u8g2);
     TickType_t start=xTaskGetTickCount();
     while(xTaskGetTickCount()-start<pdMS_TO_TICKS(1900) && next_event()==MENU_NONE){}
@@ -372,7 +294,7 @@ static void message(const char *text)
 
 static void brightness_feedback(const char *title,int value,bool saved)
 {
-    heading(title,saved?"Returning to menu":"Press to return");
+    heading(title,saved?"":"Press to return");
     char text[20];
     if(saved)snprintf(text,sizeof text,"Saved   %d%%",value);
     else strcpy(text,"Save failed");
@@ -395,20 +317,22 @@ static void wait_for_host(const dd_peer *host)
         dd_hosts_read(&state);
         if(state.mode==DD_PAUSED){
             dd_host_cancel();
-            message("Paused - try Pair new");
+            message("Retry Pair new");
             return;
         }
         if(state.mode==DD_AUTO){
             message(state.connected?"Connected":"Timed out");
             return;
         }
-        uint32_t seconds=(state.until-(uint32_t)(esp_timer_get_time()/1000)+999)/1000;
+        int32_t remaining=(int32_t)(state.until-(uint32_t)(esp_timer_get_time()/1000));
+        uint32_t seconds=remaining>0?(remaining+999)/1000:0;
         if(seconds!=last){
             heading(host?"Switch Bluetooth":"Pair new host","Press to cancel");
             char text[24];
-            snprintf(text,sizeof text,"Waiting   %lu s",(unsigned long)seconds);
+            u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
+            snprintf(text,sizeof text,"Waiting  %lu s",(unsigned long)seconds);
             u8g2_DrawStr(&u8g2,1,26,text);
-            u8g2_DrawStr(&u8g2,1,42,host?"Reconnect on that host":"Find DeepDeck on host");
+            u8g2_DrawStr(&u8g2,1,42,host?"Connect on host":"Find DeepDeck");
             u8g2_SendBuffer(&u8g2);
             last=seconds;
         }
@@ -425,7 +349,7 @@ static menu_ret menu_disconnect_ble(void)
     if(!state.connected && state.mode==DD_PAUSED){
         if(!state.count)wait_for_host(NULL);
         else wait_for_host(host_index(&state,state.active)>=0?&state.active:&state.hosts[0]);
-    }else message(dd_host_pause()?"Paused - pairing kept":"Could not disconnect");
+    }else message(dd_host_pause()?"Paused":"Still connected");
     return mret_none;
 }
 
@@ -444,22 +368,26 @@ static void bluetooth_menu(void)
     const char *items[DD_HOSTS+4];
     while(!leaving){
         dd_hosts_read(&s);
-        items[0]=s.count<DD_HOSTS?"Pair new":"Full - forget a host";
+        items[0]=s.count<DD_HOSTS?"Pair new":"List full";
+        items[1]=s.mode==DD_PAUSED?"Reconnect":s.connected?"Disconnect":"Pause";
         for(int i=0;i<s.count;i++){
             host_label(labels[i],s.hosts[i],s.connected&&same_host(s.active,s.hosts[i]));
-            items[i+1]=labels[i];
+            items[i+2]=labels[i];
         }
-        items[s.count+1]=s.count?"Forget all hosts":"No saved hosts";
-        items[s.count+2]="Back";
-        int choice=pick_item(s.mode==DD_PAUSED?"Bluetooth paused":"Bluetooth",items,s.count+3,0);
-        if(choice<0 || choice==s.count+2)return;
+        // With no saved host Pair new is the only useful connection action.
+        int end=s.count?s.count+3:1;
+        if(s.count)items[end-1]="Forget all";
+        items[end]="Back";
+        int choice=pick_item(s.mode==DD_PAUSED?"BT paused":"Bluetooth",items,end+1,0);
+        if(choice<0 || choice==end)return;
         if(!choice){
             if(s.count<DD_HOSTS)wait_for_host(NULL);
+            else message("List full");
             continue;
         }
-        bool all=choice==s.count+1;
-        if(all&&!s.count)continue;
-        dd_peer peer=s.hosts[all?0:choice-1];
+        if(choice==1){menu_disconnect_ble();continue;}
+        bool all=choice==end-1;
+        dd_peer peer=s.hosts[all?0:choice-2];
         if(!all){
             bool active=s.connected&&same_host(peer,s.active);
             const char *options[]={active?"Disconnect":"Switch to host","Forget host","Back"};
@@ -468,14 +396,14 @@ static void bluetooth_menu(void)
                 if(active){
                     dd_hosts current;dd_hosts_read(&current);
                     if(current.connected && same_host(peer,current.active))
-                        message(dd_host_pause()?"Paused - pairing kept":"Could not disconnect");
+                        message(dd_host_pause()?"Paused":"Still connected");
                 }else wait_for_host(&peer);
                 continue;
             }
             if(op!=1)continue;
         }
-        const char *confirm[]={"Cancel",all?"Forget all hosts":"Forget this host"};
-        if(pick_item(all?"Forget all Bluetooth?":items[choice],confirm,2,0)!=1)continue;
+        const char *confirm[]={"Cancel",all?"Forget all":"Forget host"};
+        if(pick_item(all?"Clear hosts?":items[choice],confirm,2,0)!=1)continue;
         bool ok=true;
         for(int i=0;i<(all?s.count:1);i++){
             dd_peer selected=all?s.hosts[i]:peer;
@@ -488,11 +416,12 @@ static void bluetooth_menu(void)
             }
             if(host_index(&check,selected)>=0){ok=false;break;}
         }
-        if(!ok){message("Check saved hosts");continue;}
-        heading("Host forgotten","Press to return");
-        u8g2_DrawStr(&u8g2,1,25,"Remove DeepDeck from");
-        u8g2_DrawStr(&u8g2,1,37,"Bluetooth on your PC,");
-        u8g2_DrawStr(&u8g2,1,49,"then choose Pair new.");
+        if(!ok){message("Check hosts");continue;}
+        heading("Host forgotten","");
+        u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
+        u8g2_DrawStr(&u8g2,2,28,"Unpair DeepDeck");
+        u8g2_DrawStr(&u8g2,2,44,"on your PC, then");
+        u8g2_DrawStr(&u8g2,2,60,"choose Pair new.");
         u8g2_SendBuffer(&u8g2);
         while(next_event()==MENU_NONE){}
     }
@@ -533,7 +462,7 @@ static menu_ret menu_setup_wifi(void)
 
 static menu_ret menu_stop_wifi(void)
 {
-    const char *actions[]={"Cancel",dd_setup_available()?"Return to saved Wi-Fi":"Off until menu/reboot"};
+    const char *actions[]={"Cancel",dd_setup_available()?"Use saved Wi-Fi":"Turn off Wi-Fi"};
     if (pick_item("Stop setup?",actions,2,0)==1 && dd_setup_control(false)) return mret_exit;
     return mret_none;
 }
@@ -543,9 +472,10 @@ static menu_ret menu_contrast(void)
     int value=profile_display_contrast();
     while(!leaving){
         char label[26];
-        heading("OLED brightness","L save          R cancel");
-        snprintf(label,sizeof label,"%d%%   L +/-5    R +/-20",value);
-        u8g2_DrawStr(&u8g2,3,29,label);
+        heading("Display","L Save       R Cancel");
+        u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
+        snprintf(label,sizeof label,"%d%%",value);
+        u8g2_DrawStr(&u8g2,49,30,label);
         u8g2_DrawFrame(&u8g2,3,37,122,10);
         u8g2_DrawBox(&u8g2,4,38,value*120/100,8);
         u8g2_SendBuffer(&u8g2);
@@ -634,46 +564,55 @@ void menu_screen(void)
     if(!events)return;
     leaving=false;
     activity=xTaskGetTickCount();
-    unsigned menu=MAIN_MENU,main_row=0;
+    // Root, group and optional value picker. Remember the cursor per level.
+    unsigned path[3]={MAIN_MENU}, cursor[3]={0}, depth=0;
     while(!leaving){
-        menu_t *m=&menu_array[menu];
+        unsigned menu=path[depth];
+        const menu_t *m=&menu_array[menu];
         const char *names[32];
-        unsigned count=0;
-        while(m->menu_item_array[count].action!=MA_END){
-            if(count>=32)return;
+        int count=0;
+        while(count<32 && m->menu_item_array[count].action!=MA_END){
             names[count]=m->menu_item_array[count].description;
             count++;
         }
-        if(menu==MAIN_MENU){
-            dd_hosts state;dd_hosts_read(&state);
-            for(unsigned i=0;i<count;i++)
-                if(m->menu_item_array[i].function_pointer==menu_disconnect_ble)
-                    names[i]=state.mode==DD_PAUSED?(state.count?"Reconnect BLE":"Pair Bluetooth"):
-                             state.connected?"Disconnect BLE":"Pause Bluetooth";
+        if(!count || count==32)return;
+        if(menu==WIFI_SETUP_MENU){
+            if(dd_setup_active())names[0]="Show setup QR";
+            else {names[1]="Back";count=2;}
         }
-        if (menu==WIFI_SETUP_MENU) {
-            if (dd_setup_active()) names[1]="Show setup QR";
-            else count=2;
+        int saved=m->current_selection?m->current_selection():-1;
+        int initial=saved>=0?saved:(int)cursor[depth];
+        // Profiles can contain arbitrary percentages and timeouts. Only
+        // mark a listed value if it matches the saved setting exactly.
+        if(menu==LED_BRIGHTNESS_MENU){
+            rgb_mode_t led;
+            if(nvs_load_led_mode(&led)!=ESP_OK || led.brightness!=menu_brightness_values[initial])saved=-1;
         }
-        unsigned initial=m->current_selection?m->current_selection():menu==MAIN_MENU?main_row:0;
-        int row=pick_item(m->title,names,count,initial);
-        if(row<0){
-            if(menu==MAIN_MENU)return;
-            menu=MAIN_MENU;
+#ifdef SCREENSAVER_MENU_ENABLED
+        if(menu==SCREENSAVER_MENU && screensaver_get_timeout_sec()!=screensaver_menu_seconds[initial])saved=-1;
+#endif
+        int row=pick_list(m->title,names,count,initial,saved,depth==0);
+        if(row<0 || (menu==WIFI_SETUP_MENU && count==2 && row==1)){
+            if(!depth)return;
+            depth--;
             continue;
         }
-        if(menu==MAIN_MENU)main_row=row;
+        cursor[depth]=row;
         menu_item_t item=m->menu_item_array[row];
-        if(item.action==MA_MENU)menu=item.next_menu;
-        else if(item.action==MA_HOSTS)bluetooth_menu();
+        if(item.action==MA_MENU){
+            if(depth+1>=sizeof path/sizeof *path)return;
+            path[++depth]=item.next_menu;
+            cursor[depth]=0;
+        }else if(item.action==MA_HOSTS)bluetooth_menu();
         else if(item.action==MA_INFO)info_menu();
         else if(item.action==MA_FUNCTION){
             menu_ret result=item.function_pointer();
             if(result==mret_exit)return;
-            if(result==mret_goto_main_menu)menu=MAIN_MENU;
+            if(result==mret_goto_main_menu && depth)depth--;
         }
     }
 }
+
 void menu_command(encoder_state_t action,bool right)
 {
     menu_event_t e;

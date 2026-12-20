@@ -1,0 +1,54 @@
+"""Build a native OLED renderer. Check full menus and optionally export raw frames."""
+from pathlib import Path
+import base64, json, re, subprocess, sys, tempfile
+
+root=Path(__file__).resolve().parents[1]
+oled=root/'components/oled'
+menu=(root/'components/menu/src/menu.c').read_text()
+def labels(name):
+    a=menu.split(name+'[] = {',1)[1].split('};',1)[0]
+    return re.findall(r'[{]"([^"]+)"',a)+(['Back'] if 'BACK_ROW' in a else [])
+
+names={
+    'Settings':labels('m_main_array'),
+    'Lighting':labels('m_light_array'),
+    'Display':labels('m_display_array'),
+    'Device':labels('m_device_array'),
+    'LED effect':re.findall(r'"([^"]+)"',menu.split('char menu_led_mode[',1)[1].split('};',1)[0]),
+    'LED level':[n+' %' for n in re.findall(r'X\((\d+)\)',menu.split('#define BRIGHTNESS_LEVELS',1)[1].split('#define X',1)[0])]+['Back'],
+    'Timeout':re.findall(r'"([^"]+)"',menu.split('char menu_screensaver_timeout[',1)[1].split('};',1)[0]),
+    'Wi-Fi':labels('m_wifi_array'),
+    'Sign out all?':labels('m_forget_array'),
+    'Bluetooth':['Pair new','Disconnect','Active A1B2C3','Forget all','Back'],
+    'BT paused':['Pair new','Reconnect','Host A1B2C3','Forget all','Back'],
+    'Clear hosts?':['Cancel','Forget all'],
+    'Active A1B2C3':['Disconnect','Forget host','Back'],
+    'Stop setup?':['Cancel','Use saved Wi-Fi'],
+}
+assert len(names['LED level'])==24 and len(names['LED effect'])==13
+frames={}
+with tempfile.TemporaryDirectory() as tmp:
+    exe=Path(tmp)/'render'
+    src=['u8g2_'+s+'.c' for s in 'font fonts setup buffer box hvline ll_hvline intersection line circle d_setup d_memory'.split()]
+    src+=['u8x8_'+s+'.c' for s in 'setup display cad byte d_ssd1306_128x64_noname 8x8 gpio'.split()]
+    subprocess.run(['gcc','-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
+        '-Iinclude','-I../menu/src',str(root/'tests/menu_render.c'),*src,'-o',str(exe)],cwd=oled,check=True)
+    def frame(key,title,items,row=0,saved=-1):
+        data=subprocess.check_output([exe,title,str(row),str(saved),*items])
+        assert len(data)==1024 and any(data[:256]) and any(data[256:])
+        frames[key]=base64.b64encode(data).decode()
+    for title,items in names.items():
+        for i in range(len(items)):
+            frame(f'{title}|{i}|-1',title,items,i)
+            if title in ['LED level','LED effect','Timeout']:
+                for j in range(len(items)-1):
+                    frame(f'{title}|{i}|{j}',title,items,i,j)
+    frame('full','Bluetooth',['Pair new','Disconnect','Active A1B2C3']+['Host FFFFFF']*14+['Forget all','Back'],16)
+    for i in range(10,101,5):
+        frame('display'+str(i),'Display',[str(i)+'%'],0,i)
+    for i in range(1,101):
+        frame('save'+str(i),'LED brightness',['Saved   '+str(i)+'%'])
+        frame('oled'+str(i),'OLED brightness',['Saved   '+str(i)+'%'])
+    if len(sys.argv)>1:
+        Path(sys.argv[1]).write_text(json.dumps(dict(frames=frames,names=names)))
+    print('PASS',len(frames),'OLED renders with title, counter, active and saved row bounds')

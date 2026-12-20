@@ -26,14 +26,18 @@ Start by downloading a full backup in **Device**. Use a spare layer and a blank 
 | 16 · LED idle | Enable a highlight, set dim earlier than off, and wait. Try a key, a knob and a gesture separately. | The pressed key fades back to the effect. Idle changes leave the saved brightness intact. Each first action wakes the lights and still runs. |
 | 17 · Volume and shortcuts | On a spare profile with factory defaults compare the Chrome and Media left knobs. Assign one macro to each knob, move the layer, then repeat. | Clockwise increases volume on both defaults. Both custom assignments survive the move. Pre-existing profiles keep their saved directions. |
 
-## RC2 menu checks
+## Menu preview checks
+
+Run `python3 tests/menu_preview.py` with GCC on Linux to exercise the list renderer with the bundled u8g2 display library. Pass an output JSON path to export the 128 by 64 frame buffers. The list views use the production renderer. Single-value previews simulate feedback screens.
+
+On the physical panel check that the yellow header fits, the blue rows remain legible, and the checkmark stays on the saved value when the highlight moves. From Settings, select Lighting, then Brightness. Press the right knob twice and verify that each level returns to its previous row. Repeat with Display and Screen timeout. The Bluetooth and Wi-Fi flows still require a separate hardware test.
 
 | Check | Expected behavior |
 | --- | --- |
-| LED brightness | Save 90% and then 100%. Each shows the saved percentage for about one second and returns to the main menu with LED brightness highlighted. Reopening starts on the saved value. |
+| LED brightness | Save 90% and then 100%. Each shows the saved percentage for about one second and returns to Lighting with Brightness highlighted. Reopening starts on the saved value. |
 | OLED brightness | Save 90%, then preview another value and cancel with the right knob. Only the save gets a confirmation. The saved value returns after cancel. |
 | Dancing Berlin | Watch three loops. Check the ear tips, alternating paws, curled tail and bottom edge on the two-color panel. |
-| Disconnect BLE | Start from a paired host. Disconnect from the main menu and check for 30 seconds without pressing keys. Reconnect explicitly and repeat using the active host submenu. Confirm a normal song or volume binding still works. |
+| Disconnect BLE | Start from a paired host. Disconnect from Bluetooth and check for 30 seconds without pressing keys. Reconnect explicitly and repeat using the active host submenu. Confirm a normal song or volume binding still works. |
 | Forget | Only with a disposable pairing, forget the last host. No reconnect churn should occur, even after reboot. Remove the stale entry from the host before starting Pair new. Test on a second host separately. |
 | Battery | On the USB-only deck verify that a fresh service discovery shows HID without Battery Service. Distinguish stale Windows UI from a live service. |
 

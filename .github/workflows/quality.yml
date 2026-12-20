@@ -10,6 +10,7 @@ jobs:
         with:
           fetch-depth: 2
       - run: git diff --check HEAD^ HEAD
+      - run: python3 tests/menu_preview.py
       # Use the same JSON parser as ESP-IDF 5.1.1 for host API tests.
       - uses: actions/checkout@v4
         with:

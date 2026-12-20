@@ -33,54 +33,73 @@ for(let f=0;f<12;f++){
   }
  }
  const beat=f*Math.PI/6, sway=Math.sin(beat), hop=Math.round(3*Math.cos(beat)**2)
- const hip=64+Math.round(sway*4), body=64+Math.round(sway*7)
- const head=64+Math.round(sway*9), y=21-hop
- // Curled plume, wagging behind the hips.
- const tip=hip+25+Math.round(4*Math.sin(beat*2)), ty=40+Math.round(4*Math.cos(beat*2))
- for(const [r,c] of [[6,1],[4,0]]){
-  line(hip+9,50,tip-4,49,r,c); line(tip-4,49,tip,ty,r,c)
-  line(tip,ty,tip-5,ty-5,r,c)
- }
- oval(tip-6,ty-5,5,4)
+ const hip=64+Math.round(sway*4), body=64+Math.round(sway*6)
+ const head=64+Math.round(sway*8), y=23-hop
+ // The white tail rolls forward over the back. Cut a crescent into the plume.
+ const tx=hip+30+Math.round(4*Math.sin(beat*2)),ty=41+Math.round(2*Math.cos(beat))
+ oval(tx,ty,12,13); oval(tx-4,ty,9,8,0)
+ oval(tx+1,ty-6,7,6); oval(tx-4,ty-5,4,4)
+ poly(tx,ty,1,[[-10,-5],[-6,-10],[1,-9],[1,-5]])
+ line(tx-2,ty+10,hip+7,51,3)
+ // Feet rock in opposition to the shoulders.
  for(const d of [-1,1]){
-  const lift=Math.round(6*Math.max(0,-sway*d))
-  const x=hip+d*(9+lift)
-  line(hip+6*d,50,x,58-lift,4)
-  oval(x+d,60-lift,6,3)
+  const lift=Math.round(5*Math.max(0,-sway*d)),x=hip+d*(8+lift)
+  line(hip+6*d,49,x,58-lift,4)
+  oval(x+d,59-lift,6,4)
   for(const k of [-2,1])line(x+k,61-lift,x+k,63-lift,0,0)
  }
- oval(hip,46-hop,13,11);oval(hip,45-hop,11,10,0)
- oval(body,41-hop,9,10);oval(hip,49-hop,7,5)
- // Alternating paws with dark pads.
+ oval(hip,47-hop,14,10,0);oval(hip,47-hop,13,9)
+ oval(body,41-hop,15,10)
  for(const d of [-1,1]){
-  const x=body+22*d,z=41-hop+Math.round(10*d*sway)
-  line(body+9*d,40-hop,x,z,4)
-  line(body+10*d,40-hop,x,z,2,0)
-  oval(x,z,6,6,0);oval(x,z,5,5);oval(x,z+1,2,2,0)
+  const x=body+21*d,z=43-hop+Math.round(9*d*sway)
+  line(body+12*d,42-hop,x,z,5,0)
+  line(body+11*d,42-hop,x,z,4)
+  oval(x,z,6,6,0);oval(x,z,5,5)
+  oval(x,z+1,2,2,0)
   for(const i of [-3,0,3])oval(x+i,z-2,1,1,0)
  }
- // Pointed ears, dark hood, white blaze and cheek ruff.
+ // A full, pale ruff, short rounded ears and an unbroken white forehead.
+ // Render the face in local coordinates for a small tilt on each step.
+ const canvas=pixels.slice()
+ pixels.fill(0)
  for(const d of [-1,1]){
-  const t=17+Math.round(d*sway*2)
-  poly(head,y,d,[[4,-9],[t-2,-17],[t+1,-16],[18,-2],[15,4]])
-  poly(head,y,d,[[8,-8],[t-1,-14],[16,-3]],0)
+  poly(64,24,d,[[6,-11],[14,-18],[16,-18],[18,-16],[19,-4],[15,3]])
+  poly(64,24,d,[[11,-11],[15,-15],[16,-13],[17,-7]],0)
  }
- oval(head,y,19,14);oval(head,y,17,12,0)
+ oval(64,24,21,15)
  for(const d of [-1,1]){
-  poly(head,y,d,[[0,-9],[4,-2],[9,-5],[15,-3],[17,1],[21,2],[18,5],[21,6],[13,11],[5,14],[0,14]])
-  line(head+7*d,y-7,head+10*d,y-7,1)
-  const x=head+d*9
-  if(f===3||f===9){line(x-2,y+2,x,y,1,0);line(x,y,x+2,y+2,1,0)}
-  else{oval(x,y+1,2,3,0);dot(x-1,y)}
+  poly(64,24,d,[[0,-14],[5,-16],[4,-14],[12,-13],[19,-8],[22,-4],[20,-4],
+   [24,1],[22,1],[25,6],[21,5],[23,9],[18,9],[19,12],[13,12],[14,15],
+   [8,14],[5,17],[4,15],[0,17]])
  }
- oval(head,y+5,4,2,0);oval(head,y+6,2,2,0);line(head-2,y+4,head,y+4)
- oval(head,y+10,5,3,0)
- oval(head,y+12,3,2);line(head,y+11,head,y+12,0,0)
+ // Almond eyes, raised corners of the mouth, black nose and tongue.
  for(const d of [-1,1]){
-  line(head+4*d,y+9,head+7*d,y+7,0,0)
-  const x=64+43*d,z=18+Math.round(6*d*sway)
+  const x=64+10*d
+  if(f===3||f===9){
+   line(x-2,22,x,20,1,0);line(x,20,x+2,22,1,0)
+  }else{
+   oval(x,21,3,3,0);dot(x-1,20);dot(x,20)
+  }
+  poly(64,24,d,[[0,5],[4,6],[8,4],[7,7],[5,8],[4,12],[3,14],[0,14]],0)
+  line(64+6*d,30,64+8*d,28,1,0)
+ }
+ oval(64,26,4,2,0);oval(64,27,3,2,0)
+ line(62,25,64,25)
+ oval(64,35,3,3);line(64,32,64,34,0,0);line(62,38,66,38,0,0)
+ const face=pixels.slice()
+ pixels.set(canvas)
+ const tilt=.115*sway
+ const points=[]
+ for(let j=-20;j<=20;j++)for(let i=-28;i<=28;i++){
+  const a=64+Math.round(i+j*tilt),b=24+Math.round(j-i*tilt)
+  if(face[b*16+(a>>3)]&(128>>(a&7)))points.push([head+i,y+j])
+ }
+ for(const [x,z] of points)if(z>=31)oval(x,z,1,1,0)
+ for(const [x,z] of points)dot(x,z)
+ for(const d of [-1,1]){
+  const x=64+44*d,z=22+Math.round(6*d*sway)
   oval(x,z,3,2);line(x+3,z,x+3,z-10,1);line(x+3,z-10,x+7,z-8,1)
-  const a=64+51*d,b=44+Math.round(3*Math.cos(beat*2))
+  const a=64+54*d,b=44+Math.round(3*Math.cos(beat*2))
   line(a-3,b,a+3,b);line(a,b-3,a,b+3)
   oval(a,b,1,1)
  }

@@ -11,17 +11,27 @@ DeepDeck is an open-source 4×4 Bluetooth keyboard built around the original ESP
 ## First connection
 
 1. **Open the menu** by holding both knobs. Turn the left knob to move, press it to select. The right knob pages through long lists and its press goes back.
-2. **Pair a keyboard** using **Bluetooth → Pair new**. Choose DeepDeck on your computer. Use **Device info** to check the active host and turn a knob for Wi-Fi details.
+2. **Pair a keyboard** using **Bluetooth → Pair new**. Choose DeepDeck on your computer. Use **Device → Device info** to check the active host and turn a knob for Wi-Fi details.
 3. **Open the editor** on your phone or computer. On an existing network, try [deepdeck.local](http://deepdeck.local/) or type the numeric address from Device info into your browser with `http://`. Both devices must be on the same network.
-4. **For first use**, open **Wi-Fi setup → Start setup** or **Show setup QR**. Scan the OLED code or use the Wi-Fi name and password on the screen. Stay connected when your phone reports no internet. If the setup window doesn't appear, open [192.168.4.1/setup](http://192.168.4.1/setup).
+4. **For first use**, open **Wi-Fi → Start setup** or **Show setup QR**. Scan the OLED code or use the Wi-Fi name and password on the screen. Stay connected when your phone reports no internet. If the setup window doesn't appear, open [192.168.4.1/setup](http://192.168.4.1/setup).
 5. **Approve the browser** by pressing the left knob on the QR screen or selecting **Edit code** in the menu. Enter the six digits within two minutes. Use a trusted network because local HTTP is unencrypted.
 6. **Choose a network** in **Device → Manage networks**. Test a password-protected 2.4 GHz network. Reopen the editor at the new address after the switch. The menu’s **Stop setup** returns to a saved network. A failed test leaves the last working credentials intact.
 
+## Using the OLED menu
+
+Hold both knobs for Settings. Turn the left knob one step per row and press to select. Turn the right knob to page through long lists. Press it to go back one level. The highlight follows the cursor. A check marks an exact saved value, even while you browse other values.
+
+- **Lighting** changes LED brightness and effect.
+- **Display** changes OLED brightness and timeout.
+- **Bluetooth** manages pairing and connections. **Wi-Fi** opens network setup.
+- **Edit code** authorizes a browser. **Device** shows status and manages browser access.
+- **Berlin** plays the Samoyed dance. **Exit** returns to the dashboard.
+
 ## Disconnecting and forgetting Bluetooth hosts
 
-**Disconnect BLE** pauses reconnection until you choose **Reconnect BLE**, switch hosts, start pairing or reboot. Accidental link loss still allows automatic reconnection. Use Disconnect to take a break without removing any pairing.
+**Bluetooth → Disconnect** pauses reconnection until you choose **Reconnect**, switch hosts, start pairing or reboot. Accidental link loss still allows automatic reconnection. Use Disconnect to take a break without removing any pairing.
 
-**Forget host** deletes the deck's copy of a pairing. **Forget all hosts** clears all Bluetooth pairings on the deck. After the last removal the deck waits for explicit pairing, including after a restart. On Windows, open Settings > Bluetooth & devices, remove the old DeepDeck entry, then choose **Bluetooth > Pair new** on the deck and add it again in Windows. The deck cannot clear the computer's saved keys. **Forget browsers** affects editor approvals separately.
+**Forget host** deletes the deck's copy of a pairing. **Forget all** clears all Bluetooth pairings on the deck. After the last removal the deck waits for explicit pairing, including after a restart. On Windows, open Settings > Bluetooth & devices, remove the old DeepDeck entry, then choose **Bluetooth > Pair new** on the deck and add it again in Windows. The deck cannot clear the computer's saved keys. **Device → Forget browsers** affects editor approvals separately.
 
 USB-powered boards no longer expose a simulated battery. Some hosts cache the old Bluetooth service list. Recheck after reconnecting before taking any further steps.
 
@@ -33,7 +43,7 @@ USB-powered boards no longer expose a simulated battery. Some hosts cache the ol
 | Automate an action | **Macros** supports key combinations, repeated text and pauses. Assign the saved macro in **Keymap**. Open **Advanced actions** for Tap Dance, Mod-Tap and Leader Key. |
 | Check a missed press | Use **Device → Test controls** with all keys released. Mapped actions pause during the test. |
 | Adjust lights | **Lighting** previews changes live and saves after a short pause. Configure the press highlight, fade and independent idle dim and off timers. |
-| Customize the OLED | **Device → Edit dashboard** selects a key grid or compact layout and icons. **Startup logo** accepts a 128 × 64 PNG. In the physical **OLED brightness** menu turn either knob for small or large steps. Left press saves and right cancels. |
+| Customize the OLED | **Device → Edit dashboard** selects a key grid or compact layout and icons. **Startup logo** accepts a 128 × 64 PNG. In the physical **Display → Brightness** menu turn either knob for small or large steps. Left press saves and right cancels. |
 | Switch computers | **Bluetooth** lists saved hosts. Choose one to switch or forget. Only one host receives input at a time. |
 
 ## Platforms and testing
