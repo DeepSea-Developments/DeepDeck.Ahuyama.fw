@@ -406,6 +406,7 @@ static void exercise_display(void)
     puts("PASS layer icon lifecycle, contrast persistence, undo and artwork validation");
 }
 #include "energy.inc"
+#include "lighting_menu_test.inc"
 int main(void){
     exercise_wifi();
     exercise_lighting();
@@ -523,6 +524,7 @@ int main(void){
     exercise_energy_api();
     exercise_display_api();
 #endif
+    exercise_lighting_menu();
     free(live);
     puts("PASS invalid macros, IDs, inactive last layer, unmapped macro and HID report checks");
 }

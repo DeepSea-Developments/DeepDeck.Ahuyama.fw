@@ -12,6 +12,10 @@ def labels(name):
 names={
     'Settings':labels('m_main_array'),
     'Lighting':labels('m_light_array'),
+    'Ripple Tap':['Speed 100%','Color #FFFFFF','Brightness 100%','Back'],
+    'Rainbow':['Speed 100%','Saturation 100%','Brightness 100%','Back'],
+    'Key highlight':['Highlight on','Fade 3000ms','Color #FFFFFF','Back'],
+    'Idle lights':['Dim after 3600s','Dim to 90%','Off after 3600s','Back'],
     'Display':labels('m_display_array'),
     'Device':labels('m_device_array'),
     'LED effect':re.findall(r'"([^"]+)"',menu.split('char menu_led_mode[',1)[1].split('};',1)[0]),
@@ -32,8 +36,9 @@ names={
     'Waiting 112233':['Connect','Rename','Forget device','Back'],
     'Stop setup?':['Cancel','Use saved Wi-Fi'],
 }
+names['Tap keys']=names['LED effect']
 assert names['Settings']==['Lighting','Display','Bluetooth','Wi-Fi','Device','Berlin','Exit','Edit code']
-assert len(names['LED level'])==24 and len(names['LED effect'])==13
+assert len(names['LED level'])==24 and len(names['LED effect'])==14
 roster=(root/'components/ble/ble_hosts.inc').read_text()
 nicknames=re.findall(r'"([^"]+)"',roster.split('dd_host_names[]={',1)[1].split('};',1)[0])
 assert len(nicknames)==len(set(nicknames)) and max(map(len,nicknames))<=8
@@ -59,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
             continue
         for i in range(len(items)):
             frame(f'{title}|{i}|-1',title,items,i)
-            if title in ['LED effect','Timeout','Name A1B2C3']:
+            if title in ['LED effect','Tap keys','Timeout','Name A1B2C3']:
                 for j in range(len(items)-1):
                     frame(f'{title}|{i}|{j}',title,items,i,j)
     frame('full','Bluetooth on',['Disconnect','Active A1B2C3']+['Saved FFFFFF']*14+['Turn off','Forget all','Back'],16)

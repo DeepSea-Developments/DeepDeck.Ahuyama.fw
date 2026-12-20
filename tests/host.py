@@ -29,6 +29,9 @@ with tempfile.TemporaryDirectory() as tmp:
     (wd/'sys').mkdir()
     (wd/'sys/lock.h').write_text('typedef int _lock_t;\n#define _lock_acquire(x) ((void)(x))\n#define _lock_release(x) ((void)(x))\n')
     (wd/'model.h').write_text(types)
+    (wd/'effect_names.inc').write_text(
+        extract('components/menu/src/menu.c','static const char menu_led_mode[','};')+
+        extract('components/menu/src/menu.c','static const uint8_t menu_led_mode_values[]','};'))
     # Exercise the production HID descriptor, queue adapter and Bluetooth report path offline.
     hid=text('components/ble/include/hid_dev.h')+'\n'+text('components/ble/include/hidd_le_prf_int.h')
     mouse_defines=('HID_RPT_ID_KEY_IN','HID_RPT_ID_MOUSE_IN','HID_MOUSE_IN_RPT_LEN','HID_REPORT_TYPE_INPUT',
@@ -145,7 +148,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # GCC prefixes the notes file when the test links an extra object.
         unit_notes=next(wd.glob('*unit.gcno')).name
         for section in run('gcov','-b',unit_notes).split('\n\n'):
-            if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h','waves.h')):
+            if any(f in section for f in ('profile_core.h','profile_store.inc','report.h','macro_lookup.h','effects.h','wifi_retry.h','waves.h','lighting_menu.inc')):
                 print(section.replace(str(root)+'/', ''))
                 assert float(re.search('Lines executed:([0-9.]+)',section)[1])>=90
     except subprocess.CalledProcessError as error:

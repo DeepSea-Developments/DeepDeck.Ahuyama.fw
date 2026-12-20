@@ -271,10 +271,16 @@ static dd_key_color_t key_color_for(const dd_palette *layer, uint8_t row, uint8_
  * @param mode      the mode to paint. Anything else is ignored.
  * @param led_mode  current settings, for the modes that use a fixed colour
  */
-static void paint_static_mode(uint8_t mode, const rgb_mode_t *led_mode)
+static void paint_static_mode(uint8_t mode, const rgb_mode_t *led_mode, const rgb_update_t *edit)
 {
     dd_palette current;
     palette_for_index(current_layout, &current);
+    if(edit->slot){
+        dd_key_color_t c={edit->color[0],edit->color[1],edit->color[2]};
+        unsigned pos=edit->slot-1;
+        if(pos==16)current.layer_color=c;
+        else current.key_map_colors[pos/4][pos%4]=c;
+    }
     const dd_palette *layer = &current;
     uint8_t led = 0;
 
@@ -340,6 +346,7 @@ void key_led_modes(void)
     int64_t expires = 0;
     uint8_t target[3] = {0};
     unsigned fade = 0;
+    rgb_update_t edit={0};
 
     while (true)
     {
@@ -354,6 +361,7 @@ void key_led_modes(void)
             changed = true;
         }
         if (changed) {
+            edit=expires?next:(rgb_update_t){0};
             // Retarget the current visible color. Never replay missed drag steps.
             if (modes == RGB_MODE_SOLID && next.mode.mode == RGB_MODE_SOLID &&
                 memcmp(led_mode.rgb, next.mode.rgb, sizeof(target))) {
@@ -411,7 +419,7 @@ void key_led_modes(void)
             continue;
         }
         if(repaint){
-            if(!dd_animated(modes))paint_static_mode(modes,&led_mode);
+            if(!dd_animated(modes))paint_static_mode(modes,&led_mode,&edit);
             repaint=false;
         }
         if (!dd_animated(modes)) continue;

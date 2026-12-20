@@ -58,6 +58,13 @@ static int64_t esp_timer_get_time(void) { return now; }
 #define rgb_input_activity() ((void)0)
 static int deepdeck_status;
 #define S_SETTINGS 1
+#define RGB_LEDS 1
+static unsigned lit, presses_seen, menu_hits;
+static void rgb_key_led_press(unsigned row,unsigned col){
+    lit |= 1u << (row * MATRIX_COLS + col);
+    ++presses_seen;
+}
+static void menu_key_press(unsigned key){menu_hits |= 1u << key;}
 #define mouse_reset() ((void)0)
 #include "behavior_engine.h"
 #include "key_definitions.h"
@@ -193,9 +200,18 @@ int main(void)
 
     deepdeck_status = S_SETTINGS;
     dd_request_release();
+    before = delivered;
+    lit = presses_seen = menu_hits = 0;
     sample(1);
     assert_neutral();
     sample(0);
+    assert(lit == 1 && menu_hits == 1 && presses_seen == 1);
+    sample(0xffff);
+    sample(0xffff);
+    sample(0);
+    assert(lit == 0xffff && menu_hits == lit && presses_seen == 17);
+    assert(delivered == before);
+    assert_neutral();
     dd_request_release();
     deepdeck_status = 0;
     sample(2);

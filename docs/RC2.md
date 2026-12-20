@@ -19,7 +19,10 @@ Back up before editing. Check layer names, macro counts, mappings and saved ligh
 
 Hold both knobs for Settings. Turn the left knob one step per row and press to select. Turn the right knob to page through long lists. Press it to go back one level. The highlight follows the cursor. A check marks an exact saved value, even while you browse other values.
 
-- **Lighting** changes LED brightness and effect.
+- **Lighting → Effect** previews each effect as you scroll. When you see **Tap keys**, press the keys to try Ripple, Reactive, Pulsating or Heatmap. While Settings is open the keys light up without typing or running their assigned actions.
+- Press the left knob to save the effect and open its controls. Turn the left knob for fine adjustments or the right knob for larger steps. Press the left knob to accept a value or the right knob to cancel that edit. **Custom RGB** applies all three channels together when you choose **Save color**.
+- **Key colors** lets you tap a mapped key on the current layer to edit its color. Choose **Use layer** to clear the override. **Layer color** changes the fallback for that layer.
+- **Lighting** also has a brightness shortcut, **Key highlight** for the optional flash on each press and **Idle lights** for dimming and switching off. A timer at zero reads **Never**.
 - **Display** changes OLED brightness and timeout.
 - **Bluetooth** manages pairing and connections. **Wi-Fi** opens network setup.
 - **Edit code** authorizes a browser. **Device** shows status and manages browser access.

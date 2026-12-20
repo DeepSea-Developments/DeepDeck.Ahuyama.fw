@@ -3,6 +3,7 @@ typedef struct {
     rgb_mode_t mode;
     int64_t expires;
     bool profile_sync;
+    uint8_t slot, color[3];
 } rgb_update_t;
 static QueueHandle_t keyled_q;
 static QueueHandle_t shortcut_q;
@@ -40,6 +41,14 @@ bool rgb_publish(const rgb_mode_t *mode, bool preview)
         .expires = preview ? esp_timer_get_time() + 2500000LL : 0
     };
     return keyled_q && xQueueOverwrite(keyled_q, &update) == pdPASS;
+}
+
+bool rgb_preview_palette(const rgb_mode_t *mode,uint8_t slot,const uint8_t color[3])
+{
+    if(!slot || slot>17)return false;
+    const rgb_update_t update={.mode=*mode,.expires=esp_timer_get_time()+2500000LL,
+        .slot=slot,.color={color[0],color[1],color[2]}};
+    return keyled_q && xQueueOverwrite(keyled_q,&update)==pdPASS;
 }
 
 static bool apply_shortcuts(rgb_update_t *next,bool changed,int64_t now)

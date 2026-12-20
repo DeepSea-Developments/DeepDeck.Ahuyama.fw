@@ -44,6 +44,9 @@ On the physical panel check that the yellow header fits, the blue rows remain le
 
 | Check | Expected behavior |
 | --- | --- |
+| Effect preview | With a blank text editor focused, browse Lighting → Effect. Pause on Ripple for five seconds. Tap opposite corners and check the wave starts on the pressed key. Try Reactive, Pulsating and repeated taps on Heatmap. No text or shortcuts should reach the host. Back out without selecting and verify the previous effect returns. |
+| Effect tuning | Select Ripple. Compare low and high speed, pick a color and cancel a brightness change. Switch to Rainbow, change saturation and return to Ripple. Verify each effect retains its saved settings after reboot. Check that a preview left idle for 60 seconds reverts. |
+| Palette and idle | On a spare layer, edit a mapped key in Key colors. Verify other keys stay unchanged and Use layer restores the fallback. Check highlight color and fade, idle dim, off and wake. Restore the starting settings. |
 | LED brightness | Save 90% and then 100%. Each shows the saved percentage for about one second and returns to Lighting with Brightness highlighted. Reopening starts on the saved value. |
 | OLED brightness | Save 90%, then preview another value and cancel with the right knob. Only the save gets a confirmation. The saved value returns after cancel. |
 | Dancing Berlin | Watch three loops. Check the ear tips, alternating paws, curled tail and bottom edge on the two-color panel. |

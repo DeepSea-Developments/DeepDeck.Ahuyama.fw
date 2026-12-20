@@ -92,6 +92,8 @@ bool rgb_publish(const rgb_mode_t *mode, bool preview);
 #include "energy_prefs.h"
 void rgb_energy_preview(const dd_energy_settings *v,uint32_t revision);
 void rgb_input_activity(void);
+// Preview a palette edit on the active layer. Slots 1..16 are keys, 17 the layer.
+bool rgb_preview_palette(const rgb_mode_t *mode,uint8_t slot,const uint8_t color[3]);
 bool rgb_sync_profile(const rgb_mode_t *mode);
 bool rgb_shortcuts_available(void);
 void rgb_shortcut(uint16_t action);

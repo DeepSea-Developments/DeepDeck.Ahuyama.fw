@@ -300,9 +300,19 @@ static void process_key_events(uint8_t report_state[REPORT_LEN])
             behavior_reset();
         }
         if (!queued) break;
-        if (key_event.epoch != dd_input_epoch() || deepdeck_status == S_SETTINGS) continue;
+        if (key_event.epoch != dd_input_epoch()) continue;
         bool down = key_event.event == KEY_PRESSED;
         if (down) {screensaver_wake();rgb_input_activity();}
+        // Let the owner audition lights without running a mapping or sending HID.
+        if (deepdeck_status == S_SETTINGS) {
+            if (down && key_event.key_pos < MATRIX_ROWS * MATRIX_COLS) {
+#ifdef RGB_LEDS
+                rgb_key_led_press(key_event.key_pos / MATRIX_COLS, key_event.key_pos % MATRIX_COLS);
+#endif
+                menu_key_press(key_event.key_pos);
+            }
+            continue;
+        }
         if (dd_input_test(down ? key_event.key_pos + 1 : 0)) {
 #ifdef RGB_LEDS
             if (down) rgb_key_led_press(key_event.key_pos / MATRIX_COLS, key_event.key_pos % MATRIX_COLS);

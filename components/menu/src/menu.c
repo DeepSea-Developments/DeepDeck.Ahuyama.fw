@@ -42,7 +42,7 @@
 
 enum {
     NONE=-1, MAIN_MENU, LIGHT_MENU, DISPLAY_MENU, DEVICE_MENU,
-    LED_MODE_MENU, LED_BRIGHTNESS_MENU,
+    LED_BRIGHTNESS_MENU,
 #ifdef SCREENSAVER_MENU_ENABLED
     SCREENSAVER_MENU,
 #endif
@@ -68,9 +68,14 @@ static menu_item_t m_forget_array[] = {
     {"Sign out all", MA_FUNCTION, NONE, &menu_forget},
     END_ROW
 };
+static menu_ret menu_effects(void);
+static menu_ret menu_highlight(void);
+static menu_ret menu_idle(void);
 static menu_item_t m_light_array[] = {
     {"Brightness", MA_MENU, LED_BRIGHTNESS_MENU, NULL},
-    {"Effect", MA_MENU, LED_MODE_MENU, NULL},
+    {"Effect", MA_FUNCTION, NONE, &menu_effects},
+    {"Key highlight", MA_FUNCTION, NONE, &menu_highlight},
+    {"Idle lights", MA_FUNCTION, NONE, &menu_idle},
     BACK_ROW, END_ROW
 };
 static menu_item_t m_display_array[] = {
@@ -98,12 +103,7 @@ menu_item_t m_main_array[] = {
 };
 _Static_assert(sizeof(m_main_array)/sizeof(*m_main_array)==MENU_ICONS+1,"One icon per main row");
 
-static menu_ret menu_reactive(void){return menu_send_rgb_mode(RGB_MODE_REACTIVE);}
-static menu_ret menu_ripple(void){return menu_send_rgb_mode(RGB_MODE_RIPPLE);}
-static menu_ret menu_breathing(void){return menu_send_rgb_mode(RGB_MODE_BREATHING);}
-static menu_ret menu_wave(void){return menu_send_rgb_mode(RGB_MODE_WAVE);}
-static menu_ret menu_heatmap(void){return menu_send_rgb_mode(RGB_MODE_HEATMAP);}
-char menu_led_mode[13][MENU_CHAR_NUM] =
+static const char menu_led_mode[14][MENU_CHAR_NUM] =
     {
         "Off",
         "Pulsating",
@@ -117,9 +117,9 @@ char menu_led_mode[13][MENU_CHAR_NUM] =
         "Breathing",
         "Wave",
         "Heatmap",
+        "Mapped",
         "Back"};
-/* Mode number behind each row above, so menu_rgb_mode_current() can map the
-   stored mode back to a row. Kept in the same order, Back excluded. */
+// Same order as the picker above, excluding Back.
 static const uint8_t menu_led_mode_values[] = {
     RGB_MODE_OFF,
     RGB_MODE_PULSATING,
@@ -129,26 +129,8 @@ static const uint8_t menu_led_mode_values[] = {
     RGB_MODE_LAYER_COLOR,
     RGB_MODE_KEY_COLOR,
     RGB_MODE_REACTIVE, RGB_MODE_RIPPLE, RGB_MODE_BREATHING,
-    RGB_MODE_WAVE, RGB_MODE_HEATMAP,
+    RGB_MODE_WAVE, RGB_MODE_HEATMAP, RGB_MODE_SOLID_MAPPED,
 };
-
-menu_item_t m_led_array[] =
-    {
-        // Descripción                 //Acción             //Siguiente menu      ó     //Función
-        {menu_led_mode[0], MA_FUNCTION, NONE, &menu_rgb_mode_0},
-        {menu_led_mode[1], MA_FUNCTION, NONE, &menu_rgb_mode_1},
-        {menu_led_mode[2], MA_FUNCTION, NONE, &menu_rgb_mode_2},
-        {menu_led_mode[3], MA_FUNCTION, NONE, &menu_rgb_mode_3},
-        {menu_led_mode[4], MA_FUNCTION, NONE, &menu_rgb_mode_4},
-        {menu_led_mode[5], MA_FUNCTION, NONE, &menu_rgb_mode_layer_color},
-        {menu_led_mode[6], MA_FUNCTION, NONE, &menu_rgb_mode_key_color},
-        {menu_led_mode[7], MA_FUNCTION, NONE, &menu_reactive},
-        {menu_led_mode[8], MA_FUNCTION, NONE, &menu_ripple},
-        {menu_led_mode[9], MA_FUNCTION, NONE, &menu_breathing},
-        {menu_led_mode[10], MA_FUNCTION, NONE, &menu_wave},
-        {menu_led_mode[11], MA_FUNCTION, NONE, &menu_heatmap},
-        {menu_led_mode[12], MA_FUNCTION, NONE, &menu_goto_main},
-        {0, MA_END, 0, 0}};
 
 // ------------------LED brightness -------------------------------
 /* The levels, finest first. Everything below is generated from this one list -
@@ -223,7 +205,6 @@ static const menu_t menu_array[menu_num] = {
     [LIGHT_MENU]={"Lighting",NULL,m_light_array,NULL},
     [DISPLAY_MENU]={"Display",NULL,m_display_array,NULL},
     [DEVICE_MENU]={"Device",NULL,m_device_array,NULL},
-    [LED_MODE_MENU]={"LED effect",NULL,m_led_array,menu_rgb_mode_current},
     [LED_BRIGHTNESS_MENU]={"LED level",NULL,m_led_brightness_array,menu_brightness_current},
 #ifdef SCREENSAVER_MENU_ENABLED
     [SCREENSAVER_MENU]={"Timeout",NULL,m_screensaver_array,menu_screensaver_current},
@@ -236,9 +217,22 @@ static const menu_t menu_array[menu_num] = {
 static QueueHandle_t events;
 static bool leaving;
 static TickType_t activity;
+// Input task sends only the latest selection. Each hit reaches the RGB task directly.
+static unsigned pending_key;
+static unsigned selected_key;
+void menu_key_press(uint8_t pos)
+{
+    __atomic_store_n(&pending_key,pos+1,__ATOMIC_RELEASE);
+}
+static void refresh_lights(void);
+static void preview_level(int value);
+static void end_preview(void);
 static menu_event_t next_event(void)
 {
     menu_event_t event;
+    unsigned key=__atomic_exchange_n(&pending_key,0,__ATOMIC_ACQUIRE);
+    if(key){selected_key=key;activity=xTaskGetTickCount();}
+    refresh_lights();
     if(!events || dd_testing() || !oled_service(false) ||
        xTaskGetTickCount()-activity>=pdMS_TO_TICKS(60000)){
         leaving=true;
@@ -254,6 +248,7 @@ static int pick_led_level(int current,int saved)
     const int last=sizeof menu_brightness_values/sizeof *menu_brightness_values-1;
     xQueueReset(events);
     while(!leaving){
+        preview_level(menu_brightness_values[current]);
         draw_level(&u8g2,"LED level",menu_brightness_values[current],saved);
         u8g2_SendBuffer(&u8g2);
         menu_event_t e;
@@ -334,6 +329,8 @@ static void brightness_feedback(const char *title,int value,bool saved)
         if(e==MENU_SELECT || e==MENU_HOME)break;
     }
 }
+
+#include "lighting_menu.inc"
 
 static void host_text(char *text,const dd_hosts *s,dd_peer peer,const char *prefix)
 {
@@ -625,6 +622,7 @@ void menu_screen(void)
 {
     if(!events)return;
     leaving=false;
+    __atomic_store_n(&pending_key,0,__ATOMIC_RELEASE);
     activity=xTaskGetTickCount();
     // Root, group and optional value picker. Remember the cursor per level.
     unsigned path[3]={MAIN_MENU}, cursor[3]={0}, depth=0;
@@ -654,6 +652,7 @@ void menu_screen(void)
 #endif
         int row=menu==LED_BRIGHTNESS_MENU?pick_led_level(initial,saved):
             pick_list(m->title,names,count,initial,saved,depth==0,NULL);
+        if(menu==LED_BRIGHTNESS_MENU)end_preview();
         if(row<0 || (menu==WIFI_SETUP_MENU && count==2 && row==1)){
             if(!depth)return;
             depth--;
@@ -800,38 +799,6 @@ menu_ret menu_get_goto_sleep(void)
   return goto_sleep;
 }
 
-menu_ret menu_send_rgb_mode(uint8_t mode)
-{
-  rgb_mode_t led_mode;
-
-  if (profile_effect(mode, &led_mode)!=ESP_OK) return mret_none;
-  if (nvs_save_led_mode(led_mode)!=ESP_OK) return mret_none;
-  rgb_publish(&led_mode, false);
-
-  return mret_none;
-}
-
-/* Row the cursor should land on when the LED mode menu opens, so it shows the
-   mode that is actually running. Kept in the same order as m_led_array. */
-uint8_t menu_rgb_mode_current(void)
-{
-  rgb_mode_t led_mode;
-  uint8_t i;
-
-  rgb_mode_defaults(&led_mode);
-  nvs_load_led_mode(&led_mode);
-
-  for (i = 0; i < sizeof(menu_led_mode_values) / sizeof(menu_led_mode_values[0]); i++)
-  {
-    if (menu_led_mode_values[i] == led_mode.mode)
-    {
-      return i;
-    }
-  }
-
-  return 0;
-}
-
 /* ------------------ LED brightness ------------------------------ */
 
 static menu_ret menu_set_brightness(uint8_t percent)
@@ -885,37 +852,3 @@ BRIGHTNESS_LEVELS
 #undef X
 
 // ToDo: Optimize this
-menu_ret menu_rgb_mode_0(void)
-{
-  return menu_send_rgb_mode(0);
-}
-
-menu_ret menu_rgb_mode_1(void)
-{
-  return menu_send_rgb_mode(1);
-}
-
-menu_ret menu_rgb_mode_2(void)
-{
-  return menu_send_rgb_mode(2);
-}
-
-menu_ret menu_rgb_mode_3(void)
-{
-  return menu_send_rgb_mode(3);
-}
-
-menu_ret menu_rgb_mode_4(void)
-{
-  return menu_send_rgb_mode(4);
-}
-
-menu_ret menu_rgb_mode_layer_color(void)
-{
-  return menu_send_rgb_mode(RGB_MODE_LAYER_COLOR);
-}
-
-menu_ret menu_rgb_mode_key_color(void)
-{
-  return menu_send_rgb_mode(RGB_MODE_KEY_COLOR);
-}

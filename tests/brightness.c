@@ -41,6 +41,7 @@ static int profile_led_at(rgb_mode_t v,uint32_t revision){
     return ESP_OK;
 }
 static void rgb_publish(rgb_mode_t *v,bool save){assert(v->brightness==led && !save);published++;}
+static void preview_level(int value){assert(value>=1 && value<=100);}
 #include "brightness.inc"
 static void reset(void){
     ticks=pos=fail=draws=0;
