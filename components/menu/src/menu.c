@@ -50,7 +50,6 @@ enum {
 };
 
 // --------------------Main Menu!-------------------------------
-static menu_ret menu_disconnect_ble(void);
 static menu_ret menu_pair(void) { dd_pair_start(); return mret_exit; }
 static menu_ret menu_setup_wifi(void);
 static menu_ret menu_stop_wifi(void);
@@ -259,7 +258,8 @@ static void heading(const char *title,const char *hint)
     u8g2_DrawStr(&u8g2,1,62,hint);
 }
 
-static int pick_list(const char *title,const char *const *names,int count,int current,int saved,bool root)
+static int pick_list(const char *title,const char *const *names,int count,int current,int saved,bool root,
+                     const dd_hosts *snapshot)
 {
     if(current<0 || current>=count)current=0;
     xQueueReset(events);
@@ -267,7 +267,16 @@ static int pick_list(const char *title,const char *const *names,int count,int cu
         draw_menu_list(&u8g2,title,names,count,current,saved,root);
         u8g2_SendBuffer(&u8g2);
         menu_event_t e;
-        do e=next_event();while(e==MENU_NONE);
+        do {
+            e=next_event();
+            if(snapshot && e!=MENU_HOME){
+                dd_hosts now;
+                dd_hosts_read(&now);
+                if(now.connected!=snapshot->connected || now.mode!=snapshot->mode ||
+                   now.count!=snapshot->count || !same_host(now.active,snapshot->active))
+                    return -2; // rebuild Bluetooth rows after a background reconnect
+            }
+        }while(e==MENU_NONE);
         if(e==MENU_HOME)return -1;
         if(e==MENU_SELECT)return current;
         int step=count>4?3:1;
@@ -279,7 +288,7 @@ static int pick_list(const char *title,const char *const *names,int count,int cu
 
 static int pick_item(const char *title,const char *const *names,int count,int current)
 {
-    return pick_list(title,names,count,current,-1,false);
+    return pick_list(title,names,count,current,-1,false,NULL);
 }
 
 static void message(const char *text)
@@ -315,24 +324,24 @@ static void wait_for_host(const dd_peer *host)
     uint32_t last=0;
     while(!leaving){
         dd_hosts_read(&state);
-        if(state.mode==DD_PAUSED){
+        if(state.mode!=DD_SWITCH && state.mode!=DD_PAIR){
             dd_host_cancel();
-            message("Retry Pair new");
-            return;
-        }
-        if(state.mode==DD_AUTO){
-            message(state.connected?"Connected":"Timed out");
+            if(state.connected && (!host || same_host(state.active,*host)))message("Connected");
+            else if(host && state.mode==DD_WAITING)message("Still listening");
+            else message(host?"Not connected":"Pairing ended");
             return;
         }
         int32_t remaining=(int32_t)(state.until-(uint32_t)(esp_timer_get_time()/1000));
         uint32_t seconds=remaining>0?(remaining+999)/1000:0;
         if(seconds!=last){
-            heading(host?"Switch Bluetooth":"Pair new host","Press to cancel");
+            heading(host?"Saved device":"Pair new","Press to cancel");
             char text[24];
             u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
-            snprintf(text,sizeof text,"Waiting  %lu s",(unsigned long)seconds);
+            if(host)snprintf(text,sizeof text,"%02X%02X%02X   %lu s",
+                host->id[3],host->id[4],host->id[5],(unsigned long)seconds);
+            else snprintf(text,sizeof text,"Waiting  %lu s",(unsigned long)seconds);
             u8g2_DrawStr(&u8g2,1,26,text);
-            u8g2_DrawStr(&u8g2,1,42,host?"Connect on host":"Find DeepDeck");
+            u8g2_DrawStr(&u8g2,1,42,host?"Select DeepDeck":"Find DeepDeck");
             u8g2_SendBuffer(&u8g2);
             last=seconds;
         }
@@ -342,67 +351,73 @@ static void wait_for_host(const dd_peer *host)
     dd_host_cancel();
 }
 
-static menu_ret menu_disconnect_ble(void)
+static void host_label(char *text,dd_peer peer,const char *status)
 {
-    dd_hosts state;
-    dd_hosts_read(&state);
-    if(!state.connected && state.mode==DD_PAUSED){
-        if(!state.count)wait_for_host(NULL);
-        else wait_for_host(host_index(&state,state.active)>=0?&state.active:&state.hosts[0]);
-    }else message(dd_host_pause()?"Paused":"Still connected");
-    return mret_none;
-}
-
-static void host_label(char *text,dd_peer peer,bool connected)
-{
-    snprintf(text,MENU_CHAR_NUM,"%s %02X%02X%02X",connected?"Active":"Host",
+    snprintf(text,MENU_CHAR_NUM,"%s %02X%02X%02X",status,
              peer.id[3],peer.id[4],peer.id[5]);
 }
 
-// Use a snapshot of the chosen address through confirmation. A change in
-// list order during an asynchronous removal must not affect another peer.
+// Hold the selected identity through confirmation, even if the roster changes.
 static void bluetooth_menu(void)
 {
     dd_hosts s;
     static char labels[DD_HOSTS][MENU_CHAR_NUM];
-    const char *items[DD_HOSTS+4];
+    const char *items[DD_HOSTS+5];
     while(!leaving){
         dd_hosts_read(&s);
-        items[0]=s.count<DD_HOSTS?"Pair new":"List full";
-        items[1]=s.mode==DD_PAUSED?"Reconnect":s.connected?"Disconnect":"Pause";
-        for(int i=0;i<s.count;i++){
-            host_label(labels[i],s.hosts[i],s.connected&&same_host(s.active,s.hosts[i]));
-            items[i+2]=labels[i];
-        }
-        // With no saved host Pair new is the only useful connection action.
-        int end=s.count?s.count+3:1;
-        if(s.count)items[end-1]="Forget all";
-        items[end]="Back";
-        int choice=pick_item(s.mode==DD_PAUSED?"BT paused":"Bluetooth",items,end+1,0);
-        if(choice<0 || choice==end)return;
-        if(!choice){
-            if(s.count<DD_HOSTS)wait_for_host(NULL);
-            else message("List full");
+        if(s.mode==DD_OFF){
+            const char *off[]={"Turn on","Back"};
+            if(pick_item("Bluetooth off",off,2,0)!=0)return;
+            message(dd_host_power(true)?"Bluetooth on":"Save failed");
             continue;
         }
-        if(choice==1){menu_disconnect_ble();continue;}
-        bool all=choice==end-1;
-        dd_peer peer=s.hosts[all?0:choice-2];
+        bool waiting=s.mode==DD_WAITING;
+        int n=0;
+        if(s.count)items[n++]=s.connected?"Disconnect":waiting?"Stop waiting":
+            s.mode==DD_PAUSED?"Reconnect":"Pause";
+        int first=n;
+        for(int i=0;i<s.count;i++){
+            const char *status=s.connected && same_host(s.hosts[i],s.active)?"Active":
+                waiting && same_host(s.hosts[i],s.target)?"Waiting":"Saved";
+            host_label(labels[i],s.hosts[i],status);
+            items[n++]=labels[i];
+        }
+        int pair=n;
+        if(s.count<DD_HOSTS)items[n++]="Pair new";
+        int power=n;
+        items[n++]="Turn off";
+        int forget=n;
+        if(s.count)items[n++]="Forget all";
+        items[n]="Back";
+        const char *title=s.mode==DD_PAUSED?"BT on / idle":waiting?"BT waiting":"Bluetooth on";
+        int choice=pick_list(title,items,n+1,0,-1,false,&s);
+        if(choice==-2)continue;
+        if(choice<0 || choice==n)return;
+        if(choice==power){
+            message(dd_host_power(false)?"Bluetooth off":"Still on");
+            continue;
+        }
+        if(choice==pair){wait_for_host(NULL);continue;}
+        if(choice<first){
+            if(s.mode==DD_PAUSED)
+                wait_for_host(host_index(&s,s.active)>=0?&s.active:&s.hosts[0]);
+            else message(dd_host_pause()?"BT on / idle":"Try again");
+            continue;
+        }
+        bool all=choice==forget;
+        dd_peer peer=s.hosts[all?0:choice-first];
         if(!all){
             bool active=s.connected&&same_host(peer,s.active);
-            const char *options[]={active?"Disconnect":"Switch to host","Forget host","Back"};
-            int op=pick_item(items[choice],options,3,0);
+            const char *options[]={active?"Disconnect":"Connect","Forget device","Back"};
+            int op=pick_list(items[choice],options,3,0,-1,false,&s);
             if(!op){
-                if(active){
-                    dd_hosts current;dd_hosts_read(&current);
-                    if(current.connected && same_host(peer,current.active))
-                        message(dd_host_pause()?"Paused":"Still connected");
-                }else wait_for_host(&peer);
+                if(active)message(dd_host_pause()?"BT on / idle":"Try again");
+                else wait_for_host(&peer);
                 continue;
             }
             if(op!=1)continue;
         }
-        const char *confirm[]={"Cancel",all?"Forget all":"Forget host"};
+        const char *confirm[]={"Cancel",all?"Forget all":"Forget device"};
         if(pick_item(all?"Clear hosts?":items[choice],confirm,2,0)!=1)continue;
         bool ok=true;
         for(int i=0;i<(all?s.count:1);i++){
@@ -420,7 +435,7 @@ static void bluetooth_menu(void)
         heading("Host forgotten","");
         u8g2_SetFont(&u8g2,u8g2_font_7x13B_tf);
         u8g2_DrawStr(&u8g2,2,28,"Unpair DeepDeck");
-        u8g2_DrawStr(&u8g2,2,44,"on your PC, then");
+        u8g2_DrawStr(&u8g2,2,44,"on device, then");
         u8g2_DrawStr(&u8g2,2,60,"choose Pair new.");
         u8g2_SendBuffer(&u8g2);
         while(next_event()==MENU_NONE){}
@@ -521,8 +536,9 @@ static void info_menu(void)
         heading(titles[page],"Turn page    Press back");
         if(page==0){
             dd_hosts state;dd_hosts_read(&state);
-            if(state.connected)host_label(first,state.active,true);
-            else strcpy(first,state.mode==DD_PAUSED?"Paused":"Disconnected");
+            if(state.connected)host_label(first,state.active,"Active");
+            else if(state.mode==DD_WAITING)host_label(first,state.target,"Waiting");
+            else strcpy(first,state.mode==DD_OFF?"Off":state.mode==DD_PAUSED?"On / idle":"On / available");
             snprintf(second,sizeof second,"%u saved hosts",state.count);
             strcpy(third,"DeepDeck");
         }else if(page==1){
@@ -591,7 +607,7 @@ void menu_screen(void)
 #ifdef SCREENSAVER_MENU_ENABLED
         if(menu==SCREENSAVER_MENU && screensaver_get_timeout_sec()!=screensaver_menu_seconds[initial])saved=-1;
 #endif
-        int row=pick_list(m->title,names,count,initial,saved,depth==0);
+        int row=pick_list(m->title,names,count,initial,saved,depth==0,NULL);
         if(row<0 || (menu==WIFI_SETUP_MENU && count==2 && row==1)){
             if(!depth)return;
             depth--;

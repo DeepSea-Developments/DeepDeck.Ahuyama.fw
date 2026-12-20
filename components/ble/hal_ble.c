@@ -96,12 +96,9 @@ static esp_ble_adv_params_t hidd_adv_params = { .adv_int_min = 0x20,
 		.channel_map = ADV_CHNL_ALL, .adv_filter_policy =
 				ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY, };
 
-static esp_err_t start_if_enabled(void){
-    dd_hosts s;
-    dd_hosts_read(&s);
-    if(s.mode==DD_PAUSED || s.connected)return ESP_OK;
-    return esp_ble_gap_start_advertising(&hidd_adv_params);
-}
+// GAP start/stop completes asynchronously. Reconcile requests from the
+// menu, link callbacks and watchdog without queueing duplicate commands.
+#include "ble_advertising.inc"
 
 ///@brief Is Keyboard interface active?
 uint8_t activateKeyboard = 0;
@@ -137,11 +134,14 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 		break;
 	case ESP_HIDD_EVENT_BLE_CONNECT:
 		ESP_LOGI(LOG_TAG, "ESP_HIDD_EVENT_BLE_CONNECT");
-		hid_conn_id = param->connect.conn_id;
+		link_open(param->connect.remote_bda);
+        hid_conn_id = param->connect.conn_id;
 		break;
 	case ESP_HIDD_EVENT_BLE_DISCONNECT:
 		portENTER_CRITICAL(&hosts_mux);
         peers.connected=false;
+        linking=false;
+        adv_state=ADV_IDLE;
         portEXIT_CRITICAL(&hosts_mux);
 		sec_conn = false;
         dd_request_release();
@@ -164,16 +164,18 @@ static void hidd_event_callback(esp_hidd_cb_event_t event,
 static void gap_event_handler(esp_gap_ble_cb_event_t event,
 		esp_ble_gap_cb_param_t *param) {
 	switch (event) {
-	case ESP_GAP_BLE_ADV_START_COMPLETE_EVT: {
-        // A local pause may race an asynchronous advertising request.
-        dd_hosts s;
-        dd_hosts_read(&s);
-        if(s.mode==DD_PAUSED)esp_ble_gap_stop_advertising();
+    case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
+        adv_complete(ADV_STARTING,param->adv_start_cmpl.status==ESP_BT_STATUS_SUCCESS);
         break;
-    }
+    case ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT:
+        adv_complete(ADV_STOPPING,param->adv_stop_cmpl.status==ESP_BT_STATUS_SUCCESS);
+        break;
     case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
-		start_if_enabled();
-		break;
+        portENTER_CRITICAL(&hosts_mux);
+        adv_ready=param->adv_data_cmpl.status==ESP_BT_STATUS_SUCCESS;
+        portEXIT_CRITICAL(&hosts_mux);
+        start_if_enabled();
+        break;
     case ESP_GAP_BLE_REMOVE_BOND_DEV_COMPLETE_EVT:
         if(param->remove_bond_dev_cmpl.status==ESP_BT_STATUS_SUCCESS){
             portENTER_CRITICAL(&hosts_mux);
@@ -191,7 +193,6 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
         portENTER_CRITICAL(&hosts_mux);
         sec_conn=param->ble_security.auth_cmpl.success && host_allowed(&peers,to_peer(addr),host_now());
         if(sec_conn)host_connected(&peers,to_peer(addr));
-        else if(peers.mode==DD_PAIR && peers.resume_paused)host_pause(&peers);
         portEXIT_CRITICAL(&hosts_mux);
         if(!sec_conn)esp_ble_gap_disconnect(addr);
         break;
@@ -438,7 +439,14 @@ esp_err_t halBLEInit(uint8_t enableKeyboard, uint8_t enableMedia,
 
     ret=read_bonds();
     if(ret!=ESP_OK)return ret;
-    esp_ble_gap_register_callback(gap_event_handler);
+    ret=esp_ble_gap_register_callback(gap_event_handler);
+    if(ret!=ESP_OK)return ret;
+    static esp_timer_handle_t watchdog;
+    const esp_timer_create_args_t timer={.callback=host_watchdog,.name="ble_resume"};
+    ret=esp_timer_create(&timer,&watchdog);
+    if(ret!=ESP_OK)return ret;
+    ret=esp_timer_start_periodic(watchdog,1000000);
+    if(ret!=ESP_OK)return ret;
 
 	hidd_le_env.hidd_cb = hidd_event_callback;
 	if (hidd_register_cb() != ESP_OK) {

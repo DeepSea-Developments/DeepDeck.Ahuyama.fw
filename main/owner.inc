@@ -99,6 +99,11 @@ static esp_err_t health_api(httpd_req_t *req)
     dd_hosts_read(&roster);
     cJSON_AddNumberToObject(o,"bondCount",roster.count);
     cJSON_AddBoolToObject(o,"bluetooth",halBLEIsConnected());
+    cJSON_AddBoolToObject(o,"bluetoothEnabled",roster.mode!=DD_OFF);
+    cJSON_AddStringToObject(o,"bluetoothState",
+        roster.mode==DD_OFF?"off":roster.mode==DD_PAUSED?"idle":
+        roster.mode==DD_PAIR?"pairing":roster.mode==DD_SWITCH?"switching":
+        roster.mode==DD_WAITING?"waiting":roster.connected?"connected":"available");
     cJSON_AddBoolToObject(o,"hotspot",wifi_ap_mode);
     cJSON_AddBoolToObject(o,"wifiSetupMenu",true);
     cJSON_AddBoolToObject(o,"wifiNetworks",true);

@@ -618,8 +618,12 @@ void esp_hidd_prf_cb_hdl(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if,
 				sizeof(esp_bd_addr_t));
 		cb_param.connect.conn_id = param->connect.conn_id;
 		hidd_clcb_alloc(param->connect.conn_id, param->connect.remote_bda);
-		esp_ble_set_encryption(param->connect.remote_bda,
-				ESP_BLE_SEC_ENCRYPT_NO_MITM);
+        // Use the stored bond directly on reconnect. New peers use the
+        // configured bonding policy after the roster check above.
+        if(esp_ble_set_encryption(param->connect.remote_bda,ESP_BLE_SEC_ENCRYPT)!=ESP_OK){
+            esp_ble_gap_disconnect(param->connect.remote_bda);
+            break;
+        }
 		if (hidd_le_env.hidd_cb != NULL) {
 			(hidd_le_env.hidd_cb)(ESP_HIDD_EVENT_BLE_CONNECT, &cb_param);
 

@@ -18,8 +18,12 @@ int main(void) {
     assert(!host_allowed(&s,b,50));
     assert(host_allowed(&s,a,50));
     assert(!host_allowed(&s,c,60000));
-    assert(host_allowed(&s,b,60000));
-    assert(s.mode==DD_AUTO);
+    assert(!host_allowed(&s,b,60000));
+    assert(s.mode==DD_WAITING && host_allowed(&s,a,60000));
+    assert(host_wait(&s,&b,60000));
+    host_cancel(&s);
+    assert(s.mode==DD_WAITING && host_allowed(&s,a,60000));
+    host_connected(&s,b);
     assert(host_wait(&s,&a,60001));
     host_removed(&s,a);
     assert(s.mode==DD_AUTO && s.connected && host_index(&s,b)==0);
@@ -39,6 +43,8 @@ int main(void) {
     host_cancel(&s);
     assert(!host_allowed(&s,b,11));
     assert(host_wait(&s,&b,20));
+    assert(host_allowed(&s,b,25020) && s.mode==DD_WAITING);
+    assert(host_allowed(&s,b,86400000) && !host_allowed(&s,c,86400000));
     host_connected(&s,b);
     s.connected=false; // accidental link loss still reconnects
     assert(host_allowed(&s,b,22) && s.mode==DD_AUTO);

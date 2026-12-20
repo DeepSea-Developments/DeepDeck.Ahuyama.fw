@@ -19,10 +19,13 @@ names={
     'Timeout':re.findall(r'"([^"]+)"',menu.split('char menu_screensaver_timeout[',1)[1].split('};',1)[0]),
     'Wi-Fi':labels('m_wifi_array'),
     'Sign out all?':labels('m_forget_array'),
-    'Bluetooth':['Pair new','Disconnect','Active A1B2C3','Forget all','Back'],
-    'BT paused':['Pair new','Reconnect','Host A1B2C3','Forget all','Back'],
+    'Bluetooth on':['Disconnect','Active A1B2C3','Saved 112233','Pair new','Turn off','Forget all','Back'],
+    'BT on / idle':['Reconnect','Saved A1B2C3','Pair new','Turn off','Forget all','Back'],
+    'BT waiting':['Stop waiting','Saved A1B2C3','Waiting 112233','Pair new','Turn off','Forget all','Back'],
+    'Bluetooth off':['Turn on','Back'],
     'Clear hosts?':['Cancel','Forget all'],
-    'Active A1B2C3':['Disconnect','Forget host','Back'],
+    'Active A1B2C3':['Disconnect','Forget device','Back'],
+    'Waiting 112233':['Connect','Forget device','Back'],
     'Stop setup?':['Cancel','Use saved Wi-Fi'],
 }
 assert len(names['LED level'])==24 and len(names['LED effect'])==13
@@ -43,7 +46,8 @@ with tempfile.TemporaryDirectory() as tmp:
             if title in ['LED level','LED effect','Timeout']:
                 for j in range(len(items)-1):
                     frame(f'{title}|{i}|{j}',title,items,i,j)
-    frame('full','Bluetooth',['Pair new','Disconnect','Active A1B2C3']+['Host FFFFFF']*14+['Forget all','Back'],16)
+    frame('full','Bluetooth on',['Disconnect','Active A1B2C3']+['Saved FFFFFF']*14+['Turn off','Forget all','Back'],16)
+    frame('empty','Bluetooth on',['Pair new','Turn off','Back'])
     for i in range(10,101,5):
         frame('display'+str(i),'Display',[str(i)+'%'],0,i)
     for i in range(1,101):

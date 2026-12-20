@@ -4,14 +4,25 @@
 static portMUX_TYPE hosts_mux=portMUX_INITIALIZER_UNLOCKED;
 static dd_hosts peers;
 static esp_err_t start_if_enabled(void);
+// A link can already occupy the controller while authentication is pending.
+static bool linking;
+static dd_peer link_peer;
+static uint32_t link_started;
+static void link_open(const uint8_t *addr){
+    portENTER_CRITICAL(&hosts_mux);
+    memcpy(link_peer.id,addr,sizeof link_peer.id);
+    linking=true;
+    link_started=(uint32_t)(esp_timer_get_time()/1000);
+    portEXIT_CRITICAL(&hosts_mux);
+}
 
 // Remember an explicit last-host removal across power cycles. A factory
 // deck without a saved host still permits its first connection.
-static esp_err_t remember_forget(void){
+static esp_err_t store_flag(const char *key,uint8_t value){
     nvs_handle_t h;
     esp_err_t e=nvs_open("config_c",NVS_READWRITE,&h);
     if(e!=ESP_OK)return e;
-    e=nvs_set_u8(h,"bt_unpaired",1);
+    e=nvs_set_u8(h,key,value);
     if(e==ESP_OK)e=nvs_commit(h);
     nvs_close(h);
     return e;
@@ -25,15 +36,14 @@ static dd_peer to_peer(const uint8_t *addr){
 static esp_err_t read_bonds(void){
     int count=esp_ble_get_bond_device_num();
     if(count<0 || count>DD_HOSTS)return ESP_ERR_INVALID_SIZE;
-    if(!count){
-        nvs_handle_t h;
-        if(nvs_open("config_c",NVS_READONLY,&h)==ESP_OK){
-            uint8_t unpaired=0;
-            if(nvs_get_u8(h,"bt_unpaired",&unpaired)==ESP_OK && unpaired)host_pause(&peers);
-            nvs_close(h);
-        }
-        return ESP_OK;
+    nvs_handle_t h;
+    if(nvs_open("config_c",NVS_READONLY,&h)==ESP_OK){
+        uint8_t flag=0;
+        if(nvs_get_u8(h,"bt_off",&flag)==ESP_OK && flag)peers.mode=DD_OFF;
+        else if(!count && nvs_get_u8(h,"bt_unpaired",&flag)==ESP_OK && flag)host_pause(&peers);
+        nvs_close(h);
     }
+    if(!count)return ESP_OK;
     esp_ble_bond_dev_t *list=calloc(count,sizeof *list);
     if(!list)return ESP_ERR_NO_MEM;
     esp_err_t result=esp_ble_get_bond_device_list(&count,list);
@@ -56,51 +66,75 @@ bool dd_host_accept(const uint8_t *addr){
     portEXIT_CRITICAL(&hosts_mux);
     return accept;
 }
-static bool host_disconnect(void){
-    dd_hosts state;
-    dd_hosts_read(&state);
-    if(!state.connected)return true;
-    dd_request_release();
-    vTaskDelay(pdMS_TO_TICKS(60)); // let the host consume neutral reports
-    return esp_ble_gap_disconnect(state.active.id)==ESP_OK;
+static bool host_disconnect(bool changing_host){
+    portENTER_CRITICAL(&hosts_mux);
+    // A target can answer between changing the policy and reading
+    // the link. Leave a matching new connection alone.
+    bool matched=changing_host && (peers.mode==DD_AUTO ||
+        (!peers.connected && linking && host_allowed(&peers,link_peer,host_now())));
+    bool connected=peers.connected,pending=linking;
+    dd_peer remote=connected?peers.active:link_peer;
+    portEXIT_CRITICAL(&hosts_mux);
+    if(matched || (!connected && !pending))return true;
+    if(connected){
+        dd_request_release();
+        vTaskDelay(pdMS_TO_TICKS(60)); // let the host consume neutral reports
+    }
+    esp_ble_gap_disconnect(remote.id);
+    // The disconnect event, not queueing the request, confirms teardown.
+    for(int i=0;i<50;i++){
+        vTaskDelay(pdMS_TO_TICKS(20));
+        portENTER_CRITICAL(&hosts_mux);
+        bool done=(!peers.connected && !linking) ||
+            (changing_host && peers.connected && peers.mode==DD_AUTO);
+        portEXIT_CRITICAL(&hosts_mux);
+        if(done)return true;
+    }
+    return false;
 }
 bool dd_host_pause(void){
     portENTER_CRITICAL(&hosts_mux);
+    dd_host_mode old=peers.mode;
     host_pause(&peers);
-    bool connected=peers.connected;
     portEXIT_CRITICAL(&hosts_mux);
-    if(!connected){
-        esp_ble_gap_stop_advertising();
+    if(host_disconnect(false)){
+        start_if_enabled();
         return true;
     }
-    if(host_disconnect()){
-        for(int i=0;i<50;i++){
-            vTaskDelay(pdMS_TO_TICKS(20));
-            dd_hosts s;dd_hosts_read(&s);
-            if(!s.connected)return true;
-        }
-    }
     portENTER_CRITICAL(&hosts_mux);
-    peers.mode=DD_AUTO;
-    peers.resume_paused=false;
+    peers.mode=old;
     portEXIT_CRITICAL(&hosts_mux);
+    start_if_enabled();
     return false;
+}
+bool dd_host_power(bool enabled){
+    dd_hosts old;
+    dd_hosts_read(&old);
+    if(enabled==(old.mode!=DD_OFF))return true;
+    if(!enabled && !dd_host_pause())return false;
+    bool saved=store_flag("bt_off",!enabled)==ESP_OK;
+    portENTER_CRITICAL(&hosts_mux);
+    // With no bonds, require an explicit Pair new after turning back on.
+    peers.mode=!saved?old.mode:!enabled?DD_OFF:peers.count?DD_AUTO:DD_PAUSED;
+    portEXIT_CRITICAL(&hosts_mux);
+    start_if_enabled();
+    return saved;
 }
 void disconnect_ble(void){dd_host_pause();}
 void dd_host_cancel(void){
     portENTER_CRITICAL(&hosts_mux);
     host_cancel(&peers);
-    bool paused=peers.mode==DD_PAUSED;
     portEXIT_CRITICAL(&hosts_mux);
-    if(paused)esp_ble_gap_stop_advertising();
+    start_if_enabled();
 }
 bool dd_host_wait(const dd_peer *target){
     portENTER_CRITICAL(&hosts_mux);
-    bool restart=peers.mode==DD_PAUSED && !peers.connected;
-    bool accepted=host_wait(&peers,target,host_now());
+    bool current=target && peers.connected && same_host(peers.active,*target);
+    bool accepted=!current && host_wait(&peers,target,host_now());
     portEXIT_CRITICAL(&hosts_mux);
+    if(current)return true;
     if(!accepted)return false;
-    if(restart ? start_if_enabled()==ESP_OK : host_disconnect())return true;
+    if(host_disconnect(true) && start_if_enabled()==ESP_OK)return true;
     dd_host_cancel();
     return false;
 }
@@ -110,7 +144,7 @@ bool dd_host_remove(dd_peer peer){
     if(host_index(&state,peer)<0)return false;
     // Wait for link teardown before deleting keys. Otherwise the host can
     // initiate encryption again between the disconnect and removal events.
-    if(state.count==1 && remember_forget()!=ESP_OK)return false;
+    if(state.count==1 && store_flag("bt_unpaired",1)!=ESP_OK)return false;
     if((state.count==1 || !state.connected || same_host(state.active,peer)) &&
        !dd_host_pause())return false;
     return esp_ble_remove_bond_device(peer.id)==ESP_OK;
