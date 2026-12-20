@@ -32,6 +32,7 @@ names={
     'Waiting 112233':['Connect','Rename','Forget device','Back'],
     'Stop setup?':['Cancel','Use saved Wi-Fi'],
 }
+assert names['Settings']==['Lighting','Display','Bluetooth','Wi-Fi','Device','Berlin','Exit','Edit code']
 assert len(names['LED level'])==24 and len(names['LED effect'])==13
 roster=(root/'components/ble/ble_hosts.inc').read_text()
 nicknames=re.findall(r'"([^"]+)"',roster.split('dd_host_names[]={',1)[1].split('};',1)[0])

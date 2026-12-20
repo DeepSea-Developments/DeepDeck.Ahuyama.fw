@@ -86,7 +86,6 @@ static menu_item_t m_device_array[] = {
     BACK_ROW, END_ROW
 };
 menu_item_t m_main_array[] = {
-    {"Edit code", MA_FUNCTION, NONE, &menu_pair},
     {"Lighting", MA_MENU, LIGHT_MENU, NULL},
     {"Display", MA_MENU, DISPLAY_MENU, NULL},
     {"Bluetooth", MA_HOSTS, NONE, NULL},
@@ -94,6 +93,7 @@ menu_item_t m_main_array[] = {
     {"Device", MA_MENU, DEVICE_MENU, NULL},
     {"Berlin", MA_FUNCTION, NONE, &menu_berlin_dance},
     {"Exit", MA_FUNCTION, NONE, &menu_exit},
+    {"Edit code", MA_FUNCTION, NONE, &menu_pair},
     END_ROW
 };
 _Static_assert(sizeof(m_main_array)/sizeof(*m_main_array)==MENU_ICONS+1,"One icon per main row");

@@ -2,6 +2,16 @@
 
 Original ESP32 with the embedded Svelte editor. Use the BIN checksum from manifest.json to identify the exact build.
 
+## Next hands-on checks for the current RC2 branch
+
+The two-host test passed five automated round trips with Windows and a phone. The owner also confirmed switching in both directions and the saved device names. The on-device naming test preserved both names across a restart. Keep these pairings for the remaining checks.
+
+1. **Settings and browser approval** (10, 14). Hold both knobs. Lighting should be first. Turn the left knob counterclockwise one click. Edit code should be last, with the key icon. Press it and verify the six-digit code on the OLED. In a fresh browser use it once, check that access works, then test remembering the browser and signing out. Confirm the Wi-Fi QR shortcut still works. Browser-initiated requests are future work in [#106](https://github.com/DeepSea-Developments/DeepDeck.Ahuyama.fw/issues/106).
+2. **Physical controls, light and screen** (02–04, 10, 15–17). Check both knob directions, push actions, gestures, saved brightness, dim and wake, menu timeout, legibility and Berlin. Use Test controls for input isolation. Automated input reports do not measure mechanical behavior.
+3. **Saved hosts and late wake** (13). Leave the target offline beyond 25 seconds and wake it. Confirm a known harmless key goes only to the selected device. Repeat after reboot. See [switching checks](tests/bluetooth-switch.md).
+4. **Real typing** (05–09). Use a spare layer and blank editor. Check repeated letters, cancellation, Tap Dance, Mod-Tap and Leader Key, including modifier release.
+5. **Networks and upgrade** (01, 11, 12, 14). Try phone setup, saved network fallback and local name lookup. Verify backup and restore on a spare board, including upgrade from a stock layout. Keep destructive recovery and last-pairing removal off the daily-use deck.
+
 ## Checks to perform by hand
 
 Start by downloading a full backup in **Device**. Use a spare layer and a blank document for input tests. Stop **Test controls** before checking normal keyboard output. For the two-device checks, keep the current network and original host saved.

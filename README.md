@@ -24,14 +24,17 @@ Hold both knobs for Settings. Turn the left knob one step per row and press to s
 - **Lighting** changes LED brightness and effect.
 - **Display** changes OLED brightness and timeout.
 - **Bluetooth** manages pairing and connections. **Wi-Fi** opens network setup.
-- **Edit code** authorizes a browser. **Device** shows status and manages browser access.
+- **Device** shows status and manages browser access.
 - **Berlin** plays the Samoyed dance. **Exit** returns to the dashboard.
+- **Edit code** shows a six-digit code for the browser. It is the last item. From Lighting, turn the left knob one click counterclockwise to reach it.
 
 ## Disconnecting and forgetting Bluetooth hosts
 
 **Bluetooth → Disconnect** pauses reconnection until you choose **Reconnect**, switch hosts, start pairing or reboot. Accidental link loss still allows automatic reconnection. Use Disconnect to take a break without removing any pairing.
 
-**Forget host** deletes the deck's copy of a pairing. **Forget all** clears all Bluetooth pairings on the deck. After the last removal the deck waits for explicit pairing, including after a restart. On Windows, open Settings > Bluetooth & devices, remove the old DeepDeck entry, then choose **Bluetooth > Pair new** on the deck and add it again in Windows. The deck cannot clear the computer's saved keys. **Device → Forget browsers** affects editor approvals separately.
+Select a device and choose **Rename** to give it a local name such as Phone or PC. **Use ID** restores the original suffix. Changing the name keeps the pairing intact.
+
+**Forget device** deletes the deck's copy of a pairing. **Forget all** clears all Bluetooth pairings on the deck. After the last removal the deck waits for explicit pairing, including after a restart. On Windows, open Settings > Bluetooth & devices, remove the old DeepDeck entry, then choose **Bluetooth > Pair new** on the deck and add it again in Windows. The deck cannot clear the computer's saved keys. **Device → Forget browsers** affects editor approvals separately.
 
 USB-powered boards no longer expose a simulated battery. Some hosts cache the old Bluetooth service list. Recheck after reconnecting before taking any further steps.
 
