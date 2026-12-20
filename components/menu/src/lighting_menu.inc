@@ -258,11 +258,46 @@ static const struct {const char *name;uint8_t rgb[3];} swatches[]={
     {"Purple",{147,109,255}},{"White",{255,255,255}},{"Red",{255,0,0}},
     {"Green",{0,255,0}},{"Blue",{0,0,255}},{"Black",{0,0,0}}
 };
+static bool edit_rgb(light_edit *v)
+{
+    uint8_t *c=channels(v);
+    int channel=0;
+    while(!leaving){
+        char values[3][16];
+        const char *items[]={values[0],values[1],values[2],"Save color","Cancel"};
+        for(int i=0;i<3;i++)snprintf(values[i],16,"%s %u",field_name[RED+i],c[i]);
+        channel=pick_item("RGB",items,5,channel);
+        if(channel<0 || channel==4)return false;
+        if(channel==3)return true;
+        adjust(v,RED+channel);
+        preview(v);
+    }
+    return false;
+}
+
+static bool custom_color(light_edit *v)
+{
+    static const char *const methods[]={"Hue & saturation","RGB","Back"};
+    int method=0;
+    while(!leaving && profile_revision()==v->revision){
+        method=pick_item("Custom color",methods,3,method);
+        if(method<0 || method==2 || profile_revision()!=v->revision)return false;
+        // Keep each method's draft separate. Cancel restores the live sample too.
+        light_edit draft=*v;
+        if(method==0?mix_color(&draft):edit_rgb(&draft)){
+            *v=draft;
+            return true;
+        }
+        if(!leaving)preview(v);
+    }
+    return false;
+}
+
 static bool choose_color(light_edit *v)
 {
     enum { N=sizeof swatches/sizeof *swatches };
-    const char *names[N+3];
-    names[0]="Mix color";
+    const char *names[N+2];
+    names[0]="Custom color";
     int saved=0;
     uint8_t *c=channels(v),original[3];
     memcpy(original,c,3);
@@ -272,8 +307,7 @@ static bool choose_color(light_edit *v)
         if(!memcmp(c,swatches[i].rgb,3))saved=i+1;
     }
     if(v->slot && v->slot<=16)names[N]="Use layer";
-    names[N+1]="Custom RGB";
-    names[N+2]="Back";
+    names[N+1]="Back";
     int row=0;
     xQueueReset(events);
     while(!leaving){
@@ -281,32 +315,17 @@ static bool choose_color(light_edit *v)
         preview(v);
         char title[16]="Color";
         if(v->slot && v->slot<=16)snprintf(title,sizeof title,"Key %u",v->slot);
-        draw_menu_list(&u8g2,title,names,N+3,row,saved,false);
+        draw_menu_list(&u8g2,title,names,N+2,row,saved,false);
         u8g2_SendBuffer(&u8g2);
         menu_event_t e;
         do e=next_event();while(e==MENU_NONE);
         if(e==MENU_HOME)return false;
         if(e==MENU_SELECT){
-            if(row==N+2)return false;
-            if(row==0){
-                if(mix_color(v))return true;
-                if(profile_revision()!=v->revision)return false;
-                continue;
-            }
-            if(row<=N)return true;
-            // Apply all three channels together, with no intermediate saves.
-            int channel=0;
-            while(!leaving){
-                char values[3][16];
-                const char *items[]={values[0],values[1],values[2],"Save color","Cancel"};
-                for(int i=0;i<3;i++)snprintf(values[i],16,"%s %u",field_name[RED+i],c[i]);
-                channel=pick_item("Custom RGB",items,5,channel);
-                if(channel<0 || channel==4)break;
-                if(channel==3)return true;
-                adjust(v,RED+channel);
-                preview(v);
-            }
-        }else row=(row+light_step(e,3)+N+3)%(N+3);
+            if(row==N+1)return false;
+            if(row>0)return true;
+            if(custom_color(v))return true;
+            if(profile_revision()!=v->revision)return false;
+        }else row=(row+light_step(e,3)+N+2)%(N+2);
     }
     return false;
 }

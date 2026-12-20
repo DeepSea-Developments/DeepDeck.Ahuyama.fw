@@ -97,7 +97,7 @@ static void exercise_lighting_menu(void)
     assert(adjust(&v,LEVEL));
     uint8_t col[]={17,34,51};
     memcpy(v.led.rgb,col,3);
-    TURN(MENU_UP,MENU_UP,MENU_SELECT,MENU_SELECT,MENU_NEXT,MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_DOWN,
+    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_SELECT,MENU_NEXT,MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_DOWN,
          MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_PREV,MENU_SELECT,MENU_DOWN,MENU_SELECT);
     assert(choose_color(&v));
     assert(v.led.rgb[0]==33 && v.led.rgb[1]==35 && v.led.rgb[2]==35);
@@ -110,25 +110,33 @@ static void exercise_lighting_menu(void)
     end_preview();
     rev=profile_revision();
     memcpy(v.led.rgb,col,3);
-    TURN(MENU_SELECT,MENU_DOWN,MENU_UP,MENU_NEXT,MENU_PREV,MENU_SELECT);
+    // Cancel a channel edit, then switch methods without carrying the draft over.
+    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_SELECT,MENU_NEXT,MENU_SELECT,MENU_HOME,
+         MENU_UP,MENU_SELECT,MENU_SELECT);
+    assert(choose_color(&v) && !memcmp(v.led.rgb,col,3) && !memcmp(sample,col,3));
+    end_preview();
+    TURN(MENU_SELECT,MENU_UP,MENU_SELECT,MENU_UP,MENU_SELECT);
+    assert(!choose_color(&v) && !memcmp(v.led.rgb,col,3));
+    end_preview();
+    TURN(MENU_SELECT,MENU_SELECT,MENU_DOWN,MENU_UP,MENU_NEXT,MENU_PREV,MENU_SELECT);
     assert(choose_color(&v) && sampling && !memcmp(sample,col,3));
     assert(!memcmp(v.led.rgb,col,3) && profile_revision()==rev);
     end_preview();
     assert(!sampling);
     // Hue wraps in both directions. Right turns change saturation only.
     memcpy(v.led.rgb,(uint8_t[]){255,0,0},3);
-    TURN(MENU_SELECT,MENU_UP,MENU_PREV,MENU_SELECT);
+    TURN(MENU_SELECT,MENU_SELECT,MENU_UP,MENU_PREV,MENU_SELECT);
     assert(choose_color(&v) && sample[0]==255 && sample[1]==12 && sample[2]==37);
     end_preview();
-    TURN(MENU_SELECT,MENU_DOWN,MENU_NEXT,MENU_NEXT,MENU_HOME,MENU_HOME);
+    TURN(MENU_SELECT,MENU_SELECT,MENU_DOWN,MENU_NEXT,MENU_NEXT,MENU_HOME,MENU_HOME,MENU_HOME);
     assert(!choose_color(&v) && v.led.rgb[1]==12);
     end_preview();
     memset(v.led.rgb,0,3);
-    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT);
+    TURN(MENU_SELECT,MENU_SELECT,MENU_DOWN,MENU_SELECT);
     assert(choose_color(&v) && sample[0]==255 && sample[1]==25 && sample[2]==0);
     end_preview();
     memset(v.led.rgb,255,3);
-    TURN(MENU_SELECT,MENU_NEXT,MENU_PREV,MENU_PREV,MENU_SELECT);
+    TURN(MENU_SELECT,MENU_SELECT,MENU_NEXT,MENU_PREV,MENU_PREV,MENU_SELECT);
     assert(choose_color(&v) && sample[0]==255 && sample[1]==255 && sample[2]==255);
     end_preview();
     for(int h=0;h<360;h++){
@@ -139,10 +147,10 @@ static void exercise_lighting_menu(void)
         assert(hue==h && sat==100 && peak==255);
     }
     assert(profile_revision()==rev && !sampling);
-    // Exercise the full Color -> Mix color -> Save path and reboot.
+    // Exercise the full Color -> Custom color -> Hue & saturation -> Save path and reboot.
     v=active_light();
     rgb_mode_t old=v.led;
-    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_SELECT,MENU_DOWN,MENU_PREV,
+    TURN(MENU_SELECT,MENU_DOWN,MENU_SELECT,MENU_SELECT,MENU_SELECT,MENU_DOWN,MENU_PREV,
          MENU_SELECT,MENU_HOME,MENU_HOME);
     menu_effects();
     assert(!sampling && !previewing && profile_revision()==rev+1);
@@ -153,7 +161,7 @@ static void exercise_lighting_menu(void)
     v=active_light();
     v.slot=1;
     memcpy(v.fallback,col,3);
-    TURN(MENU_SELECT,MENU_SELECT);
+    TURN(MENU_SELECT,MENU_SELECT,MENU_SELECT);
     assert(choose_color(&v) && !memcmp(sample,col,3));
     end_preview();
     v=active_light();

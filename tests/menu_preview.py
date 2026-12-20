@@ -12,6 +12,9 @@ def labels(name):
 names={
     'Settings':labels('m_main_array'),
     'Lighting':labels('m_light_array'),
+    'Custom color':['Hue & saturation','RGB','Back'],
+    'RGB':['Red 255','Green 255','Blue 255','Save color','Cancel'],
+    'Color':['Custom color','Sky','Mint','Gold','Orange','Rose','Pink','Purple','White','Red','Green','Blue','Black','Back'],
     'Ripple Tap':['Speed 100%','Color #FFFFFF','Brightness 100%','Back'],
     'Rainbow':['Speed 100%','Saturation 100%','Brightness 100%','Back'],
     'Key highlight':['Highlight on','Fade 3000ms','Color #FFFFFF','Back'],
@@ -58,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
         frames[key]=base64.b64encode(data).decode()
     for hue in [0,6,60,120,180,191,197,240,300,354,359]:
         for sat in [0,5,50,95,100]:
-            frame(f'mix|{hue}|{sat}','Mix color',[str(hue),str(sat)])
+            frame(f'mix|{hue}|{sat}','Hue / Sat',[str(hue),str(sat)])
     for title,items in names.items():
         if title=='LED level':
             for i,item in enumerate(items[:-1]):
@@ -67,7 +70,7 @@ with tempfile.TemporaryDirectory() as tmp:
             continue
         for i in range(len(items)):
             frame(f'{title}|{i}|-1',title,items,i)
-            if title in ['LED effect','Tap keys','Timeout','Name A1B2C3']:
+            if title in ['LED effect','Tap keys','Color','Timeout','Name A1B2C3']:
                 for j in range(len(items)-1):
                     frame(f'{title}|{i}|{j}',title,items,i,j)
     frame('full','Bluetooth on',['Disconnect','Active A1B2C3']+['Saved FFFFFF']*14+['Turn off','Forget all','Back'],16)

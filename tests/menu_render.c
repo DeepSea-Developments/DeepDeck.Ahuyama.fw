@@ -24,7 +24,7 @@ int main(int argc,char **argv)
     char pos[24];
     snprintf(pos,sizeof pos,"%d/%d",current+1,count);
     if(count>1)assert(u8g2_GetStrWidth(&panel,title)+u8g2_GetStrWidth(&panel,pos)<119);
-    if(!strcmp(title,"Mix color")){
+    if(!strcmp(title,"Hue / Sat")){
         int h=atoi(names[0]),sat=atoi(names[1]);
         assert(h>=0 && h<360 && sat>=0 && sat<=100);
         draw_mix(&panel,h,sat);

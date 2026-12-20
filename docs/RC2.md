@@ -21,7 +21,9 @@ Hold both knobs for Settings. Turn the left knob one step per row and press to s
 
 - **Lighting → Effect** previews each effect as you scroll. When you see **Tap keys**, press the keys to try Ripple, Reactive, Pulsating or Heatmap. While Settings is open the keys light up without typing or running their assigned actions.
 - Press the left knob to save the effect and open its controls. Turn the left knob for fine adjustments or the right knob for larger steps. Press the left knob to accept a value or the right knob to cancel that edit.
-- Open **Color → Mix color**. Turn the left knob to move through hues and the right knob to change saturation. The dot moves right through the spectrum and up toward vivid colors. Both status LEDs show the color at a fixed reference brightness, even between taps. Press left to save or right to cancel. For exact channel values, choose **Custom RGB** and finish with **Save color**.
+- Open **Color** to browse presets or choose **Custom color**. Both status LEDs preview the color even between taps.
+  - **Hue & saturation** moves the dot across the spectrum with the left knob and from white to vivid with the right. Press left to save or right to cancel.
+  - **RGB** lets you set red, green and blue individually. Choose **Save color** to apply all three channels or **Cancel** to discard the draft.
 - **Key colors** lets you tap a mapped key on the current layer to edit its color. Choose **Use layer** to clear the override. **Layer color** changes the fallback for that layer.
 - **Lighting** also has a brightness shortcut, **Key highlight** for the optional flash on each press and **Idle lights** for dimming and switching off. A timer at zero reads **Never**.
 - **Display** changes OLED brightness and timeout.
