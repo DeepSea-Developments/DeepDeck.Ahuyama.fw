@@ -20,10 +20,12 @@ if args.image.read_bytes() != image:
     raise RuntimeError('Image changed during validation')
 name = f'DeepDeck-{VERSION}'
 manifest = {
+    'schema': 1,
     'version': VERSION,
     'project': 'DeepDeck Ahuyama',
     'chip': 'esp32',
     'type': 'application-only',
+    'file': name + '.bin',
     'bytes': len(image),
     'app_sha256': hashlib.sha256(image).hexdigest(),
     'editor_sha256': hashlib.sha256((root / 'web-ahuyama/dist/deepdeck.html.gz').read_bytes()).hexdigest(),
@@ -31,8 +33,7 @@ manifest = {
 files = {
     name + '.bin': image,
     'manifest.json': (json.dumps(manifest, indent=2) + '\n').encode(),
-    'README.md': (root / 'docs/RC2.md').read_bytes(),
-    'TEST-MATRIX.md': (root / 'TEST-MATRIX.md').read_bytes(),
+    'README.md': (root / 'docs' / f'v{VERSION}.md').read_bytes(),
 }
 files['SHA256SUMS'] = ''.join(
     f'{hashlib.sha256(data).hexdigest()}  {path}\n' for path, data in files.items()
@@ -48,4 +49,13 @@ with ZipFile(archive, 'w') as package:
 with ZipFile(archive) as package:
     if package.namelist() != list(files) or any(package.read(k) != v for k, v in files.items()):
         raise RuntimeError('Archive round trip failed')
-print(archive.name, hashlib.sha256(archive.read_bytes()).hexdigest())
+# The outer checksum covers the downloads. The inner list covers extracted files.
+digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+metadata = dict(manifest, archive=archive.name, archive_bytes=archive.stat().st_size,
+                archive_sha256=digest)
+raw = (json.dumps(metadata, indent=2) + '\n').encode()
+(args.output / 'manifest.json').write_bytes(raw)
+(args.output / 'SHA256SUMS').write_bytes(
+    f'{digest}  {archive.name}\n{hashlib.sha256(raw).hexdigest()}  manifest.json\n'.encode()
+)
+print(archive.name, digest)

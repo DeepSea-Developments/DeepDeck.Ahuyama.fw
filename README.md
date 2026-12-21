@@ -1,6 +1,6 @@
 # DeepDeck Ahuyama
 
-**Phoenix 0.7.0 RC2** is for supervised testing on the original ESP32. Read the [upgrade limits and acceptance checklist](docs/RC2.md) before installation.
+**Phoenix 0.7.0** targets Ahuyama on the original ESP32. Read the [release notes and installation limits](docs/v0.7.0.md) before updating. The application ZIP cannot initialize a blank board.
 
 DeepDeck is an open-source 4×4 Bluetooth keyboard built around the original ESP32. It serves the Ahuyama editor over local Wi-Fi. Key mappings, text macros and lighting run on the deck even when the browser is closed.
 
@@ -68,7 +68,7 @@ USB-powered boards no longer expose a simulated battery. Some hosts cache the ol
 ## Upgrade or roll back
 
 1. Download a **Device** profile backup **before** updating. Keep the matching firmware and a copy of custom startup artwork. Profiles include private text snippets. They exclude Wi-Fi credentials, browser approvals, Bluetooth bonds and the startup bitmap.
-2. Follow the [build and installation notes](BETA2.md) for your board. Preserve NVS and the partition table. The current build reads v1–v4 backups and writes v4. Verify the layer names and macro counts before editing.
+2. Check the [supported upgrade paths](docs/v0.7.0.md) before writing flash. Preserve NVS and the partition table. The current build reads v1–v4 Phoenix backups and writes v4. Verify the layer names and macro counts before editing.
 3. To go back, reinstall the previous normal application and restore the backup made by that version. Older builds can show stale settings when they encounter newer slots. Avoid saving those settings over your current profile.
 
 ## Contributing
