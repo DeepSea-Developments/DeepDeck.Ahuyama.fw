@@ -77,5 +77,4 @@ With Node.js 24, run `npm ci`, `npm run check` and `npm run build` in [web-ahuya
 
 [Project website](https://deepdeck.co) · [Community](https://linktr.ee/deepdeck)
 
-### Many thanks to:
-- Gal Zaidenstein, creator of MK32, which this repo was fork from. https://github.com/Galzai/MK32
+Thank you to everyone who shared a layout, reported a bug, tested a build or contributed code and documentation. See the [0.7.0 contributor acknowledgments](docs/v0.7.0.md#thank-you).
